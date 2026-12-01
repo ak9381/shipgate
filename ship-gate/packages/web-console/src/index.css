@@ -1,0 +1,210 @@
+:root {
+  color: #241c16;
+  background: #241c16;
+  font-family: Outfit, "Avenir Next", "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 500px at 10% -10%, rgba(196, 122, 58, 0.35), transparent 55%),
+    #241c16;
+}
+
+button, input { font: inherit; }
+
+button { cursor: pointer; }
+
+h1, h2, p { margin: 0; }
+
+#root { min-height: 100vh; }
+
+.shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 20px 120px;
+}
+
+.mast {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-end;
+  color: #f6f1e8;
+  margin-bottom: 22px;
+}
+
+.mast h1 {
+  font-family: Fraunces, Palatino, "Iowan Old Style", serif;
+  font-size: clamp(40px, 6vw, 68px);
+  font-weight: 560;
+  letter-spacing: -0.04em;
+  line-height: 0.9;
+}
+
+.eyebrow {
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 12px;
+  color: #e4c7a4;
+  margin-bottom: 8px;
+}
+
+.pills { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+.pill {
+  border: 1px solid rgba(246, 241, 232, 0.3);
+  color: #f6f1e8;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.panel {
+  background: #f6f1e8;
+  border-radius: 22px;
+  padding: 18px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: 280px 1fr 280px;
+  gap: 14px;
+}
+
+.stack { display: flex; flex-direction: column; gap: 10px; }
+
+.gate {
+  text-align: left;
+  border: 1px solid transparent;
+  background: #fffaf3;
+  border-radius: 14px;
+  padding: 12px;
+  color: inherit;
+}
+
+.gate.active { border-color: #9d3418; background: #fff; }
+
+.gate small, .muted { color: #6f6256; }
+
+.hash, .mono { font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+.hash { font-size: 12px; word-break: break-all; }
+
+.finding {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid #eadfce;
+  font-size: 14px;
+}
+
+.sev { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: #9d3418; }
+
+.bar {
+  height: 10px;
+  background: #eadfce;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: #1f6b45;
+}
+
+.metric {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid #eadfce;
+  font-size: 14px;
+}
+
+.event { font-size: 12px; padding: 4px 0; color: #3d342b; }
+
+.assumptions { margin: 10px 0; padding-left: 18px; font-size: 13px; color: #6f6256; }
+.assumptions li { margin: 2px 0; }
+
+.price-wrap { overflow-x: auto; margin: 10px 0 14px; }
+.prices { width: 100%; border-collapse: collapse; font-size: 13px; }
+.prices th, .prices td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid #eadfce;
+  vertical-align: top;
+}
+.prices th {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6f6256;
+}
+
+.dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+  background: rgba(36, 28, 22, 0.92);
+  backdrop-filter: blur(8px);
+}
+
+.dock button {
+  min-width: 140px;
+  border-radius: 999px;
+  padding: 12px 18px;
+  border: 1px solid transparent;
+}
+
+.stop {
+  background: #9d3418;
+  color: #fffaf3;
+}
+
+.pause {
+  background: transparent;
+  color: #f6f1e8;
+  border-color: rgba(246, 241, 232, 0.5);
+}
+
+.dock button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.note { color: #f6f1e8; font-size: 13px; align-self: center; }
+
+.empty {
+  min-height: 280px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 24px;
+}
+
+.empty h2 {
+  font-family: Fraunces, Palatino, serif;
+  font-size: 36px;
+  font-weight: 560;
+  margin-bottom: 8px;
+}
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .mast { flex-direction: column; align-items: flex-start; }
+  .pills { justify-content: flex-start; }
+  .dock { flex-wrap: wrap; }
+  .note { width: 100%; text-align: center; }
+}

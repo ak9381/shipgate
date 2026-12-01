@@ -1,0 +1,1806 @@
+"""Open gates, bind spoken decisions, and re-check hashes at tool time."""
+
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import time
+import uuid
+from datetime import datetime, timezone
+
+from shipgate import advisories, analyse, evidence, llm, scan, triage
+from shipgate.chain import canonical, flip_one_bit, sha256_hex
+from shipgate.models import Finding, JDK_CVE
+from shipgate.store import Gate, Session, store
+from shipgate.tools import hash_ok
+
+log = logging.getLogger("shipgate.engine")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _gid(prefix: str) -> str:
+    return prefix + uuid.uuid4().hex[:12]
+
+
+def _ms(start: float, mark: float) -> float:
+    return round((mark - start) * 1000, 3)
+
+
+def install_material(body: dict, dependencies: list[dict], tarball: bytes) -> bytes:
+    deps = sorted(
+        (
+            {
+                "name": dep.get("name"),
+                "spec": dep.get("spec") or "",
+                "version": dep.get("version"),
+            }
+            for dep in dependencies
+        ),
+        key=lambda item: (str(item["name"]), str(item["version"]), str(item["spec"])),
+    )
+    payload = {
+        "dependencies": deps,
+        "description": body.get("description") or "",
+        "file_names": sorted(body.get("file_names") or []),
+        "package_name": body.get("package_name") or "",
+        "previous_publisher": body.get("previous_publisher"),
+        "published_at": body.get("published_at"),
+        "publisher": body.get("publisher"),
+        "scripts": body.get("scripts") or {},
+        "tarball_sha256": sha256_hex(tarball) if tarball else None,
+        "version": body.get("version"),
+    }
+    return canonical(payload)
+
+
+def ci_material(files: dict[str, str], commit_sha: str = "") -> bytes:
+    parts = [f"commit\n{commit_sha}\n".encode("utf-8")]
+    for path in sorted(files):
+        data = files[path].encode("utf-8")
+        parts.append(f"{path}\n{len(data)}\n".encode("utf-8") + data + b"\n")
+    return b"".join(parts)
+
+
+def _latency(start: float, marks: dict) -> dict:
+    def at(name: str) -> float | None:
+        if name not in marks:
+            return None
+        return _ms(start, marks[name])
+
+    values = {key: at(key) for key in ("t0", "t1", "t2", "t3", "t4")}
+    values["t0"] = 0.0
+    return values
+
+
+def refresh_segments(latency: dict) -> None:
+    t0 = latency.get("t0_ci_trigger_ns") or latency.get("t0_server_ns")
+    t1 = latency.get("t1_scan_complete_ns")
+    t2 = latency.get("t2_voice_alert_spoken_ns") or latency.get("t2_server_ns")
+    t3 = latency.get("t3_owner_speech_done_ns")
+    t4 = latency.get("t4_hash_verified_release_ns")
+
+    def ms(left, right):
+        if isinstance(left, int) and isinstance(right, int):
+            return round((right - left) / 1_000_000, 3)
+        return None
+
+    latency["scan_ms"] = ms(t0, t1)
+    latency["voice_dispatch_ms"] = ms(t1, t2)
+    latency["human_turn_ms"] = ms(t2, t3)
+    latency["release_commit_ms"] = ms(t3, t4)
+    latency["total_e2e_ms"] = ms(t0, t4)
+
+
+def _public_session(session: Session | None, provider_label: str = "fake-LLM", live: bool = False) -> dict | None:
+    if session is None:
+        return None
+    return {
+        "id": session.id,
+        "gate_id": session.gate_id,
+        "state": session.state,
+        "prompt": session.prompt,
+        "alert_reason": session.alert_reason,
+        "silence_remaining_s": (
+            round(max(0.0, session.deadline - time.monotonic()), 3) if session.deadline is not None else None
+        ),
+        "provider_label": provider_label,
+        "live_gemini": live,
+    }
+
+
+def public_gate(gate: Gate) -> dict:
+    return {
+        "id": gate.id,
+        "kind": gate.kind,
+        "repo": gate.repo,
+        "ref": gate.ref,
+        "status": gate.status,
+        "decision": gate.decision,
+        "artefact_sha256": gate.announced_sha256,
+        "recomputed_sha256": sha256_hex(gate.artefact) if gate.artefact else gate.announced_sha256,
+        "findings": gate.findings,
+        "evidence": gate.evidence_text,
+        "evidence_nonce": gate.evidence_nonce,
+        "verdict": gate.verdict_text,
+        "provider": gate.provider,
+        "provider_label": gate.provider_label,
+        "live_gemini": gate.live_gemini,
+        "fail_closed": gate.fail_closed,
+        "session_id": gate.session_id,
+        "session": _public_session(
+            store.get_session(gate.session_id) if gate.session_id else None,
+            gate.provider_label,
+            gate.live_gemini,
+        ),
+        "created_at": gate.created_at,
+        "latency": gate.latency,
+        "rollout": gate.rollout,
+        "campaign_id": gate.campaign_id,
+        "blast": gate.blast,
+        "transaction": gate.transaction,
+        "swap_to": gate.swap_to,
+        "shields": list(getattr(gate, "shields", None) or []),
+        "checks": list(getattr(gate, "checks", None) or []),
+        "tier": dict(getattr(gate, "tier", None) or {}),
+        "image_digest": getattr(gate, "image_digest", "") or "",
+        "attestation": dict(getattr(gate, "attestation", None) or {}),
+        "rollout_name": getattr(gate, "rollout_name", "") or "",
+        "identity_sha256": getattr(gate, "identity_sha256", "") or "",
+        "page": dict(getattr(gate, "page", None) or {}),
+        "review_record": dict(getattr(gate, "review_record", None) or {}),
+        "audit_events": store.events_for(gate.id),
+        "chain": store.chain_report(),
+        "package": gate.package,
+    }
+
+
+def _publish_gate(gate: Gate, extra: dict | None = None) -> None:
+    message = {"type": "gate", "gate": public_gate(gate)}
+    if extra:
+        message.update(extra)
+    store.publish("console", gate.id, message)
+    if gate.session_id:
+        store.publish("voice", gate.session_id, {"type": "session", "session": _public_session(store.get_session(gate.session_id)), "gate_id": gate.id})
+
+
+def _open_session(gate: Gate, state: str, prompt: str, reason: str, arm: bool) -> Session:
+    session = Session(id=_gid("v_"), gate_id=gate.id, state=state, prompt=prompt, alert_reason=reason)
+    if arm:
+        store.arm(session, reason, prompt, state)
+    store.add_session(session)
+    gate.session_id = session.id
+    return session
+
+
+def _finish(
+    *,
+    kind: str,
+    repo: str,
+    ref: str,
+    artefact: bytes,
+    announced: str,
+    findings: list[Finding],
+    meta: dict,
+    package: str,
+    started: float,
+    marks: dict,
+    blast: dict | None = None,
+    transaction: dict | None = None,
+    one_shot: bool = False,
+    codeowners: str = "",
+    signals: dict | None = None,
+    t0_server_ns: int | None = None,
+    t0_client_ns: int | None = None,
+    t1_ns: int | None = None,
+) -> Gate:
+    gate_id = _gid("g_")
+    fp = triage.fingerprint(package, [item.rule_id for item in findings])
+    prior = store.remember_campaign(fp, gate_id)
+    campaign_id = prior or ("c_" + fp[:8])
+    if prior and findings:
+        findings.append(Finding("campaign-memory", "medium", f"matches earlier campaign {prior}", prior))
+    header = f"gate {gate_id} kind={kind} package={package or repo}"
+    text, nonce, findings = evidence.build_bundle(header, findings, meta)
+    evidence_ready_ns = time.time_ns()
+    route = "clear" if one_shot else triage.route_for(findings)
+    floor = route
+    draft = evidence.deterministic_verdict(route, findings)
+    provider_failed = False
+    try:
+        completed = llm.investigate(text, draft)
+        verdict = completed["text"]
+        provider = completed["provider"]
+        label = completed["label"]
+        live = completed["live_gemini"]
+    except llm.PaidCallsDisabled as exc:
+        provider_failed = True
+        verdict = draft + "\n" + str(exc)
+        provider = "gemini-disabled" if llm_mode_is_gemini() else "unavailable"
+        label = provider
+        live = False
+        log.warning("model unavailable, fail closed: %s", exc)
+    if not one_shot:
+        from shipgate.policy_floor import suggested_route, tighten_route
+
+        route = tighten_route(floor, suggested_route(verdict))
+    ok, problems = evidence.validate_citations(text, verdict)
+    fail_closed = provider_failed or not ok
+    if not ok:
+        verdict = verdict + "\nCitation check failed (" + "; ".join(problems) + "). Fail closed."
+        route = "voice" if route != "block" else "block"
+    if one_shot:
+        status, decision = "allowed_once", "allow"
+        fail_closed = False
+    elif route == "clear" and not fail_closed:
+        status, decision = "awaiting", "hold"
+    elif route == "block":
+        status, decision = "blocked", "block"
+    elif fail_closed:
+        status, decision = "held", "hold"
+    else:
+        status, decision = "awaiting", "hold"
+    from shipgate.governance import release_blocked
+
+    blocked, _why = release_blocked()
+    if blocked and decision == "allow":
+        status, decision = "held", "hold"
+        fail_closed = True
+    verdict_ready_ns = time.time_ns()
+    latency = {
+        "cohort": "local-scripted-fake",
+        "provider_label": label,
+        "live_gemini": False,
+        "t0_ci_trigger_ns": t0_client_ns,
+        "t0_server_ns": t0_server_ns or time.time_ns(),
+        "t1_scan_complete_ns": t1_ns or time.time_ns(),
+        "evidence_ready_ns": evidence_ready_ns,
+        "verdict_ready_ns": verdict_ready_ns,
+        "t2_server_ns": None,
+        "t2_client_ns": None,
+        "t2_voice_alert_spoken_ns": None,
+        "t3_owner_speech_done_ns": None,
+        "t4_hash_verified_release_ns": None,
+    }
+    refresh_segments(latency)
+    gate = Gate(
+        id=gate_id,
+        kind=kind,
+        repo=repo,
+        ref=ref,
+        status=status,
+        announced_sha256=announced,
+        artefact=artefact,
+        findings=[item.to_dict() for item in findings],
+        evidence_text=text,
+        evidence_nonce=nonce,
+        verdict_text=verdict,
+        provider=provider,
+        provider_label=label,
+        live_gemini=live,
+        fail_closed=fail_closed,
+        decision=decision,
+        created_at=_now(),
+        latency=latency,
+        rollout={"percent": 0, "paused": False, "error_rate": None, "baseline_error_rate": None},
+        campaign_id=campaign_id,
+        blast=blast or {},
+        transaction=transaction or {"present": False, "flagged": False, "reasons": []},
+        package=package,
+        fingerprint=fp,
+        codeowners=codeowners,
+    )
+    from shipgate.risk import tier_from_signals
+
+    gate.tier = tier_from_signals(
+        findings,
+        {"blast": (blast or {}).get("impact") if isinstance(blast, dict) else "", "kind": kind, "summary": package or repo, **(signals or {})},
+    )
+    store.add_gate(gate)
+    ts = gate.created_at
+    store.append_event(gate.id, "gate.opened", {"kind": kind, "repo": repo, "decision": decision}, ts)
+    store.append_event(gate.id, "scan.completed", {"findings": len(findings), "route": route}, ts)
+    store.append_event(gate.id, "evidence.ready", {"nonce": nonce, "chars": len(text)}, ts)
+    store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": decision}, ts)
+    store.append_event(gate.id, "tier.recorded", {"tier": gate.tier["tier"], "reason": gate.tier["reason"]}, ts)
+    if status == "awaiting":
+        if gate.tier.get("level") == "clean":
+            prompt = gate.tier["reason"] + f" Hash {announced}."
+        else:
+            prompt = (
+                f"Here is why this is held. {gate.tier['reason']} Artefact {announced}. "
+                "Say why you need it, then go, allow, or block. Silence keeps it blocked."
+            )
+        if (transaction or {}).get("_readback_mismatch"):
+            scanned = transaction.get("scanned") or {}
+            parsed = transaction.get("readback") or {}
+            prompt += (
+                f" Read-back scanned from {scanned.get('from')} to {scanned.get('to')}"
+                f" amount {scanned.get('amount')}."
+                f" Parsed from {parsed.get('from')} to {parsed.get('to')}"
+                f" amount {parsed.get('amount')}."
+            )
+        elif (transaction or {}).get("present"):
+            prompt += (
+                f" Read-back: from {transaction.get('from')} to {transaction.get('to')}"
+                f" amount {transaction.get('amount')}."
+            )
+        _open_session(gate, "awaiting_decision", prompt, "voice", True)
+        store.append_event(gate.id, "voice.alerted", {"session_id": gate.session_id, "reason": gate.tier.get("level")}, ts)
+    else:
+        _open_session(
+            gate,
+            "awaiting_decision",
+            "Here is why this is held. " + gate.tier["reason"] + f" Artefact {announced}. Silence keeps it blocked.",
+            "voice",
+            True,
+        )
+        store.append_event(gate.id, "voice.alerted", {"session_id": gate.session_id, "reason": gate.tier.get("level")}, ts)
+    from shipgate.page import build_page
+
+    spoken = store.get_session(gate.session_id).prompt if gate.session_id else gate.tier["reason"]
+    gate.page = build_page(gate.id, gate.session_id, spoken)
+    store.append_event(gate.id, "page.pushed", {"sent": False, "transport": gate.page["transport"], "screen": "why"}, ts)
+    log.info(
+        "gate=%s decision=%s provider=%s live_gemini=%s fail_closed=%s",
+        gate.id,
+        decision,
+        provider,
+        live,
+        fail_closed,
+    )
+    _publish_gate(gate)
+    return gate
+
+
+def run_preinstall(body: dict) -> dict:
+    from shipgate.preinstall import evaluate
+
+    started = time.perf_counter()
+    report = evaluate(body)
+    findings = [
+        Finding(
+            f"preinstall-{item['id']}",
+            "block" if item["decision"] == "block" else "high",
+            item["reason"],
+            item["name"],
+        )
+        for item in report["checks"]
+        if item["decision"] != "allow"
+    ]
+    artefact = canonical({"package_name": body.get("package_name"), "decision": report["decision"]})
+    gate = _finish(
+        kind="preinstall",
+        repo=str(body.get("package_name") or body.get("ecosystem") or "package"),
+        ref=str(body.get("version") or ""),
+        artefact=artefact,
+        announced=sha256_hex(artefact),
+        findings=findings,
+        meta={"phase": report["phase"]},
+        package=str(body.get("package_name") or ""),
+        started=started,
+        marks={"t0": started, "t1": time.perf_counter()},
+        codeowners=str(body.get("codeowners") or ""),
+    )
+    gate.checks = report["checks"]
+    gate.identity_sha256 = report.get("identity_sha256") or ""
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    why = (report.get("why") or {}).get("text") or ""
+    if session is not None and report["decision"] != "allow" and why:
+        evidence = " ".join(report.get("reasons") or [])
+        session.prompt = why + ((" " + evidence) if evidence else "")
+        from shipgate.page import build_page
+
+        gate.page = build_page(gate.id, gate.session_id, session.prompt)
+    elif session is not None and gate.tier.get("level") == "clean":
+        session.prompt = gate.tier["reason"]
+        from shipgate.page import build_page
+
+        gate.page = build_page(gate.id, gate.session_id, session.prompt)
+    store.append_event(
+        gate.id,
+        "preinstall.checked",
+        {
+            "decision": report["decision"],
+            "phase": report["phase"],
+            "reasons": report["reasons"],
+            "live_lookup": report["live_lookup"],
+        },
+        _now(),
+    )
+    if report["decision"] != "allow":
+        store.append_event(
+            gate.id,
+            "preinstall.ticket",
+            {"sent": False, "reason": "GitHub ticket creation is off"},
+            _now(),
+        )
+    report["gate_id"] = gate.id
+    report["session_id"] = gate.session_id
+    report["status"] = gate.status
+    for event in report.get("waivers") or []:
+        store.append_event(gate.id, event["kind"], event, _now())
+    _publish_gate(gate)
+    return report
+
+
+def llm_mode_is_gemini() -> bool:
+    from shipgate.config import llm_mode
+
+    return llm_mode() == "gemini"
+
+
+def _decode_tarball(body: dict) -> tuple[bytes, Finding | None]:
+    raw = body.get("tarball_b64")
+    if not raw:
+        return b"", None
+    try:
+        return base64.b64decode(raw, validate=True), None
+    except Exception:
+        return b"", Finding("resolution-failed", "block", "tarball encoding failed; fail closed")
+
+
+def check_install(body: dict) -> dict:
+    started = time.perf_counter()
+    t0_server = time.time_ns()
+    marks = {"t0": started, "t1": started}
+    name = str(body.get("package_name") or "").strip()
+    if body.get("resolution_error") or not name:
+        finding = triage.resolution_failed(str(body.get("resolution_error") or "package name missing"))
+        artefact = canonical({"error": finding.detail, "package_name": name})
+        gate = _finish(
+            kind="install",
+            repo=name or "unresolved",
+            ref=str(body.get("version") or ""),
+            artefact=artefact,
+            announced=sha256_hex(artefact),
+            findings=[finding],
+            meta={"error": finding.detail},
+            package=name,
+            started=started,
+            marks=marks,
+        )
+        gate.fail_closed = True
+        return _install_body(gate)
+    tarball, terror = _decode_tarball(body)
+    dependencies = triage.extract_deps(body.get("dry_run"), body.get("dependencies"))
+    artefact = install_material(body, dependencies, tarball)
+    announced = sha256_hex(artefact)
+    findings: list[Finding] = []
+    if terror:
+        findings.append(terror)
+    scanned = scan.scan_tarball(
+        tarball,
+        scripts=body.get("scripts") or {},
+        known_fingerprints=store.fingerprint_index(),
+    ) if tarball else None
+    if scanned:
+        findings.extend(scanned.findings)
+    findings.extend(triage.triage_metadata({**body, "package_name": name}, dependencies))
+    findings.extend(advisories.package_advisories(dependencies, name, body.get("version")))
+    marks["t1"] = time.perf_counter()
+    t1_ns = time.time_ns()
+    one_shot = store.consume_one_shot(announced)
+    gate = _finish(
+        kind="install",
+        repo=name,
+        ref=str(body.get("version") or ""),
+        artefact=artefact,
+        announced=announced,
+        findings=findings,
+        meta=_untrusted(body, dependencies),
+        package=name,
+        started=started,
+        marks=marks,
+        one_shot=one_shot,
+        t0_server_ns=t0_server,
+        t0_client_ns=body.get("t0_ci_trigger_ns"),
+        t1_ns=t1_ns,
+    )
+    if one_shot:
+        store.append_event(gate.id, "allow_once.consumed", {"artefact_sha256": announced}, _now())
+    if scanned:
+        for digest, rule_id, path in scanned.remember:
+            store.remember_fingerprint(digest, gate.id, rule_id, path)
+    for event in advisories.waiver_events(body, datetime.now(timezone.utc)):
+        store.append_event(gate.id, event["kind"], event, _now())
+    return _install_body(gate)
+
+
+def _untrusted(body: dict, dependencies: list[dict]) -> dict:
+    return {
+        "description": body.get("description") or "",
+        "dependencies": dependencies[:50],
+        "package_name": body.get("package_name"),
+        "scripts": body.get("scripts") or {},
+        "version": body.get("version"),
+    }
+
+
+def _install_body(gate: Gate) -> dict:
+    return {
+        "decision": gate.decision,
+        "status": gate.status,
+        "gate_id": gate.id,
+        "session_id": gate.session_id,
+        "artefact_sha256": gate.announced_sha256,
+        "reasons": [item["summary"] for item in gate.findings],
+        "findings": gate.findings,
+        "provider": gate.provider,
+        "provider_label": gate.provider_label,
+        "live_gemini": gate.live_gemini,
+        "fail_closed": gate.fail_closed,
+        "session": _public_session(
+            store.get_session(gate.session_id) if gate.session_id else None,
+            gate.provider_label,
+            gate.live_gemini,
+        ),
+        "page": dict(gate.page or {}),
+        "verdict": gate.verdict_text,
+    }
+
+
+def _with_readback(raw: str | None, decoded: dict) -> dict:
+    if not raw:
+        return decoded
+    try:
+        back = analyse.read_back_transaction(raw)
+    except json.JSONDecodeError:
+        return decoded
+    updated = dict(decoded)
+    updated["readback"] = back["parsed"]
+    updated["scanned"] = back["scanned"]
+    if back["mismatch"]:
+        updated["flagged"] = True
+        reasons = list(updated.get("reasons") or [])
+        reasons.append("read-back does not match the parsed fields")
+        updated["reasons"] = reasons
+        updated["_readback_mismatch"] = True
+    return updated
+
+
+def _tar_text(texts: dict[str, str], suffix: str) -> str | None:
+    for path, text in texts.items():
+        if path == suffix or path.endswith("/" + suffix):
+            return text
+    return None
+
+
+def open_ci(body: dict) -> dict:
+    started = time.perf_counter()
+    t0_server = time.time_ns()
+    if body.get("artefact_b64"):
+        return _open_ci_tarball(body, started, t0_server)
+    marks = {"t0": started}
+    files = dict(body.get("files") or {})
+    artefact = ci_material(files, str(body.get("commit_sha") or ""))
+    announced = sha256_hex(artefact)
+    dockerfile = files.get("Dockerfile")
+    manifest = None
+    if "jdk-image-manifest.json" in files:
+        try:
+            manifest = json.loads(files["jdk-image-manifest.json"])
+        except json.JSONDecodeError:
+            manifest = None
+    transaction = body.get("transaction")
+    if transaction is None and "transactions/route.json" in files:
+        try:
+            transaction = json.loads(files["transactions/route.json"])
+        except json.JSONDecodeError:
+            transaction = {"kind": "unreadable", "to": ""}
+    decoded = analyse.decode_transaction(transaction)
+    decoded = _with_readback(files.get("transactions/route.json"), decoded)
+    dependencies = triage.extract_deps(None, body.get("dependencies"))
+    meta_body = {
+        "package_name": body.get("package_name") or body.get("repo") or "",
+        "version": body.get("package_version"),
+        "scripts": body.get("scripts") or {},
+        "file_names": list(files),
+        "published_at": body.get("published_at"),
+        "publisher": body.get("publisher"),
+        "previous_publisher": body.get("previous_publisher"),
+        "description": body.get("description") or "",
+    }
+    findings = triage.triage_metadata(meta_body, dependencies)
+    findings.extend(advisories.package_advisories(dependencies, meta_body["package_name"], body.get("package_version")))
+    findings.extend(advisories.jdk_findings(dockerfile, manifest))
+    findings.extend(triage.fleet_canary_findings(files))
+    if decoded.get("flagged"):
+        findings.append(
+            Finding(
+                "transaction-destination",
+                "high",
+                "transaction destination needs a person",
+                "; ".join(decoded.get("reasons") or []),
+            )
+        )
+    if decoded.get("_readback_mismatch"):
+        findings.append(
+            Finding(
+                "transaction-readback",
+                "high",
+                "transaction read-back does not match the parsed fields",
+                str(decoded.get("readback")),
+            )
+        )
+    marks["t1"] = time.perf_counter()
+    t1_ns = time.time_ns()
+    blast = analyse.blast_radius(
+        list(files),
+        body.get("codeowners") or files.get("CODEOWNERS") or "",
+        decoded,
+        body.get("blame_root"),
+    )
+    owners = body.get("codeowners") or files.get("CODEOWNERS") or ""
+    gate = _finish(
+        kind="ci",
+        repo=str(body.get("repo") or "repo"),
+        ref=str(body.get("ref") or ""),
+        artefact=artefact,
+        announced=announced,
+        findings=findings,
+        meta={"files": list(files), "transaction": decoded, "description": meta_body["description"]},
+        package=meta_body["package_name"],
+        started=started,
+        marks=marks,
+        blast=blast,
+        codeowners=owners,
+        transaction=decoded,
+        t0_server_ns=t0_server,
+        t0_client_ns=body.get("t0_ci_trigger_ns"),
+        t1_ns=t1_ns,
+    )
+    return public_gate(gate)
+
+
+class ArtefactRejected(Exception):
+    pass
+
+
+def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
+    encoded = body["artefact_b64"]
+    limit = (scan.COMPRESSED_MAX // 3) * 4 + 4
+    if not isinstance(encoded, str) or len(encoded) > limit:
+        raise ArtefactRejected("fail closed: artefact over the compressed cap")
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except Exception as exc:
+        raise ArtefactRejected("fail closed: artefact is not valid base64") from exc
+    announced = sha256_hex(raw)
+    scanned = scan.scan_tarball(raw, scripts={})
+    package_text = _tar_text(scanned.texts, "package.json")
+    package = {}
+    if package_text:
+        try:
+            package = json.loads(package_text)
+        except json.JSONDecodeError:
+            package = {}
+    dockerfile = _tar_text(scanned.texts, "Dockerfile")
+    manifest_text = _tar_text(scanned.texts, "jdk-image-manifest.json")
+    manifest = None
+    if manifest_text:
+        try:
+            manifest = json.loads(manifest_text)
+        except json.JSONDecodeError:
+            manifest = None
+    route_text = _tar_text(scanned.texts, "transactions/route.json")
+    transaction = None
+    if route_text:
+        try:
+            transaction = json.loads(route_text)
+        except json.JSONDecodeError:
+            transaction = {"kind": "unreadable", "to": ""}
+    decoded = analyse.decode_transaction(transaction)
+    decoded = _with_readback(route_text, decoded)
+    meta_body = {
+        "package_name": package.get("name") or body.get("repo") or "artefact",
+        "version": package.get("version"),
+        "scripts": package.get("scripts") or {},
+        "file_names": list(scanned.texts),
+        "description": package.get("description") or "",
+    }
+    findings = list(scanned.findings)
+    findings.extend(triage.triage_metadata(meta_body, []))
+    findings.extend(advisories.jdk_findings(dockerfile, manifest))
+    findings.extend(triage.fleet_canary_findings(scanned.texts))
+    if decoded.get("flagged"):
+        findings.append(
+            Finding(
+                "transaction-destination",
+                "high",
+                "transaction destination needs a person",
+                "; ".join(decoded.get("reasons") or []),
+            )
+        )
+    if decoded.get("_readback_mismatch"):
+        findings.append(
+            Finding(
+                "transaction-readback",
+                "high",
+                "transaction read-back does not match the parsed fields",
+                str(decoded.get("readback")),
+            )
+        )
+    t1_ns = time.time_ns()
+    gate = _finish(
+        kind="ci",
+        repo=str(body.get("repo") or meta_body["package_name"]),
+        ref=str(body.get("ref") or ""),
+        artefact=raw,
+        announced=announced,
+        findings=findings,
+        meta={"package": meta_body["package_name"], "commit_sha": body.get("commit_sha")},
+        package=meta_body["package_name"],
+        started=started,
+        marks={"t0": started, "t1": time.perf_counter()},
+        transaction=decoded,
+        t0_server_ns=t0_server,
+        t0_client_ns=body.get("t0_ci_trigger_ns"),
+        t1_ns=t1_ns,
+    )
+    return public_gate(gate)
+
+
+def parse_intent(text: str) -> tuple[str, str]:
+    cleaned = " ".join(text.strip().lower().replace(".", " ").replace(",", " ").split())
+    if cleaned in {"ruk jao", "ruko", "wait wait"} or "ruk jao" in cleaned:
+        return "barge", ""
+    if cleaned.startswith("ship "):
+        return "start_release", cleaned[5:].strip()
+    if any(token in f" {cleaned} " for token in (" mat ", " nahi ", " nahin ")) and ("widen" in cleaned or "go" in cleaned):
+        return "hold", ""
+    for marker in ("swap karo ", "swap kar do ", "swap to ", "swap "):
+        if cleaned.startswith(marker) or f" {marker}" in f" {cleaned}":
+            rest = cleaned.split(marker, 1)[1]
+            rest = rest.replace(" pe", "").replace(" par", "").strip()
+            return "swap", rest
+    if cleaned == "swap":
+        return "swap", ""
+    if "allow once kar" in cleaned or cleaned == "allow once" or cleaned.startswith("allow once"):
+        return "allow_once", ""
+    if "go kar do" in cleaned or "go karo" in cleaned or cleaned in {"go", "go ahead", "confirm", "confirm it"} or cleaned.startswith("go ") or cleaned.startswith("confirm "):
+        return "go", ""
+    if any(phrase in cleaned for phrase in ("hold karo", "hold kar do", "ise rok", "rok do")) or cleaned.startswith("hold") or cleaned in {
+        "no",
+        "stop",
+        "do not ship",
+        "don't ship",
+    }:
+        return "hold", ""
+    if "widen kar" in cleaned or cleaned.startswith("widen"):
+        return "widen", ""
+    if cleaned in {"load it", "load"} or cleaned.startswith("load it"):
+        return "load_it", ""
+    if cleaned in {"block", "block it"}:
+        return "block_install", ""
+    if cleaned == "allow" or cleaned.startswith("allow this"):
+        return "allow_install", ""
+    if "just needed" in cleaned or cleaned.startswith("i need") or cleaned.startswith("because") or cleaned.startswith("reason "):
+        return "reason", ""
+    return "unknown", ""
+
+
+def barge_in(session_id: str, text: str = "") -> dict:
+    """Cancel a spoken go or widen that the ship tool has not run yet.
+
+    Silence and this interruption take the safe route. No latency mark is added.
+    """
+    session = store.get_session(session_id)
+    if session is None:
+        return {"accepted": False, "fail_closed": True, "reason": "unknown session", "cancelled": []}
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return {"accepted": False, "fail_closed": True, "reason": "unknown gate", "cancelled": []}
+    events = store.events_for(gate.id)
+    shipped = any(event["kind"] == "tool.go" for event in events)
+    widened = any(event["kind"] == "tool.widen" for event in events)
+    cancelled: list[str] = []
+    for decision in session.decisions:
+        if not decision.get("accepted") or decision.get("cancelled"):
+            continue
+        if decision.get("intent") == "go" and not shipped:
+            decision["accepted"] = False
+            decision["cancelled"] = "barge-in"
+            cancelled.append("go")
+        elif decision.get("intent") == "widen" and not widened:
+            decision["accepted"] = False
+            decision["cancelled"] = "barge-in"
+            cancelled.append("widen")
+    if session.alert_reason == "health_spike" and gate.status == "rolling_out":
+        gate.status = "rolled_back"
+        gate.decision = "hold"
+        gate.rollout["percent"] = 0
+        session.state = "closed"
+        session.silence_consumed = True
+        session.prompt = "Barge-in took the safe route. The rollout is rolled back."
+        store.clear_deadline(session)
+        store.append_event(
+            gate.id,
+            "voice.barge_in",
+            {"text": text, "cancelled": cancelled, "effect": "rolled_back"},
+            _now(),
+        )
+        _save_replay(gate, session, "barge-in", text or "(barge-in)", "barge", gate.announced_sha256, True)
+        _publish_gate(gate)
+        return {
+            "accepted": True,
+            "intent": "barge",
+            "cancelled": cancelled,
+            "status": gate.status,
+            "shipped": False,
+        }
+    if cancelled and "go" in cancelled and gate.status != "rolling_out":
+        gate.status = "held"
+        gate.decision = "hold"
+    session.state = "closed"
+    session.prompt = "Barge-in took the safe route. The pending release is cancelled." if cancelled else "Nothing was pending."
+    store.clear_deadline(session)
+    store.append_event(
+        gate.id,
+        "voice.barge_in",
+        {"text": text, "cancelled": cancelled, "effect": "held" if cancelled else "nothing-pending"},
+        _now(),
+    )
+    _save_replay(gate, session, "barge-in", text or "(barge-in)", "barge", gate.announced_sha256, True)
+    _publish_gate(gate)
+    return {
+        "accepted": True,
+        "intent": "barge",
+        "cancelled": cancelled,
+        "status": gate.status,
+        "shipped": False,
+    }
+
+
+def _accepted_hash(gate: Gate, spoken: str) -> bool:
+    recomputed = sha256_hex(gate.artefact) if gate.artefact else ""
+    return bool(spoken) and spoken == gate.announced_sha256 and spoken == recomputed
+
+
+def _policy_refusal(gate: Gate, session: Session, text: str, intent: str, spoken: str, speaker: str | None, why: str) -> dict:
+    session.prompt = "You are not on the approver list for this service. The gate stays as it is."
+    store.append_event(
+        gate.id,
+        "voice.decision",
+        {
+            "intent": intent,
+            "accepted": False,
+            "artefact_sha256": spoken,
+            "speaker": speaker or "",
+            "reason": "policy_refused",
+            "policy": why,
+        },
+        _now(),
+    )
+    _publish_gate(gate)
+    return {
+        "accepted": False,
+        "intent": intent,
+        "status": gate.status,
+        "artefact_sha256": gate.announced_sha256,
+        "shipped": False,
+        "reason": "policy_refused",
+    }
+
+
+def _load_shield(gate: Gate, session: Session, text: str, spoken: str, speaker: str | None, channel: str) -> dict:
+    offered = next((item for item in gate.shields if item.get("state") == "offered"), None)
+    if offered is None:
+        store.append_event(
+            gate.id,
+            "shield.refused",
+            {"reason": "no shield is offered", "speaker": speaker or "", "accepted": False},
+            _now(),
+        )
+        _publish_gate(gate)
+        return {"accepted": False, "intent": "load_it", "status": gate.status, "reason": "no shield is offered", "shipped": False}
+    if spoken != offered.get("sha256"):
+        store.append_event(
+            gate.id,
+            "shield.refused",
+            {
+                "reason": "shield hash does not match",
+                "artefact_sha256": spoken,
+                "shield_sha256": offered.get("sha256"),
+                "speaker": speaker or "",
+                "accepted": False,
+            },
+            _now(),
+        )
+        _publish_gate(gate)
+        return {"accepted": False, "intent": "load_it", "status": gate.status, "reason": "shield hash does not match", "shipped": False}
+    offered["state"] = "loaded"
+    offered["loaded"] = True
+    session.prompt = "The shield is loaded for this hash. The ship tool was not called."
+    if not gate.latency:
+        gate.latency = {}
+    gate.latency["human_turn_channel"] = channel
+    store.append_event(
+        gate.id,
+        "shield.loaded",
+        {"shield_sha256": offered["sha256"], "speaker": speaker or "", "accepted": True, "policy": "approver"},
+        _now(),
+    )
+    _publish_gate(gate)
+    return {
+        "accepted": True,
+        "intent": "load_it",
+        "status": gate.status,
+        "shield_sha256": offered["sha256"],
+        "shipped": False,
+    }
+
+
+def attach_shield(gate_id: str, finding: dict, now: float | None = None) -> dict:
+    from shipgate.shield import offer
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "reason": "unknown gate"}
+    built = offer(finding, now if now is not None else time.time())
+    if built is None:
+        store.append_event(gate.id, "shield.refused", {"reason": "tests did not pass or a fix exists", "accepted": False}, _now())
+        _publish_gate(gate)
+        return {"ok": False, "reason": "shield was not offered"}
+    gate.shields.append(built)
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    if session is not None and session.state != "closed":
+        session.prompt = f"Load it? Shield {built['sha256']}. Stay quiet and it stays unloaded."
+    store.append_event(
+        gate.id,
+        "shield.tested",
+        {"attack": built["tests"]["attack"], "normal": built["tests"]["normal"], "ok": True},
+        _now(),
+    )
+    store.append_event(
+        gate.id,
+        "shield.offered",
+        {"shield_sha256": built["sha256"], "rule_id": built["rule"]["rule_id"], "expires_at": built["expires_at"]},
+        _now(),
+    )
+    _publish_gate(gate)
+    return {"ok": True, "shield": built}
+
+
+def retire_shields(gate_id: str, *, now: float | None = None, fixed_versions: list[str] | None = None) -> dict:
+    from shipgate.shield import retire
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "reason": "unknown gate"}
+    removed = []
+    for item in gate.shields:
+        reason = retire(item, now=now, fixed_versions=fixed_versions)
+        if reason:
+            removed.append(item.get("sha256"))
+            store.append_event(
+                gate.id,
+                "shield.removed",
+                {"shield_sha256": item.get("sha256"), "reason": reason},
+                _now(),
+            )
+    if removed:
+        _publish_gate(gate)
+    return {"ok": True, "removed": removed}
+
+
+def _leave_shields_unloaded(gate: Gate) -> None:
+    changed = False
+    for item in gate.shields:
+        if item.get("state") == "offered" and not item.get("loaded"):
+            item["state"] = "not_loaded"
+            changed = True
+            store.append_event(
+                gate.id,
+                "shield.not_loaded",
+                {"shield_sha256": item.get("sha256"), "reason": "silence"},
+                _now(),
+            )
+    if changed:
+        session = store.get_session(gate.session_id) if gate.session_id else None
+        if session is not None:
+            session.prompt = session.prompt + " The shield was not loaded."
+
+
+def _gate_view(gate: Gate) -> dict:
+    return {
+        "package": gate.package or gate.repo,
+        "findings": gate.findings or [],
+    }
+
+
+def _write_review_record(gate: Gate, session: Session, transcript: str, principal: str, exact_hash: str) -> dict:
+    record = {
+        "what_changed": gate.package or gate.repo or gate.kind,
+        "why_needed": transcript,
+        "change_summary": gate.tier.get("reason") if gate.tier else "",
+        "checks": list(getattr(gate, "checks", None) or []),
+        "risk_level": (gate.tier or {}).get("level") or (gate.tier or {}).get("tier"),
+        "approver_principal": principal,
+        "exact_hash": exact_hash,
+        "timestamps": {"at": _now()},
+        "reviewer": dict(session.review or {}),
+        "live_gemini": False,
+    }
+    gate.review_record = record
+    store.append_event(gate.id, "review.record", record, record["timestamps"]["at"])
+    return record
+
+
+def _reviewer_blocks(gate: Gate, session: Session, text: str, intent: str, spoken: str, speaker: str | None) -> dict:
+    session.prompt = "Say why this change is needed before go or allow. A go before that review passes is not accepted."
+    store.append_event(
+        gate.id,
+        "voice.decision",
+        {
+            "intent": intent,
+            "accepted": False,
+            "reason": "reviewer has not passed",
+            "artefact_sha256": spoken,
+            "speaker": speaker or "",
+        },
+        _now(),
+    )
+    _publish_gate(gate)
+    return {
+        "accepted": False,
+        "intent": intent,
+        "status": gate.status,
+        "reason": "reviewer has not passed",
+        "shipped": False,
+    }
+
+
+def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None) -> dict:
+    from shipgate.policy import allow_list
+    from shipgate.reviewer import review_answer
+
+    result = review_answer(text, _gate_view(gate))
+    followups = int(session.review.get("followups") or 0)
+    if result["verdict"] != "pass":
+        followups += 1
+    result["followups"] = followups
+    result["transcript"] = text
+    if result["verdict"] != "pass" and followups >= 2:
+        result["verdict"] = "escalate"
+        owners = sorted(allow_list(gate))
+        speaker_name = (speaker or "").strip().lstrip("@").lower()
+        others = [name for name in owners if name != speaker_name]
+        result["escalated_to"] = others[0] if others else (owners[0] if owners else "second approver")
+        result["question"] = "Two answers were not enough. Escalated to " + result["escalated_to"] + "."
+    session.review = result
+    if result["verdict"] == "pass":
+        session.prompt = "The reviewer passed. This is not Gemini. You can say go or allow with the hash."
+    else:
+        session.prompt = result["question"] + " Reviewer: " + result["label"]
+    store.append_event(
+        gate.id,
+        "reviewer.verdict",
+        {
+            "verdict": result["verdict"],
+            "scores": result.get("scores"),
+            "reasons": result.get("reasons"),
+            "question": result.get("question"),
+            "followups": followups,
+            "label": result["label"],
+            "live_gemini": False,
+            "speaker": speaker or "",
+            "transcript": text,
+        },
+        _now(),
+    )
+    _write_review_record(gate, session, text, speaker or "", gate.announced_sha256)
+    _publish_gate(gate)
+    return {
+        "accepted": result["verdict"] == "pass",
+        "intent": "reason",
+        "status": gate.status,
+        "reviewer": result,
+        "shipped": False,
+        "reason": None if result["verdict"] == "pass" else result["verdict"],
+    }
+
+
+def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken: str, speaker: str | None) -> dict:
+    if intent == "block_install":
+        gate.status = "blocked"
+        gate.decision = "block"
+        session.state = "closed"
+        session.prompt = "Block is recorded. The install stays blocked."
+        store.append_event(
+            gate.id,
+            "voice.decision",
+            {"intent": "block_install", "accepted": True, "speaker": speaker or "", "artefact_sha256": spoken},
+            _now(),
+        )
+        _publish_gate(gate)
+        return {"accepted": True, "intent": "block_install", "status": gate.status, "install": False, "shipped": False}
+    expected = getattr(gate, "identity_sha256", "") or ""
+    if not expected or spoken != expected:
+        store.append_event(
+            gate.id,
+            "voice.decision",
+            {
+                "intent": "allow_install",
+                "accepted": False,
+                "reason": "package identity hash does not match",
+                "speaker": speaker or "",
+                "artefact_sha256": spoken,
+            },
+            _now(),
+        )
+        _publish_gate(gate)
+        return {
+            "accepted": False,
+            "intent": "allow_install",
+            "status": gate.status,
+            "install": False,
+            "reason": "package identity hash does not match",
+            "shipped": False,
+        }
+    gate.status = "clear"
+    gate.decision = "allow"
+    session.state = "bound"
+    session.prompt = "Allow is bound to this package name, version, and integrity hash."
+    store.append_event(
+        gate.id,
+        "voice.decision",
+        {
+            "intent": "allow_install",
+            "accepted": True,
+            "speaker": speaker or "",
+            "artefact_sha256": spoken,
+            "identity_sha256": expected,
+        },
+        _now(),
+    )
+    _publish_gate(gate)
+    return {"accepted": True, "intent": "allow_install", "status": gate.status, "install": True, "shipped": False}
+
+
+def speak(
+    session_id: str,
+    text: str,
+    artefact_sha256: str | None,
+    scripted_intent: str | None = None,
+    channel: str = "http",
+    speaker: str | None = None,
+) -> dict:
+    session = store.get_session(session_id)
+    if session is None:
+        return {"accepted": False, "fail_closed": True, "reason": "unknown session"}
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return {"accepted": False, "fail_closed": True, "reason": "unknown gate"}
+    if session.state == "asking_why":
+        replay = _save_replay(gate, session, "why", text, "", artefact_sha256 or "", True)
+        session.state = "closed"
+        session.prompt = "Reason saved."
+        store.clear_deadline(session)
+        store.append_event(gate.id, "voice.why", {"text": text}, _now())
+        _publish_gate(gate)
+        return {"accepted": True, "intent": "why", "status": gate.status, "replay": replay, "shipped": False}
+    if session.state == "closed":
+        # Audit only. Do not append a decision: the ship tool still reads the earlier go.
+        intent, _arg = (scripted_intent, "") if scripted_intent else parse_intent(text)
+        spoken = artefact_sha256 or ""
+        at = _now()
+        session.prompt = "This session is closed. The gate stays as it is."
+        store.append_event(
+            gate.id,
+            "voice.decision",
+            {
+                "intent": intent,
+                "accepted": False,
+                "artefact_sha256": spoken,
+                "reason": "session closed",
+            },
+            at,
+        )
+        replay = _save_replay(gate, session, "decision", text, intent, spoken, False)
+        _publish_gate(gate)
+        return {
+            "accepted": False,
+            "intent": intent,
+            "status": gate.status,
+            "artefact_sha256": gate.announced_sha256,
+            "swap_to": gate.swap_to,
+            "replay": replay,
+            "shipped": False,
+            "reason": "session closed",
+        }
+    intent, arg = (scripted_intent, "") if scripted_intent else parse_intent(text)
+    if intent == "barge":
+        return barge_in(session_id, text)
+    if intent == "start_release":
+        from shipgate.services import begin_release
+
+        return begin_release(arg or text)
+    if intent in {"go", "allow_once", "allow_install", "load_it"} and session.review.get("verdict") != "pass":
+        return _reviewer_blocks(gate, session, text, intent, artefact_sha256 or "", speaker)
+    if intent == "reason":
+        return _submit_reason(gate, session, text, speaker)
+    from shipgate.policy import approver_allows, policy_enabled
+
+    if policy_enabled() and intent in {"go", "load_it"}:
+        allowed, why = approver_allows(gate, speaker, intent)
+        if not allowed:
+            return _policy_refusal(gate, session, text, intent, artefact_sha256 or "", speaker, why)
+    if intent == "load_it":
+        return _load_shield(gate, session, text, artefact_sha256 or "", speaker, channel)
+    if intent in {"allow_install", "block_install"}:
+        return _install_voice(gate, session, text, intent, artefact_sha256 or "", speaker)
+    if scripted_intent == "swap" and text.lower().startswith("swap"):
+        _, arg = parse_intent(text)
+    spoken = artefact_sha256 or ""
+    needs_hash = intent in {"go", "allow_once", "widen"}
+    matched = _accepted_hash(gate, spoken) if needs_hash else True
+    accepted = matched and intent != "unknown"
+    alert_rollout = session.alert_reason == "health_spike" and gate.status == "rolling_out"
+    handled_alert = False
+    if alert_rollout and intent == "unknown":
+        accepted = False
+        handled_alert = True
+    elif alert_rollout and intent == "hold":
+        gate.status = "rolled_back"
+        gate.decision = "hold"
+        gate.rollout["percent"] = 0
+        accepted = True
+        session.state = "closed"
+        session.silence_consumed = True
+        session.prompt = "Hold took the safe route. The rollout is rolled back."
+        handled_alert = True
+    elif alert_rollout and intent in {"widen", "allow_once", "swap"}:
+        accepted = False
+        matched = False
+        session.prompt = "This alert does not change the rollout. Stay quiet to roll back."
+        handled_alert = True
+    if gate.status == "rolled_back" and intent == "unknown":
+        accepted = False
+        handled_alert = True
+    if handled_alert:
+        pass
+    elif intent == "unknown":
+        accepted = False
+        gate.status = "held"
+        gate.decision = "hold"
+    elif intent == "hold" or not matched:
+        if intent == "go" and not matched:
+            gate.status = "rejected"
+            gate.decision = "hold"
+            accepted = False
+        elif intent == "allow_once" and not matched:
+            gate.status = "rejected"
+            accepted = False
+        elif intent == "widen" and not matched:
+            accepted = False
+        elif intent == "hold":
+            gate.status = "held"
+            gate.decision = "hold"
+            accepted = True
+    elif intent == "allow_once":
+        store.grant_one_shot(spoken, gate.id)
+        gate.status = "allow_once_granted"
+        gate.decision = "hold"
+    elif intent == "swap":
+        gate.status = "swap_recommended"
+        gate.swap_to = arg or "known-good"
+        gate.decision = "hold"
+    elif intent == "go":
+        gate.decision = "hold"
+        # Binding only. The ship tool re-checks the bytes before rollout.
+    elif intent == "widen":
+        gate.decision = "hold"
+    decision = {
+        "intent": intent,
+        "text": text,
+        "artefact_sha256": spoken,
+        "accepted": accepted,
+        "at": _now(),
+    }
+    session.decisions.append(decision)
+    if accepted and intent == "go":
+        session.state = "bound"
+        session.prompt = "Go is bound to this artefact. The ship tool still has to re-check the hash."
+        _write_review_record(gate, session, (session.review or {}).get("transcript") or text, speaker or "", spoken)
+        if gate.kind == "cloud_deploy":
+            from shipgate.cloud_deploy import approve_after_go
+
+            approve_after_go(gate, speaker or "")
+    keep_deadline = (
+        session.alert_reason == "health_spike"
+        and gate.status == "rolling_out"
+        and intent in {"unknown", "widen", "allow_once", "swap"}
+        and not accepted
+    )
+    if not keep_deadline:
+        store.clear_deadline(session)
+    if intent == "widen":
+        _stamp(gate, "widen_spoken_ns")
+    elif accepted and intent in {"go", "hold", "allow_once", "swap"}:
+        _stamp(gate, "t3_owner_speech_done_ns")
+        gate.latency["human_turn_channel"] = channel
+    store.append_event(
+        gate.id,
+        "voice.decision",
+        {
+            "intent": intent,
+            "accepted": accepted,
+            "artefact_sha256": spoken,
+            **({"speaker": speaker} if speaker else {}),
+            **({"effect": "rolled_back"} if accepted and intent == "hold" and gate.status == "rolled_back" else {}),
+        },
+        decision["at"],
+    )
+    replay = _save_replay(gate, session, "decision", text, intent, spoken, accepted)
+    _publish_gate(gate)
+    return {
+        "accepted": accepted,
+        "intent": intent,
+        "status": gate.status,
+        "artefact_sha256": gate.announced_sha256,
+        "swap_to": gate.swap_to,
+        "replay": replay,
+        "shipped": False,
+        "reason": None if accepted or intent == "hold" else "artefact hash does not match" if needs_hash else "unrecognised decision; holding",
+    }
+
+
+def _stamp(gate: Gate, field_name: str) -> None:
+    if not gate.latency:
+        gate.latency = {}
+    gate.latency[field_name] = time.time_ns()
+    refresh_segments(gate.latency)
+
+
+def record_clock_sample(session_id: str, client_ts_ns: int, server_ns: int) -> dict:
+    session = store.get_session(session_id)
+    if session is None:
+        return {"ok": False}
+    session.clock_samples.append(int(client_ts_ns) - int(server_ns))
+    if len(session.clock_samples) >= 3:
+        ordered = sorted(session.clock_samples)
+        session.clock_offset_ns = ordered[len(ordered) // 2]
+    return {"ok": True, "samples": len(session.clock_samples), "clock_offset_ns": session.clock_offset_ns}
+
+
+def alert_ack(session_id: str, client_ts_ns: int) -> dict:
+    session = store.get_session(session_id)
+    if session is None:
+        return {"ok": False}
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return {"ok": False}
+    server_ns = time.time_ns()
+    if gate.latency.get("t2_server_ns"):
+        return {"ok": True, "t2_server_ns": gate.latency["t2_server_ns"], "ignored": True}
+    gate.latency["t2_server_ns"] = server_ns
+    gate.latency["t2_client_ns"] = int(client_ts_ns)
+    gate.latency["t2_voice_alert_spoken_ns"] = int(client_ts_ns) - int(session.clock_offset_ns or 0)
+    refresh_segments(gate.latency)
+    return {"ok": True, "t2_server_ns": server_ns}
+
+
+def _save_replay(gate: Gate, session: Session, kind: str, text: str, intent: str, artefact: str, accepted: bool) -> dict:
+    replay = {
+        "id": _gid("r_"),
+        "gate_id": gate.id,
+        "session_id": session.id,
+        "kind": kind,
+        "text": text,
+        "intent": intent,
+        "artefact_sha256": artefact,
+        "accepted": accepted,
+        "at": _now(),
+    }
+    store.add_replay(replay)
+    return replay
+
+
+def silence_transition(session_id: str, source: str) -> dict | None:
+    session = store.get_session(session_id)
+    if session is None or session.silence_consumed:
+        return None
+    if source == "timeout" and (session.deadline is None or time.monotonic() < session.deadline):
+        return None
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return None
+    session.silence_consumed = True
+    session.deadline = None
+    if session.state == "asking_why":
+        _save_replay(gate, session, "silence", "(silence)", "silence", gate.announced_sha256, True)
+        session.state = "closed"
+        if gate.status == "paused":
+            session.prompt = "No reason was spoken. The pause stands."
+        else:
+            session.prompt = "No reason was spoken. The stop stands."
+        store.append_event(gate.id, "voice.silence", {"source": source, "effect": "reason-unspoken"}, _now())
+        _publish_gate(gate)
+        return {"status": gate.status, "effect": "reason-unspoken"}
+    if gate.status == "rolling_out":
+        gate.status = "rolled_back"
+        gate.decision = "hold"
+        gate.rollout["percent"] = 0
+        effect = "rolled_back"
+    elif gate.status in {"stopped", "paused", "rolled_back", "clear", "allowed_once", "blocked"}:
+        effect = "unchanged"
+    else:
+        gate.status = "held"
+        gate.decision = "hold"
+        effect = "held"
+    session.state = "closed"
+    session.prompt = "Silence took the safe route."
+    _stamp(gate, "silence_recorded_ns")
+    _save_replay(gate, session, "silence", "(silence)", "silence", gate.announced_sha256, True)
+    store.append_event(gate.id, "voice.silence", {"source": source, "effect": effect}, _now())
+    if session.review and session.review.get("verdict") != "pass":
+        store.append_event(gate.id, "reviewer.silence", {"effect": "blocked", "live_gemini": False}, _now())
+        session.prompt = "Silence keeps this blocked."
+    _leave_shields_unloaded(gate)
+    _publish_gate(gate)
+    return {"status": gate.status, "effect": effect}
+
+
+def _advance_refused(gate: Gate, session: Session | None) -> str | None:
+    if gate.status in {"paused", "stopped", "rolled_back"}:
+        return f"rollout is {gate.status}"
+    if session is not None and session.state == "closed":
+        return "session closed"
+    return None
+
+
+def ship(gate_id: str, session_id: str) -> dict:
+    from shipgate.governance import release_blocked
+
+    blocked, why = release_blocked()
+    if blocked:
+        return {"accepted": False, "status_code": 409, "reason": why}
+    gate = store.get_gate(gate_id)
+    session = store.get_session(session_id) if session_id else None
+    if gate is not None:
+        refused = _advance_refused(gate, session)
+        if refused:
+            store.append_event(gate.id, "tool.refused", {"tool": "go", "reason": refused}, _now())
+            return {"accepted": False, "status_code": 409, "reason": refused, "status": gate.status}
+    return _tool(gate_id, session_id, "go", _enter_rollout)
+
+
+def _latest(session: Session, intent: str) -> dict | None:
+    if session.state == "closed":
+        return None
+    for decision in reversed(session.decisions):
+        if decision.get("intent") == intent:
+            return decision
+    return None
+
+
+def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
+    gate = store.get_gate(gate_id)
+    session = store.get_session(session_id) if session_id else None
+    if gate is None or session is None or session.gate_id != gate.id:
+        return {"accepted": False, "status_code": 403, "reason": "voice session required"}
+    refused = _advance_refused(gate, session)
+    if refused:
+        store.append_event(gate.id, "tool.refused", {"tool": intent, "reason": refused}, _now())
+        return {"accepted": False, "status_code": 409, "reason": refused, "status": gate.status}
+    decision = _latest(session, intent)
+    if decision is None:
+        return {"accepted": False, "status_code": 409, "reason": f"no spoken {intent} for this artefact"}
+    ok, detail = hash_ok(gate, decision)
+    recomputed = sha256_hex(gate.artefact) if gate.artefact else ""
+    if not ok:
+        gate.status = "rejected"
+        gate.decision = "hold"
+        store.append_event(
+            gate.id,
+            "tool.rejected",
+            {"tool": intent, "reason": detail, "recomputed": recomputed, "bound": decision.get("artefact_sha256")},
+            _now(),
+        )
+        _publish_gate(gate)
+        return {
+            "accepted": False,
+            "status_code": 409,
+            "reason": detail,
+            "recomputed": recomputed,
+            "bound": decision.get("artefact_sha256"),
+            "announced": gate.announced_sha256,
+            "status": gate.status,
+        }
+    apply(gate)
+    if intent == "go":
+        _stamp(gate, "t4_hash_verified_release_ns")
+    store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True}, _now())
+    _publish_gate(gate)
+    return {"accepted": True, "status_code": 200, "status": gate.status, "rollout": gate.rollout, "artefact_sha256": recomputed}
+
+
+def _enter_rollout(gate: Gate) -> None:
+    if gate.status in {"paused", "stopped", "rolled_back"}:
+        return
+    gate.status = "rolling_out"
+    gate.decision = "allow"
+    gate.rollout["percent"] = 10
+    gate.rollout["paused"] = False
+
+
+def widen(gate_id: str, session_id: str) -> dict:
+    gate = store.get_gate(gate_id)
+    if gate is not None and gate.status != "rolling_out":
+        session = store.get_session(session_id) if session_id else None
+        if session is None or session.gate_id != gate.id:
+            return {"accepted": False, "status_code": 403, "reason": "voice session required"}
+        return {"accepted": False, "status_code": 409, "reason": "widen requires an active rollout", "status": gate.status}
+
+    def apply(bound: Gate) -> None:
+        bound.rollout["percent"] = min(100, int(bound.rollout.get("percent") or 0) + 40)
+
+    return _tool(gate_id, session_id, "widen", apply)
+
+
+def stop(gate_id: str) -> dict:
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404}
+    gate.status = "stopped"
+    gate.decision = "hold"
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    if session is None:
+        session = _open_session(gate, "asking_why", "Why did you stop this?", "desktop_stop", True)
+    else:
+        store.arm(session, "desktop_stop", "Why did you stop this?", "asking_why")
+    store.append_event(gate.id, "console.stop", {"asks": "why"}, _now())
+    _publish_gate(gate, {"type": "ask_why"})
+    store.publish("voice", session.id, {"type": "ask_why", "prompt": session.prompt, "gate_id": gate.id})
+    return {"ok": True, "asked_phone": True, "session_id": session.id, "status": gate.status}
+
+
+def pause(gate_id: str) -> dict:
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404}
+    gate.status = "paused"
+    gate.rollout["paused"] = True
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    if session is None:
+        session = _open_session(gate, "asking_why", "Why did you pause this?", "desktop_pause", True)
+    else:
+        store.arm(session, "desktop_pause", "Why did you pause this?", "asking_why")
+    store.append_event(gate.id, "console.pause", {"paused": True, "asks": "why"}, _now())
+    _publish_gate(gate, {"type": "ask_why"})
+    store.publish("voice", session.id, {"type": "ask_why", "prompt": session.prompt, "gate_id": gate.id})
+    return {"ok": True, "asked_phone": True, "session_id": session.id, "status": gate.status}
+
+
+def rollout_health(gate_id: str, error_rate: float, baseline: float) -> dict:
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404}
+    gate.rollout["error_rate"] = error_rate
+    gate.rollout["baseline_error_rate"] = baseline
+    spike = error_rate >= 0.05 and (baseline <= 0 or error_rate >= baseline * 3)
+    store.append_event(gate.id, "rollout.health", {"error_rate": error_rate, "baseline": baseline, "spike": spike}, _now())
+    if spike and gate.status == "rolling_out":
+        session = store.get_session(gate.session_id) if gate.session_id else None
+        prompt = "Rollout errors jumped. Stay quiet to roll back. A spoken go keeps this exact artefact. Do not widen."
+        if session is None:
+            session = _open_session(gate, "awaiting_decision", prompt, "health_spike", True)
+        else:
+            store.arm(session, "health_spike", prompt, "awaiting_decision")
+        store.append_event(gate.id, "voice.alerted", {"reason": "health_spike", "session_id": session.id}, _now())
+        public = _public_session(session, gate.provider_label, gate.live_gemini)
+        store.publish(
+            "voice",
+            session.id,
+            {
+                "type": "alert",
+                "prompt": prompt,
+                "reason": "health_spike",
+                "artefact_sha256": gate.announced_sha256,
+                "silence_remaining_s": public.get("silence_remaining_s") if public else None,
+            },
+        )
+    _publish_gate(gate)
+    return {"ok": True, "spike": spike, "status": gate.status, "rollout": gate.rollout}
+
+
+def flip_artefact(gate_id: str) -> dict:
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404}
+    gate.artefact = flip_one_bit(gate.artefact)
+    recomputed = sha256_hex(gate.artefact)
+    store.append_event(gate.id, "fixture.bitflip", {"recomputed": recomputed, "announced": gate.announced_sha256}, _now())
+    return {"ok": True, "announced": gate.announced_sha256, "recomputed": recomputed}
+
+
+def reinvestigate(gate_id: str) -> dict | None:
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return None
+    draft = evidence.deterministic_verdict(triage.route_for([]), [])
+    # Rebuild a cited draft from the lines already stored.
+    draft = gate.verdict_text.split("\nProvider:")[0].strip() or draft
+    try:
+        completed = llm.investigate(gate.evidence_text, draft)
+        text = completed["text"]
+        provider = completed["provider"]
+        live = completed["live_gemini"]
+        label = completed["label"]
+    except llm.PaidCallsDisabled as exc:
+        text = draft + "\n" + str(exc)
+        provider = "gemini-disabled" if llm_mode_is_gemini() else "unavailable"
+        live = False
+        label = provider
+    ok, _problems = evidence.validate_citations(gate.evidence_text, text)
+    if ok:
+        gate.verdict_text = text
+        gate.provider = provider
+        gate.provider_label = label
+        gate.live_gemini = live
+    else:
+        gate.fail_closed = True
+        if gate.status == "awaiting":
+            gate.status = "held"
+            gate.decision = "hold"
+    store.append_event(gate.id, "verdict.reviewed", {"provider": provider, "citations_ok": ok, "live_gemini": live}, _now())
+    _publish_gate(gate)
+    return public_gate(gate)
+
+
+def adk_not_installed() -> bool:
+    from shipgate.tools import adk_registration
+
+    return not bool(adk_registration().get("adk"))
+
+
+def compliance(gate_id: str) -> dict:
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404}
+    chain = store.chain_report()
+    jdk = [item for item in gate.findings if item["rule_id"] == JDK_CVE]
+    lines = [
+        f"# Compliance report {gate.id}",
+        "",
+        f"Status: {gate.status}",
+        f"Decision: {gate.decision}",
+        f"Artefact SHA-256: {gate.announced_sha256}",
+        f"Provider: {gate.provider_label}",
+        f"Live Gemini: {gate.live_gemini}",
+        f"Latency cohort: {gate.latency.get('cohort')}",
+        "ADK: not installed" if adk_not_installed() else "ADK: installed, local tools still enforce the hash",
+        "Policy: Stop and Pause only. Both ask the phone why. Silence takes the safe route. Spoken go is hash-bound. Unknown and unreachable states fail closed.",
+        f"Audit chain ok: {chain['ok']} ({chain['count']} events)",
+        "",
+        "## Events",
+    ]
+    for event in store.events_for(gate.id):
+        lines.append(f"- {event['kind']} {event['hash']} prev {event['prev_hash']}")
+    lines.extend(["", "## Spoken decisions"])
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    for decision in (session.decisions if session else []):
+        lines.append(
+            f"- {decision.get('intent')} accepted={decision.get('accepted')} bound={decision.get('artefact_sha256')}"
+        )
+    lines.extend(["", "## Why replays"])
+    for replay in store.replays_for(gate.id):
+        if replay.get("kind") == "why":
+            lines.append(f"- {replay.get('text')}")
+    invites = (gate.blast or {}).get("reviewer_invites") or []
+    lines.extend(["", "## Reviewer invites"])
+    if invites:
+        for invite in invites:
+            lines.append(f"- {invite.get('owner')} {invite.get('path')} recorded, not sent")
+    else:
+        lines.append("- none recorded")
+    lines.extend(["", "## Findings"])
+    for item in gate.findings:
+        lines.append(f"- {item['severity']} {item['rule_id']}: {item['summary']}")
+    if jdk:
+        lines.append("")
+        lines.append(
+            "CVE-2026-114938 is High, CVSS 8.1, from NVD, OpenJDK, and CERT-EU. "
+            "It was not in OSV.dev as of 19 Nov 2026. Severity stays High."
+        )
+    lines.append("")
+    lines.append("Historical incidents are outside what this report claims.")
+    return {"ok": True, "markdown": "\n".join(lines), "chain": chain, "gate": public_gate(gate)}
+
+
+def latency_report() -> dict:
+    cohorts: dict[str, dict] = {
+        "local-scripted-fake": {"records": [], "live_gemini": False},
+        "live-gemini": {"records": [], "live_gemini": True, "note": "No live Gemini Live session has been run."},
+    }
+    labels = set()
+    for gate in store.list_gates():
+        lat = gate.latency or {}
+        cohort = lat.get("cohort") or "local-scripted-fake"
+        cohorts.setdefault(cohort, {"records": [], "live_gemini": bool(lat.get("live_gemini"))})
+        cohorts[cohort]["records"].append(lat)
+        if lat.get("provider_label"):
+            labels.add(lat["provider_label"])
+    def stages_for(records: list[dict]) -> dict:
+        names = ["scan_ms", "voice_dispatch_ms", "human_turn_ms", "release_commit_ms", "total_e2e_ms"]
+        built = {}
+        for name in names:
+            values = [row[name] for row in records if isinstance(row.get(name), (int, float))]
+            built[name] = {"p50": _percentile(values, 50), "p95": _percentile(values, 95), "n": len(values)}
+        return built
+    rendered = {}
+    for name, row in cohorts.items():
+        records = row["records"]
+        rendered[name] = {
+            "n": len(records),
+            "complete_runs": sum(1 for item in records if _pipeline_run(item)),
+            "live_gemini": bool(row.get("live_gemini")) and name == "live-gemini" and len(records) > 0,
+            "provider_label": records[-1].get("provider_label") if records else None,
+            "stages": stages_for(records),
+            "note": row.get("note") if not records else None,
+        }
+    if not rendered["live-gemini"]["n"]:
+        rendered["live-gemini"]["note"] = "No live Gemini Live session has been run."
+        rendered["live-gemini"]["live_gemini"] = False
+    provider_label = labels.pop() if len(labels) == 1 else ("mixed" if labels else None)
+    return {
+        "provider_label": provider_label,
+        "live_gemini": rendered["live-gemini"]["n"] > 0,
+        "note": "Cohorts are not mixed. Not live Gemini Live latency unless cohort is live-gemini.",
+        "samples": sum(item["n"] for item in rendered.values()),
+        "cohorts": rendered,
+        "stages": rendered["local-scripted-fake"]["stages"],
+    }
+
+
+def _add(bucket: list, left, right) -> None:
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        bucket.append(round(right - left, 3))
+
+
+def _percentile(values: list[float], percent: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    if percent <= 0:
+        return ordered[0]
+    if percent >= 100:
+        return ordered[-1]
+    import math
+
+    rank = math.ceil(len(ordered) * percent / 100) - 1
+    rank = min(max(rank, 0), len(ordered) - 1)
+    return ordered[rank]
+
+
+def _pipeline_run(lat: dict) -> bool:
+    """A counted bench run spoke over the voice socket and released at the ship tool."""
+    if lat.get("human_turn_channel") != "voice-websocket":
+        return False
+    if lat.get("cohort") == "live-gemini":
+        return False
+    if not isinstance(lat.get("t4_hash_verified_release_ns"), int):
+        return False
+    release = lat.get("release_commit_ms")
+    if not isinstance(release, (int, float)) or release <= 0:
+        return False
+    for name in ("scan_ms", "voice_dispatch_ms", "human_turn_ms", "release_commit_ms", "total_e2e_ms"):
+        if not isinstance(lat.get(name), (int, float)):
+            return False
+    return True
+
+
+def run_bench(n: int = 12) -> dict:
+    """Compatibility summary. The measured cohort is produced by scripts/run_latency_bench.py."""
+    report = latency_report()
+    local = report["cohorts"]["local-scripted-fake"]
+    report["bench_n"] = n
+    complete = int(local.get("complete_runs") or 0)
+    report["result"] = "pass" if complete >= n and report["live_gemini"] is False else "fail"
+    report["cohort"] = "local-scripted-fake"
+    report["provider_label"] = local.get("provider_label") or report.get("provider_label")
+    return report

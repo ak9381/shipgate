@@ -1,0 +1,32 @@
+name: shipgate live gate
+
+# This file has not been run on GitHub Actions.
+# Live Actions need a GitHub repo, which Akash has not okayed.
+# This job does not boot a runner-local API. It calls a deployed gate with HMAC.
+# If SHIPGATE_API_URL is unset, the run exits non-zero. That is not a pass.
+# No secret value is stored here. This file does not call Gemini and does not create a GCP project.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ship-gate
+    env:
+      SHIPGATE_LLM: fake
+      SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
+      SHIPGATE_CI_HMAC_SECRET: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Deployed gate, or fail closed
+        run: |
+          echo "This file has not been run on GitHub Actions. Live Actions need a GitHub repo, which Akash has not okayed."
+          if [ -z "${SHIPGATE_API_URL}" ]; then
+            echo "fail closed: SHIPGATE_API_URL is unset"
+            exit 1
+          fi
+          python3 scripts/ci_pipeline.py --commit-sha "${GITHUB_SHA:-local}"
+          python3 scripts/device_latency_report.py

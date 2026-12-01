@@ -1,0 +1,30 @@
+name: shipgate demo
+
+# This file has not been run on GitHub Actions.
+# The install step posts a fixture package and waits for the phone.
+# It does not execute that package. An unset API fails closed.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ship-gate
+    env:
+      SHIPGATE_LLM: fake
+      SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
+      SHIPGATE_CI_HMAC_SECRET: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Hold the demo package until the phone decides
+        run: |
+          echo "This file has not been run on GitHub Actions."
+          if [ -z "${SHIPGATE_API_URL}" ]; then
+            echo "fail closed: SHIPGATE_API_URL is unset"
+            exit 1
+          fi
+          python3 scripts/shipgate_install.py --fixture fixtures/demo-lodahs.json --timeout 120

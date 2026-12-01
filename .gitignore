@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+__pycache__/
+.pytest_cache/
+dist/
+.expo/
+*.pyc
+.DS_Store
+*.egg-info/
+ship-gate/backend/.shipgate-audit/
+ship-gate/demo-service-release/

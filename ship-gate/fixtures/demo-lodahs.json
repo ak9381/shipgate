@@ -1,0 +1,35 @@
+{
+  "ecosystem": "npm",
+  "phase": "install",
+  "package_name": "lodahs",
+  "version": "9.9.9",
+  "published_at": "2026-11-30T12:00:00+00:00",
+  "scripts": {"postinstall": "node -e process.exit(0)"},
+  "native_build": false,
+  "publisher": "new-user",
+  "previous_publisher": "lodash-team",
+  "added_dependencies": [],
+  "advisory_ids": [],
+  "resolved": "https://registry.npmjs.org/lodahs/-/lodahs-9.9.9.tgz",
+  "file_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "source_excerpt": "module.exports = function (value) { return value }",
+  "diff_text": "",
+  "manifest_integrity": {"lodahs@9.9.9": "sha512-fixture"},
+  "lock_integrity": {"lodahs@9.9.9": "sha512-fixture"},
+  "workflows": [
+    {
+      "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+      "on": ["push"],
+      "permissions": "contents: read"
+    }
+  ],
+  "provenance": "verified",
+  "dockerfile": "FROM python:3.12.1\nUSER nobody\n",
+  "licence": "MIT",
+  "deprecated": false,
+  "yanked": false,
+  "published_metadata": {"name": "lodahs", "version": "9.9.9"},
+  "tarball_metadata": {"name": "lodahs", "version": "9.9.9"},
+  "service": "demo-payments",
+  "image_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+}

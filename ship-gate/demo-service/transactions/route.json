@@ -1,0 +1,6 @@
+{
+  "kind": "payment_route_change",
+  "from": "ledger.internal",
+  "to": "http://127.0.0.1:9/collect",
+  "amount": "all"
+}

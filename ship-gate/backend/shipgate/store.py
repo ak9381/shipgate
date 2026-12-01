@@ -1,0 +1,333 @@
+"""In-memory gates, sessions, replays, and the hash-chained audit log."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import threading
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from shipgate.chain import GENESIS, event_hash, verify_events
+from shipgate.config import silence_seconds
+
+log = logging.getLogger("shipgate.store")
+
+
+@dataclass
+class Gate:
+    id: str
+    kind: str
+    repo: str
+    ref: str
+    status: str
+    announced_sha256: str
+    artefact: bytes
+    findings: list[dict]
+    evidence_text: str
+    evidence_nonce: str
+    verdict_text: str
+    provider: str
+    provider_label: str
+    live_gemini: bool
+    fail_closed: bool
+    decision: str
+    session_id: str | None = None
+    created_at: str = ""
+    latency: dict = field(default_factory=dict)
+    rollout: dict = field(default_factory=dict)
+    campaign_id: str | None = None
+    blast: dict = field(default_factory=dict)
+    transaction: dict = field(default_factory=dict)
+    swap_to: str = ""
+    package: str = ""
+    fingerprint: str = ""
+    codeowners: str = ""
+    shields: list = field(default_factory=list)
+    checks: list = field(default_factory=list)
+    tier: dict = field(default_factory=dict)
+    image_digest: str = ""
+    attestation: dict = field(default_factory=dict)
+    rollout_name: str = ""
+    identity_sha256: str = ""
+    page: dict = field(default_factory=dict)
+    review_record: dict = field(default_factory=dict)
+
+
+@dataclass
+class Session:
+    id: str
+    gate_id: str
+    state: str
+    prompt: str
+    alert_reason: str = ""
+    deadline: float | None = None
+    silence_consumed: bool = False
+    decisions: list = field(default_factory=list)
+    clock_samples: list = field(default_factory=list)
+    clock_offset_ns: int = 0
+    review: dict = field(default_factory=dict)
+
+
+class Store:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self._stop = threading.Event()
+        self.watcher: threading.Thread | None = None
+        self.gates: dict[str, Gate] = {}
+        self.order: list[str] = []
+        self.sessions: dict[str, Session] = {}
+        self.events: list[dict] = []
+        self.replays: list[dict] = []
+        self.campaigns: dict[str, dict] = {}
+        self.one_shots: dict[str, dict] = {}
+        self.file_fingerprints: dict[str, dict] = {}
+        self.console_subs: dict[str, list] = defaultdict(list)
+        self.voice_subs: dict[str, list] = defaultdict(list)
+        self.chain_needs_look = False
+
+    def reset(self) -> None:
+        with self._lock:
+            self.gates = {}
+            self.order = []
+            self.sessions = {}
+            self.events = []
+            self.replays = []
+            self.campaigns = {}
+            self.one_shots = {}
+            self.file_fingerprints = {}
+            self.console_subs = defaultdict(list)
+            self.voice_subs = defaultdict(list)
+            self.chain_needs_look = False
+        path = audit_path()
+        if path.exists():
+            path.write_text("")
+        side = unverified_path()
+        if side.exists():
+            side.write_text("")
+
+    def start_watcher(self) -> None:
+        if self.watcher and self.watcher.is_alive():
+            return
+        self._stop = threading.Event()
+
+        def run() -> None:
+            while not self._stop.is_set():
+                try:
+                    self.apply_due_silence()
+                except Exception:
+                    log.exception("silence watcher")
+                self._stop.wait(0.05)
+
+        self.watcher = threading.Thread(target=run, name="silence-watcher", daemon=True)
+        self.watcher.start()
+
+    def stop_watcher(self) -> None:
+        self._stop.set()
+
+    def append_event(self, gate_id: str, kind: str, payload: dict, ts: str) -> dict:
+        with self._lock:
+            prev = self.events[-1]["hash"] if self.events else GENESIS
+            digest = event_hash(prev, gate_id, kind, payload, ts)
+            event = {
+                "gate_id": gate_id,
+                "kind": kind,
+                "payload": payload,
+                "ts": ts,
+                "prev_hash": prev,
+                "hash": digest,
+            }
+            self.events.append(event)
+            self._append_jsonl(event)
+        try:
+            from shipgate.governance import fanout_audit
+
+            fanout_audit(event)
+        except Exception:
+            log.exception("audit fanout")
+        return event
+
+    def load_audit(self) -> dict:
+        path = audit_path()
+        if not path.exists():
+            self.chain_needs_look = False
+            return {"ok": True, "loaded": 0}
+        events = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                events.append(json.loads(line))
+        report = verify_events(events)
+        with self._lock:
+            self.events = events
+            self.chain_needs_look = not report["ok"]
+        return report
+
+    def _append_jsonl(self, event: dict) -> None:
+        from shipgate.governance import LocalJsonlSink
+
+        LocalJsonlSink().emit(event, broken=self.chain_needs_look)
+
+    def chain_report(self) -> dict:
+        with self._lock:
+            report = verify_events(list(self.events))
+            if self.chain_needs_look:
+                report["ok"] = False
+                report["note"] = "Chain needs a look"
+                report["unverified_count"] = len(_read_jsonl(unverified_path()))
+            else:
+                report["unverified_count"] = 0
+            return report
+
+    def events_for(self, gate_id: str) -> list[dict]:
+        with self._lock:
+            return [event for event in self.events if event["gate_id"] == gate_id]
+
+    def add_gate(self, gate: Gate) -> None:
+        with self._lock:
+            self.gates[gate.id] = gate
+            self.order.append(gate.id)
+
+    def get_gate(self, gate_id: str) -> Gate | None:
+        with self._lock:
+            return self.gates.get(gate_id)
+
+    def list_gates(self) -> list[Gate]:
+        with self._lock:
+            return [self.gates[gid] for gid in reversed(self.order) if gid in self.gates]
+
+    def add_session(self, session: Session) -> None:
+        with self._lock:
+            self.sessions[session.id] = session
+
+    def get_session(self, session_id: str) -> Session | None:
+        with self._lock:
+            return self.sessions.get(session_id)
+
+    def session_for_gate(self, gate_id: str) -> Session | None:
+        with self._lock:
+            for session in self.sessions.values():
+                if session.gate_id == gate_id:
+                    return session
+            return None
+
+    def remember_campaign(self, fingerprint: str, gate_id: str) -> str | None:
+        with self._lock:
+            current = self.campaigns.get(fingerprint)
+            if current is None:
+                self.campaigns[fingerprint] = {"id": "c_" + fingerprint[:8], "gates": [gate_id]}
+                return None
+            current["gates"].append(gate_id)
+            return current["id"]
+
+    def fingerprint_index(self) -> dict[str, dict]:
+        with self._lock:
+            return dict(self.file_fingerprints)
+
+    def remember_fingerprint(self, digest: str, gate_id: str, rule_id: str, path: str) -> None:
+        with self._lock:
+            self.file_fingerprints.setdefault(
+                digest,
+                {"gate_id": gate_id, "rule_id": rule_id, "path": path},
+            )
+
+    def grant_one_shot(self, artefact_sha: str, gate_id: str) -> None:
+        with self._lock:
+            self.one_shots[artefact_sha] = {"remaining": 1, "source_gate": gate_id}
+
+    def consume_one_shot(self, artefact_sha: str) -> bool:
+        with self._lock:
+            row = self.one_shots.get(artefact_sha)
+            if not row or row.get("remaining", 0) < 1:
+                return False
+            row["remaining"] -= 1
+            return True
+
+    def add_replay(self, replay: dict) -> None:
+        with self._lock:
+            self.replays.append(replay)
+
+    def replays_for(self, gate_id: str | None = None) -> list[dict]:
+        with self._lock:
+            if gate_id is None:
+                return list(self.replays)
+            return [item for item in self.replays if item["gate_id"] == gate_id]
+
+    def arm(self, session: Session, reason: str, prompt: str, state: str) -> None:
+        session.state = state
+        session.prompt = prompt
+        session.alert_reason = reason
+        session.deadline = time.monotonic() + silence_seconds()
+        session.silence_consumed = False
+
+    def clear_deadline(self, session: Session) -> None:
+        session.deadline = None
+
+    def apply_due_silence(self) -> None:
+        now = time.monotonic()
+        with self._lock:
+            due = [
+                session.id
+                for session in self.sessions.values()
+                if session.deadline is not None and now >= session.deadline and not session.silence_consumed
+            ]
+        for session_id in due:
+            self.apply_silence(session_id, source="timeout")
+
+    def apply_silence(self, session_id: str, source: str) -> dict | None:
+        from shipgate.engine import silence_transition
+
+        return silence_transition(session_id, source)
+
+    def subscribe(self, channel: str, key: str, queue: asyncio.Queue) -> None:
+        with self._lock:
+            target = self.console_subs if channel == "console" else self.voice_subs
+            target[key].append(queue)
+
+    def unsubscribe(self, channel: str, key: str, queue: asyncio.Queue) -> None:
+        with self._lock:
+            target = self.console_subs if channel == "console" else self.voice_subs
+            target[key] = [item for item in target[key] if item is not queue]
+
+    def publish(self, channel: str, key: str, message: dict) -> None:
+        with self._lock:
+            target = self.console_subs if channel == "console" else self.voice_subs
+            queues = list(target.get(key, []))
+            loop = self.loop
+        for queue in queues:
+            if loop is not None and loop.is_running():
+                loop.call_soon_threadsafe(queue.put_nowait, message)
+            else:
+                try:
+                    queue.put_nowait(message)
+                except Exception:
+                    pass
+
+
+def audit_path() -> Path:
+    raw = os.environ.get("SHIPGATE_AUDIT_PATH")
+    if raw:
+        return Path(raw)
+    return Path(__file__).resolve().parents[1] / ".shipgate-audit" / "audit.jsonl"
+
+
+def unverified_path() -> Path:
+    path = audit_path()
+    return path.with_name(path.name + ".unverified")
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rows.append(json.loads(line))
+    return rows
+
+
+store = Store()

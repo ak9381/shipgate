@@ -1,0 +1,21 @@
+name: shipgate pull request
+
+on:
+  pull_request:
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # Node setup would be required before npm test and npm pack.
+      # This file is not executed on GitHub. There is no repository.
+      - name: Local pipeline shape
+        working-directory: demo-service
+        env:
+          SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
+          SHIPGATE_CI_HMAC_SECRET: ${{ secrets.SHIPGATE_CI_HMAC }}
+        run: python3 ../scripts/ci_pipeline.py --api "$SHIPGATE_API_URL" --commit-sha "${{ github.sha }}"
+# This file is not executed on GitHub. There is no repository.
+# The job fails unless the gate returns a hash-bound release.
+# The script lives in the parent of demo-service. Node setup would be required.

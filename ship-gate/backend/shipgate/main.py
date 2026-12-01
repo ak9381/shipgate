@@ -1,0 +1,632 @@
+"""Ship Gate HTTP and websocket API."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
+import hashlib
+import hmac
+import json
+import os
+
+from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, PlainTextResponse
+from pydantic import BaseModel, Field
+
+from shipgate import engine
+from shipgate.config import advisory_mode, llm_mode, provider_label
+from shipgate.llm import startup_banner
+from shipgate.store import store
+from shipgate.tools import adk_registration
+
+log = logging.getLogger("shipgate")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    store.loop = asyncio.get_running_loop()
+    store.load_audit()
+    store.start_watcher()
+    log.warning("%s", startup_banner())
+    log.warning("advisory_mode=%s tools=%s", advisory_mode(), adk_registration()["mode"])
+    yield
+    store.stop_watcher()
+
+
+app = FastAPI(title="Ship Gate", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+
+
+class InstallIn(BaseModel):
+    package_name: str = ""
+    version: str | None = None
+    description: str = ""
+    scripts: dict[str, str] = Field(default_factory=dict)
+    file_names: list[str] = Field(default_factory=list)
+    dependencies: list[dict] = Field(default_factory=list)
+    previous_dependencies: list[dict] | None = None
+    published_at: str | None = None
+    publisher: str | None = None
+    previous_publisher: str | None = None
+    tarball_b64: str | None = None
+    dry_run: dict | None = None
+    resolution_error: str | None = None
+    requested_by: str = "api"
+    command: str = ""
+
+
+class CIIn(BaseModel):
+    event: str = "pull_request"
+    repo: str
+    ref: str = "refs/heads/main"
+    files: dict[str, str] = Field(default_factory=dict)
+    codeowners: str = ""
+    transaction: dict | None = None
+    package_name: str | None = None
+    package_version: str | None = None
+    scripts: dict[str, str] = Field(default_factory=dict)
+    dependencies: list[dict] = Field(default_factory=list)
+    published_at: str | None = None
+    publisher: str | None = None
+    previous_publisher: str | None = None
+    description: str = ""
+    delivery: str = ""
+    commit_sha: str = ""
+    artefact_b64: str | None = None
+    t0_ci_trigger_ns: int | None = None
+    blame_root: str | None = None
+
+
+class UtteranceIn(BaseModel):
+    text: str = ""
+    artefact_sha256: str | None = None
+    scripted_intent: str | None = None
+    speaker: str | None = None
+
+
+class HealthIn(BaseModel):
+    error_rate: float
+    baseline_error_rate: float = 0.01
+
+
+@app.get("/healthz")
+def healthz() -> dict:
+    mode = llm_mode()
+    return {
+        "ok": True,
+        "llm": mode,
+        "provider_label": provider_label() if mode != "gemini" else "gemini",
+        "live_gemini": False,
+        "advisory_mode": advisory_mode(),
+        "note": startup_banner(),
+    }
+
+
+@app.post("/api/v1/preinstall")
+def preinstall(body: dict = Body(...)) -> dict:
+    return engine.run_preinstall(body)
+
+
+@app.post("/api/v1/install/check")
+def install_check(body: InstallIn) -> JSONResponse:
+    try:
+        payload = engine.check_install(body.model_dump())
+    except Exception:
+        log.exception("install check failed")
+        return JSONResponse(
+            status_code=503,
+            content={
+                "decision": "block",
+                "fail_closed": True,
+                "reasons": ["gate error; fail closed"],
+                "live_gemini": False,
+                "provider_label": "unavailable",
+            },
+        )
+    return JSONResponse(status_code=200, content=payload)
+
+
+def _loopback(host: str | None) -> bool:
+    return host in {None, "", "127.0.0.1", "::1", "localhost", "testclient"}
+
+
+def _require_hmac(raw: bytes, header: str | None, host: str | None = None) -> None:
+    secret = os.environ.get("SHIPGATE_CI_HMAC_SECRET")
+    if not secret:
+        if not _loopback(host):
+            raise HTTPException(status_code=401, detail="fail closed: unsigned non-loopback call")
+        return
+    if not header or not header.startswith("sha256="):
+        raise HTTPException(status_code=401, detail="fail closed: missing signature")
+    digest = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(header.removeprefix("sha256="), digest):
+        raise HTTPException(status_code=401, detail="fail closed: bad signature")
+
+
+@app.post("/api/v1/ci/webhook")
+async def ci_webhook(request: Request) -> dict:
+    raw = await request.body()
+    host = request.client.host if request.client else None
+    _require_hmac(raw, request.headers.get("x-shipgate-signature"), host)
+    try:
+        body = CIIn.model_validate_json(raw)
+    except Exception:
+        raise HTTPException(status_code=400, detail="fail closed: bad webhook") from None
+    data = body.model_dump()
+    host = request.client.host if request.client else None
+    if not _loopback(host):
+        data["blame_root"] = None
+    try:
+        return engine.open_ci(data)
+    except engine.ArtefactRejected as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        log.exception("ci webhook failed")
+        raise HTTPException(status_code=503, detail="gate error; fail closed") from None
+
+
+@app.get("/api/v1/gates")
+def list_gates(status: str | None = None) -> dict:
+    gates = [engine.public_gate(gate) for gate in store.list_gates()]
+    if status:
+        gates = [gate for gate in gates if gate["status"] == status]
+    return {"gates": gates, "chain": store.chain_report()}
+
+
+@app.post("/api/v1/talk")
+def talk(body: dict = Body(...)) -> dict:
+    from shipgate.services import begin_release
+
+    text = str(body.get("text") or "").strip()
+    if not text.lower().startswith("ship "):
+        text = "ship " + text
+    result = begin_release(text)
+    if not result.get("accepted"):
+        raise HTTPException(status_code=400, detail=result.get("reason") or "fail closed")
+    return result
+
+
+@app.get("/api/v1/latency/decisions")
+def latency_decisions() -> dict:
+    from shipgate.latency_panel import decision_latency
+
+    grouped: dict[str, list] = {}
+    for event in store.events:
+        grouped.setdefault(event["gate_id"], []).append(event)
+    return decision_latency(grouped)
+
+
+@app.get("/api/v1/cost")
+def cost(releases_per_month: float | None = None) -> dict:
+    from shipgate.cost_meter import quote_usage
+    from shipgate.llm import MEASURED
+
+    pushes = sum(1 for event in store.events if event.get("kind") == "page.pushed")
+    tokens_in = sum(int(row.get("input_tokens") or 0) for row in MEASURED)
+    tokens_out = sum(int(row.get("output_tokens") or 0) for row in MEASURED)
+    return quote_usage(tokens_in, tokens_out, 0.0, pushes, releases_per_month)
+
+
+@app.get("/api/v1/gates/{gate_id}")
+def get_gate(gate_id: str) -> dict:
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return engine.public_gate(gate)
+
+
+@app.post("/api/v1/gates/{gate_id}/investigate")
+def investigate(gate_id: str) -> dict:
+    viewed = engine.reinvestigate(gate_id)
+    if viewed is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return viewed
+
+
+@app.post("/api/v1/gates/{gate_id}/stop")
+def stop_gate(gate_id: str) -> dict:
+    result = engine.stop(gate_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return result
+
+
+@app.post("/api/v1/gates/{gate_id}/pause")
+def pause_gate(gate_id: str) -> dict:
+    result = engine.pause(gate_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return result
+
+
+@app.post("/api/v1/gates/{gate_id}/rollout/health")
+def rollout_health(gate_id: str, body: HealthIn) -> dict:
+    result = engine.rollout_health(gate_id, body.error_rate, body.baseline_error_rate)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return result
+
+
+@app.get("/api/v1/gates/{gate_id}/compliance-report")
+def compliance_report(gate_id: str, format: str = "json"):
+    result = engine.compliance(gate_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail="unknown gate")
+    if format == "md":
+        return PlainTextResponse(result["markdown"])
+    return result
+
+
+@app.get("/api/v1/gates/{gate_id}/replays")
+def gate_replays(gate_id: str) -> dict:
+    if store.get_gate(gate_id) is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return {"replays": store.replays_for(gate_id)}
+
+
+@app.get("/api/v1/replays")
+def all_replays() -> dict:
+    return {"replays": store.replays_for()}
+
+
+@app.get("/api/v1/metrics/latency")
+def metrics() -> dict:
+    return engine.latency_report()
+
+
+@app.get("/api/v1/economics")
+def economics(request: Request) -> dict:
+    from shipgate.economics import measured_summary, quote
+
+    overrides = {key: value for key, value in request.query_params.items()}
+    body = quote(overrides)
+    body["measured"] = measured_summary()
+    return body
+
+
+class DeviceMarkIn(BaseModel):
+    mark: str
+    ns: int
+
+
+@app.post("/api/v1/voice/{session_id}/device-mark")
+def device_mark(session_id: str, body: DeviceMarkIn) -> dict:
+    from shipgate.device_latency import record_device_mark
+
+    result = record_device_mark(session_id, body.mark, body.ns)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("reason") or "unknown session")
+    return result
+
+
+@app.get("/api/v1/audit/export")
+def audit_export(format: str = "cloud-audit-log-shape"):
+    if format != "cloud-audit-log-shape":
+        raise HTTPException(status_code=400, detail="unsupported format")
+    note = "Local export in Cloud Audit Logs field shape. Not written to Cloud Logging. Not Gemini Enterprise."
+    lines = []
+    for event in store.events:
+        method = {
+            "gate.opened": "shipgate.gate.open",
+            "voice.decision": "shipgate.voice.decision",
+            "console.pause": "shipgate.console.pause",
+            "console.stop": "shipgate.console.stop",
+        }.get(event["kind"], "shipgate." + event["kind"])
+        record = {
+            "insertId": event["hash"],
+            "timestamp": event["ts"],
+            "severity": "NOTICE",
+            "labels": {"prev_hash": event["prev_hash"]},
+            "resource": {"type": "shipgate.local/gate", "labels": {"gate_id": event["gate_id"]}},
+            "protoPayload": {
+                "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+                "serviceName": "shipgate.local",
+                "methodName": method,
+                "resourceName": f"gates/{event['gate_id']}",
+                "request": {
+                    "gate_id": event["gate_id"],
+                    "kind": event["kind"],
+                    "payload": event["payload"],
+                    "ts": event["ts"],
+                },
+                "response": {"hash": event["hash"]},
+            },
+            "x_shipgate_note": note,
+        }
+        lines.append(json.dumps(record, sort_keys=True))
+    response = PlainTextResponse("\n".join(lines) + ("\n" if lines else ""), media_type="application/x-ndjson")
+    response.headers["x-shipgate-note"] = note
+    return response
+
+
+@app.post("/api/v1/metrics/latency/bench")
+def latency_bench(n: int = 12) -> dict:
+    count = min(max(n, 1), 30)
+    return engine.run_bench(count)
+
+
+@app.post("/api/v1/voice/{session_id}/utterance")
+async def utterance(session_id: str, request: Request) -> dict:
+    from shipgate.identity import principal_from
+
+    body = UtteranceIn.model_validate(await request.json())
+    identified = principal_from(request.headers)
+    result = engine.speak(
+        session_id,
+        body.text,
+        body.artefact_sha256,
+        body.scripted_intent,
+        speaker=identified.get("principal") or None,
+    )
+    if result.get("reason") == "unknown session":
+        raise HTTPException(status_code=404, detail="unknown session")
+    return result
+
+
+@app.post("/api/v1/voice/{session_id}/silence")
+def silence(session_id: str) -> dict:
+    result = engine.silence_transition(session_id, source="explicit")
+    if result is None:
+        session = store.get_session(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="unknown session")
+        return {"status": "unchanged", "effect": "already-consumed"}
+    return result
+
+
+class ShieldOfferIn(BaseModel):
+    rule_id: str = "EXAMPLE-2026-0001"
+    severity: str = "high"
+    summary: str = "example advisory with no fixed version"
+    no_fix: bool = True
+    fixed_in: list[str] = Field(default_factory=list)
+
+
+@app.post("/api/v1/gates/{gate_id}/shields/offer")
+def offer_shield(gate_id: str, body: ShieldOfferIn) -> dict:
+    result = engine.attach_shield(gate_id, body.model_dump())
+    if not result.get("ok"):
+        raise HTTPException(status_code=409, detail=result.get("reason") or "shield was not offered")
+    return result
+
+
+class ShieldRetireIn(BaseModel):
+    now: float | None = None
+    fixed_versions: list[str] = Field(default_factory=list)
+
+
+@app.post("/api/v1/gates/{gate_id}/shields/retire")
+def retire_shield(gate_id: str, body: ShieldRetireIn) -> dict:
+    result = engine.retire_shields(gate_id, now=body.now, fixed_versions=body.fixed_versions or None)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("reason") or "unknown gate")
+    return result
+
+
+@app.post("/api/v1/cloud-deploy/notification")
+def cloud_deploy_notification(body: dict = Body(...)) -> dict:
+    from shipgate.cloud_deploy import open_from_notification
+
+    result = open_from_notification(body, signals=body.get("signals") or {})
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("reason") or "fail closed")
+    return result
+
+
+class BreakGlassIn(BaseModel):
+    principals: list[str] = Field(default_factory=list)
+    reason: str = ""
+
+
+@app.post("/api/v1/break-glass")
+def break_glass(body: BreakGlassIn) -> dict:
+    from shipgate.cloud_deploy import break_glass as local_override
+
+    result = local_override(body.principals, body.reason)
+    store.append_event(
+        "local",
+        "break_glass",
+        {"ok": result.get("ok"), "marked": result.get("marked"), "sent": False, "principals": result.get("principals") or []},
+        engine._now(),
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=403, detail=result.get("marked") or "break-glass refused")
+    return result
+
+
+@app.get("/api/v1/gates/{gate_id}/audit-export")
+def gate_audit_export(gate_id: str) -> dict:
+    from shipgate.governance import decision_export
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return decision_export(gate, store.events_for(gate_id))
+
+
+@app.get("/api/v1/gates/{gate_id}/review-comment")
+def review_comment(gate_id: str) -> dict:
+    from shipgate.reviewer import comment_payload
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return comment_payload(gate.review_record or {})
+
+
+@app.get("/api/v1/governance/enterprise")
+def enterprise_status() -> dict:
+    from shipgate.enterprise import status
+
+    return status()
+
+
+@app.get("/api/v1/audit/review")
+def audit_review(gate_id: str) -> dict:
+    from shipgate.enterprise import review_release
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    events = store.events_for(gate_id)
+    chain = store.chain_report()
+    return {"release": review_release(gate, events, chain), "gemini_enterprise_api": False}
+
+
+@app.get("/api/v1/voice/{session_id}")
+def get_voice(session_id: str) -> dict:
+    session = store.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="unknown session")
+    gate = store.get_gate(session.gate_id)
+    return {
+        "session": engine._public_session(session),
+        "gate": engine.public_gate(gate) if gate else None,
+    }
+
+
+def _run_tool(gate_id: str, session_id: str | None, fn) -> JSONResponse:
+    result = fn(gate_id, session_id or "")
+    code = int(result.get("status_code") or 200)
+    return JSONResponse(status_code=code, content=result)
+
+
+@app.post("/api/v1/gates/{gate_id}/tools/ship")
+def tool_ship(
+    gate_id: str,
+    x_shipgate_voice_session: str | None = Header(default=None),
+) -> JSONResponse:
+    return _run_tool(gate_id, x_shipgate_voice_session, engine.ship)
+
+
+@app.post("/api/v1/gates/{gate_id}/tools/widen")
+def tool_widen(
+    gate_id: str,
+    x_shipgate_voice_session: str | None = Header(default=None),
+) -> JSONResponse:
+    return _run_tool(gate_id, x_shipgate_voice_session, engine.widen)
+
+
+@app.post("/api/v1/gates/{gate_id}/fixture/flip-artefact-bit")
+def flip_bit(gate_id: str) -> dict:
+    from shipgate.config import fixture_mutation_allowed
+
+    if not fixture_mutation_allowed():
+        raise HTTPException(status_code=404, detail="not found")
+    result = engine.flip_artefact(gate_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return result
+
+
+@app.websocket("/ws/live/{session_id}")
+async def live_phone(websocket: WebSocket, session_id: str) -> None:
+    """Phone audio relay. No Google credential is read from the phone."""
+    from shipgate.live_relay import PaidCallsDisabled, live_enabled, open_live_session, relay_status
+
+    await websocket.accept()
+    if not live_enabled():
+        await websocket.send_json({"type": "relay_off", **relay_status()})
+        await websocket.close()
+        return
+    try:
+        async for live_session in open_live_session(session_id):
+            await websocket.send_json({"type": "relay_on", "live_gemini": True, "credential_in_app": False})
+            incoming = await websocket.receive_json()
+            if incoming.get("type") == "barge_in":
+                await websocket.send_json({"type": "barge_ack", "live_gemini": True})
+            elif incoming.get("type") == "audio" and hasattr(live_session, "send_realtime_input"):
+                await live_session.send_realtime_input(audio=incoming.get("pcm_b64"))
+            break
+    except PaidCallsDisabled as exc:
+        await websocket.send_json({"type": "relay_off", "live_gemini": False, "credential_in_app": False, "reason": str(exc)})
+    await websocket.close()
+
+
+@app.websocket("/ws/voice/{session_id}")
+async def voice_ws(websocket: WebSocket, session_id: str) -> None:
+    await websocket.accept()
+    session = store.get_session(session_id)
+    if session is None:
+        await websocket.send_json({"type": "error", "error": "unknown session", "fail_closed": True})
+        await websocket.close()
+        return
+    queue: asyncio.Queue = asyncio.Queue()
+    store.subscribe("voice", session_id, queue)
+    await websocket.send_json({"type": "session", "session": engine._public_session(session)})
+    import time as _time
+
+    for seq in range(1, 4):
+        await websocket.send_json({"type": "clock_ping", "seq": seq, "server_ns": _time.time_ns()})
+    try:
+        while True:
+            incoming = asyncio.create_task(websocket.receive_json())
+            outgoing = asyncio.create_task(queue.get())
+            done, pending = await asyncio.wait({incoming, outgoing}, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            if incoming in done:
+                message = incoming.result()
+                kind = message.get("type")
+                if kind == "clock_pong":
+                    result = engine.record_clock_sample(
+                        session_id,
+                        int(message.get("client_ts_ns") or 0),
+                        int(message.get("server_ns") or 0),
+                    )
+                    await websocket.send_json({"type": "clock", **result})
+                elif kind == "alert_ack":
+                    result = engine.alert_ack(session_id, int(message.get("client_ts_ns") or 0))
+                    await websocket.send_json({"type": "alert_ack", **result})
+                elif kind == "barge_in":
+                    result = engine.barge_in(session_id, message.get("text") or "")
+                    await websocket.send_json({"type": "barge_in", **result})
+                elif kind == "silence":
+                    result = engine.silence_transition(session_id, source="explicit") or {"effect": "unchanged"}
+                    await websocket.send_json({"type": "silence", **result})
+                else:
+                    result = engine.speak(
+                        session_id,
+                        message.get("text") or "",
+                        message.get("artefact_sha256"),
+                        message.get("scripted_intent") or (message.get("decision") if kind == "scripted" else None),
+                        channel="voice-websocket",
+                    )
+                    await websocket.send_json({"type": "decision", **result})
+            if outgoing in done:
+                await websocket.send_json(outgoing.result())
+    except WebSocketDisconnect:
+        pass
+    finally:
+        store.unsubscribe("voice", session_id, queue)
+
+
+@app.websocket("/ws/console/{gate_id}")
+async def console_ws(websocket: WebSocket, gate_id: str) -> None:
+    await websocket.accept()
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        await websocket.send_json({"type": "error", "error": "unknown gate", "fail_closed": True})
+        await websocket.close()
+        return
+    queue: asyncio.Queue = asyncio.Queue()
+    store.subscribe("console", gate_id, queue)
+    await websocket.send_json({"type": "snapshot", "gate": engine.public_gate(gate)})
+    try:
+        while True:
+            message = await queue.get()
+            await websocket.send_json(message)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        store.unsubscribe("console", gate_id, queue)

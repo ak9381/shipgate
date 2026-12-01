@@ -1,0 +1,570 @@
+"""Pre-install, pre-merge, and pre-release checks.
+
+Each check returns its own reason. A missing fact is a block, not an allow.
+Live registry and OSV calls stay off unless SHIPGATE_ADVISORY_MODE=live.
+This module does not dial them. The live flag is recorded and the fixture path is used.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+from shipgate.triage import typosquat
+
+PUBLIC_NPM = {"registry.npmjs.org", "registry.yarnpkg.com"}
+PUBLIC_PYPI = {"pypi.org", "files.pythonhosted.org"}
+PUBLIC_MAVEN = {"repo1.maven.org", "repo.maven.apache.org", "plugins.gradle.org"}
+PUBLIC_GO = {"proxy.golang.org", "sum.golang.org"}
+PUBLIC_CARGO = {"crates.io", "static.crates.io", "index.crates.io"}
+FIXTURE_MALICIOUS_IDS = {"MAL-2026-0001"}
+FIXTURE_MALICIOUS_SHA256 = {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+}
+ALLOWED_LICENCES = {"mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "isc"}
+SECRET_RE = re.compile(r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----")
+SHA_PIN = re.compile(r"@[0-9a-f]{40}$")
+
+
+def _check(number: str, name: str, decision: str, reason: str, *, live: bool = False) -> dict:
+    return {"id": number, "name": name, "decision": decision, "reason": reason, "live": live}
+
+
+def _age_hours(published_at: str | None, now: datetime) -> float | None:
+    if not published_at:
+        return None
+    try:
+        published = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=timezone.utc)
+    return (now - published).total_seconds() / 3600
+
+
+def check_published_age(body: dict, now: datetime) -> dict:
+    hours = _age_hours(body.get("published_at"), now)
+    if hours is None:
+        return _check("1", "published age", "block", "publish time missing or unreadable; fail closed")
+    if hours < 72:
+        return _check("1", "published age", "hold", "package was published less than 72 hours ago")
+    return _check("1", "published age", "allow", "package is older than 72 hours")
+
+
+def check_install_scripts(body: dict) -> dict:
+    if "scripts" not in body or "native_build" not in body:
+        return _check("2", "install scripts", "block", "install scripts and native build steps were not inspected; fail closed")
+    scripts = body.get("scripts") or {}
+    hooks = [key for key in scripts if key in {"preinstall", "install", "postinstall", "prepare"}]
+    native = bool(body.get("native_build"))
+    suspicious = []
+    for key, value in scripts.items():
+        text = str(value).lower()
+        if any(snippet in text for snippet in ("curl ", "wget ", "bash -c", "node -e", "powershell")):
+            suspicious.append(key)
+    if hooks or native or suspicious:
+        return _check(
+            "2",
+            "install scripts",
+            "hold",
+            "install-time script or native build step needs a person: " + ", ".join(hooks + suspicious + (["native"] if native else [])),
+        )
+    return _check("2", "install scripts", "allow", "no install-time script or native build step")
+
+
+def check_typosquat(body: dict) -> dict:
+    name = str(body.get("package_name") or "").strip()
+    if not name:
+        return _check("3", "typosquat", "block", "package name missing; fail closed")
+    compared = name.split(":")[-1] if body.get("ecosystem") in {"maven", "gradle"} and ":" in name else name
+    found = typosquat(compared)
+    if found:
+        return _check("3", "typosquat", "hold", found.summary)
+    return _check("3", "typosquat", "allow", "name is not a near miss of a popular package")
+
+
+def check_maintainer_and_young_dependency(body: dict, now: datetime) -> dict:
+    if "publisher" not in body or "previous_publisher" not in body:
+        return _check("4", "maintainer change", "block", "publisher history was not supplied; fail closed")
+    publisher = str(body.get("publisher") or "")
+    previous = str(body.get("previous_publisher") or "")
+    if publisher and previous and publisher != previous:
+        return _check("4", "maintainer change", "hold", "publisher changed from the previous release")
+    for dep in body.get("added_dependencies") or []:
+        hours = _age_hours(dep.get("published_at"), now)
+        if hours is None:
+            return _check("4", "maintainer change", "block", "an added dependency has no publish time; fail closed")
+        if hours < 24 * 7:
+            return _check("4", "maintainer change", "hold", "update adds a dependency published less than 7 days ago")
+    return _check("4", "maintainer change", "allow", "publisher is unchanged and added dependencies are not days old")
+
+
+def check_malicious_advisory(body: dict) -> dict:
+    live = os.environ.get("SHIPGATE_ADVISORY_MODE", "fixture").strip().lower() == "live"
+    if live:
+        return _check(
+            "5",
+            "malicious advisory",
+            "block",
+            "live OSV malicious-package lookup is not called from this process; fail closed",
+            live=True,
+        )
+    ids = {str(item) for item in (body.get("advisory_ids") or [])}
+    hit = sorted(ids & FIXTURE_MALICIOUS_IDS)
+    if hit:
+        return _check("5", "malicious advisory", "block", "fixture list marks " + ", ".join(hit) + " as malicious")
+    records = [item for item in (body.get("advisory_records") or []) if isinstance(item, dict)]
+    if records:
+        from shipgate.advisories import mark_for
+
+        marked = [mark_for(item) for item in records]
+        decision = "block" if any(item["decision"] == "block" for item in marked) else "hold"
+        notes = ", ".join(item["mark"] for item in marked)
+        return _check(
+            "5",
+            "malicious advisory",
+            decision,
+            f"advisory confidence {notes}; spoken, not a silent pass",
+        )
+    if "advisory_ids" not in body and "advisory_records" not in body:
+        return _check("5", "malicious advisory", "block", "advisory ids were not supplied; fail closed")
+    return _check("5", "malicious advisory", "allow", "no fixture malicious advisory id")
+
+
+def check_registry_source(body: dict) -> dict:
+    ecosystem = str(body.get("ecosystem") or "")
+    resolved = str(body.get("resolved") or "")
+    known = {"npm", "pypi", "maven", "gradle", "go", "cargo", "oci"}
+    if ecosystem not in known:
+        return _check("6", "registry source", "block", "ecosystem is not one this gate knows; fail closed")
+    if ecosystem == "oci":
+        if not resolved:
+            return _check("6", "registry source", "block", "image reference missing; fail closed")
+        if ":latest" in resolved or "@sha256:" not in resolved:
+            return _check("6", "registry source", "block", "image is not pinned to a digest")
+        return _check("6", "registry source", "allow", "image is pinned to a digest")
+    if not resolved:
+        return _check("6", "registry source", "block", "resolved URL missing; fail closed")
+    lowered = resolved.lower()
+    if lowered.startswith(("git+", "git://", "file:")):
+        return _check("6", "registry source", "block", "dependency is resolved outside the public registry")
+    host = resolved.split("/")[2] if "://" in resolved else ""
+    allowed = {
+        "npm": PUBLIC_NPM,
+        "pypi": PUBLIC_PYPI,
+        "maven": PUBLIC_MAVEN,
+        "gradle": PUBLIC_MAVEN,
+        "go": PUBLIC_GO,
+        "cargo": PUBLIC_CARGO,
+    }[ecosystem]
+    if host not in allowed:
+        return _check("6", "registry source", "block", "resolved host is not the public registry for this ecosystem")
+    private_scopes = set(body.get("private_scopes") or [])
+    name = str(body.get("package_name") or "")
+    scope = name.split("/")[0] if name.startswith("@") and "/" in name else ""
+    if scope and scope in private_scopes and host in PUBLIC_NPM:
+        return _check("6", "registry source", "block", "private scope name is resolved from the public registry")
+    return _check("6", "registry source", "allow", "resolved from the public registry")
+
+
+def check_known_file_hash(body: dict) -> dict:
+    digest = str(body.get("file_sha256") or "").lower()
+    if not digest:
+        return _check("7", "known file hash", "block", "file hash missing; fail closed")
+    if digest in FIXTURE_MALICIOUS_SHA256:
+        return _check("7", "known file hash", "block", "file hash matches the fixture list of known-malicious package files")
+    return _check("7", "known file hash", "allow", "file hash is not in the fixture list")
+
+
+def check_obfuscation_or_exfil(body: dict) -> dict:
+    if "source_excerpt" not in body:
+        return _check("8", "obfuscated or exfil", "block", "source excerpt was not supplied; fail closed")
+    text = str(body.get("source_excerpt") or "")
+    lowered = text.lower()
+    obfuscated = "eval(" in lowered or "fromcharcode" in lowered or "atob(" in lowered
+    sends = ("process.env" in text or "os.environ" in text) and any(token in lowered for token in ("http", "fetch(", "curl ", "requests."))
+    if obfuscated or sends:
+        return _check("8", "obfuscated or exfil", "hold", "code looks obfuscated or reads environment values and sends them out")
+    return _check("8", "obfuscated or exfil", "allow", "excerpt does not show obfuscation or env exfiltration")
+
+
+def check_secrets_in_diff(body: dict) -> dict:
+    if "diff_text" not in body:
+        return _check("e1", "secrets in diff", "block", "diff text was not supplied; fail closed")
+    if SECRET_RE.search(str(body.get("diff_text") or "")):
+        return _check("e1", "secrets in diff", "block", "diff contains a key or private-key header")
+    return _check("e1", "secrets in diff", "allow", "diff has no key pattern")
+
+
+def check_lockfile_drift(body: dict) -> dict:
+    if "manifest_integrity" not in body or "lock_integrity" not in body:
+        return _check("e2", "lockfile drift", "block", "lockfile and manifest integrity were not both supplied; fail closed")
+    manifest = body.get("manifest_integrity") or {}
+    lock = body.get("lock_integrity") or {}
+    if manifest != lock:
+        return _check("e2", "lockfile drift", "block", "lockfile integrity does not match the manifest for the same version")
+    return _check("e2", "lockfile drift", "allow", "lockfile integrity matches the manifest")
+
+
+def workflow_uses(text: str) -> list[str]:
+    found = []
+    for line in text.splitlines():
+        code = line.split("#", 1)[0]
+        if "uses:" not in code:
+            continue
+        value = code.split("uses:", 1)[1].strip().strip("'\"")
+        if value:
+            found.append(value)
+    return found
+
+
+def repo_workflow_report(root) -> dict:
+    from pathlib import Path
+
+    items = []
+    base = Path(root)
+    for path in base.rglob("*.yml"):
+        if "node_modules" in path.parts:
+            continue
+        for uses in workflow_uses(path.read_text(encoding="utf-8")):
+            items.append({"uses": uses, "on": ["push"], "permissions": "contents: read"})
+    return check_workflows({"workflows": items})
+
+
+def check_workflows(body: dict) -> dict:
+    if "workflows" not in body:
+        return _check("e3", "workflow pins", "block", "workflow uses were not supplied; fail closed")
+    for item in body.get("workflows") or []:
+        uses = str(item.get("uses") or "")
+        triggers = {str(name) for name in (item.get("on") or [])}
+        permissions = str(item.get("permissions") or "")
+        if "pull_request_target" in triggers:
+            return _check("e3", "workflow pins", "block", "workflow uses pull_request_target")
+        if uses and not SHA_PIN.search(uses):
+            return _check("e3", "workflow pins", "hold", "GitHub Action is not pinned to a commit SHA")
+        if permissions in {"*", "contents: write", "write-all"}:
+            return _check("e3", "workflow pins", "hold", "workflow token permissions are broad")
+    nested = [str(item) for item in (body.get("nested_uses") or []) if item]
+    for text in body.get("composite_actions") or []:
+        nested.extend(workflow_uses(str(text)))
+    for uses in nested:
+        if uses and not SHA_PIN.search(uses):
+            return _check(
+                "e3",
+                "workflow pins",
+                "hold",
+                "a nested or reusable action references a tag, not a commit SHA",
+            )
+    return _check("e3", "workflow pins", "allow", "workflows are pinned and do not use a risky trigger")
+
+
+def check_provenance(body: dict) -> dict:
+    live = os.environ.get("SHIPGATE_PROVENANCE_MODE", "fixture").strip().lower() == "live"
+    if live:
+        return _check("e4", "provenance", "block", "live signature verification is not called from this process; fail closed", live=True)
+    state = body.get("provenance")
+    if state in {None, ""}:
+        return _check("e4", "provenance", "block", "provenance or signature result missing; fail closed")
+    if state == "failed":
+        return _check("e4", "provenance", "block", "provenance or signature verification failed")
+    if state == "missing":
+        return _check("e4", "provenance", "hold", "provenance attestation is missing")
+    if state == "verified":
+        return _check("e4", "provenance", "allow", "fixture says the attestation was verified")
+    return _check("e4", "provenance", "block", "provenance result is not a known value; fail closed")
+
+
+def check_dockerfile(body: dict) -> dict:
+    text = body.get("dockerfile")
+    if text is None:
+        return _check("e5", "image defaults", "block", "Dockerfile text was not supplied; fail closed")
+    if str(text).strip() == "":
+        return _check("e5", "image defaults", "allow", "no Dockerfile in this package")
+    lowered = str(text).lower()
+    if ":latest" in lowered:
+        return _check("e5", "image defaults", "hold", "Dockerfile uses a latest tag")
+    if re.search(r"(?m)^user\s+root\b", lowered) or "user " not in lowered:
+        return _check("e5", "image defaults", "hold", "Dockerfile runs as root or sets no user")
+    return _check("e5", "image defaults", "allow", "Dockerfile pins a tag and sets a non-root user")
+
+
+def check_licence(body: dict) -> dict:
+    if "licence" not in body:
+        return _check("e6", "licence", "block", "package licence was not supplied; fail closed")
+    name = str(body.get("licence") or "").strip().lower()
+    allowed = {item.lower() for item in (body.get("allowed_licences") or ALLOWED_LICENCES)}
+    if not name:
+        return _check("e6", "licence", "block", "package licence is blank; fail closed")
+    if name not in allowed:
+        return _check("e6", "licence", "hold", "package licence is outside the allow-list")
+    return _check("e6", "licence", "allow", "package licence is on the allow-list")
+
+
+def check_abandoned(body: dict) -> dict:
+    if "deprecated" not in body:
+        return _check("e7", "abandoned package", "block", "deprecated flag was not supplied; fail closed")
+    if body.get("deprecated"):
+        return _check("e7", "abandoned package", "hold", "package is marked deprecated")
+    return _check("e7", "abandoned package", "allow", "package is not marked deprecated")
+
+
+def check_yanked(body: dict) -> dict:
+    if "yanked" not in body:
+        return _check("e8", "yanked version", "block", "yanked flag was not supplied; fail closed")
+    if body.get("yanked"):
+        return _check("e8", "yanked version", "block", "version is yanked")
+    return _check("e8", "yanked version", "allow", "version is not yanked")
+
+
+def check_script_policy(body: dict) -> dict:
+    declared = any(key in body for key in ("script_allow", "previous_script_allow", "minimum_release_age", "pnpm_minimum_release_age"))
+    if not declared:
+        return _check("e10", "script policy", "allow", "no install-script allow-list or minimum release age was declared")
+    previous = set(body.get("previous_script_allow") or [])
+    current = set(body.get("script_allow") or [])
+    added = sorted(current - previous)
+    if added:
+        return _check("e10", "script policy", "hold", "new install-script allow-list entry: " + ", ".join(added))
+    hours = _age_hours(body.get("published_at"), datetime.now(timezone.utc))
+    minimum = body.get("minimum_release_age")
+    if minimum is None:
+        minimum = body.get("pnpm_minimum_release_age")
+    if minimum is not None and hours is not None and hours < float(minimum):
+        return _check("e10", "script policy", "hold", "package is younger than the minimum release age")
+    return _check("e10", "script policy", "allow", "install-script allow-list has no new entry and the release age is enough")
+
+
+def check_source_tarball(body: dict) -> dict:
+    """Fixture stub. npm and PyPI only. No registry call."""
+    ecosystem = str(body.get("ecosystem") or "")
+    if ecosystem not in {"npm", "pypi"}:
+        return _check("e11", "source to tarball", "allow", "source-to-tarball stub applies to npm and PyPI")
+    if "source_sha256" not in body and "tarball_sha256" not in body:
+        return _check("e11", "source to tarball", "allow", "source-to-tarball fixture was not supplied; no lookup was made")
+    source = str(body.get("source_sha256") or "")
+    packed = str(body.get("tarball_sha256") or "")
+    if not source or not packed:
+        return _check("e11", "source to tarball", "hold", "source or tarball hash is missing; the stub cannot match them")
+    if source != packed:
+        return _check("e11", "source to tarball", "hold", "source archive does not match the published tarball")
+    return _check("e11", "source to tarball", "allow", "fixture source hash matches the tarball")
+
+
+def check_manifest_confusion(body: dict) -> dict:
+    if "published_metadata" not in body or "tarball_metadata" not in body:
+        return _check("e9", "manifest confusion", "block", "published metadata and tarball metadata were not both supplied; fail closed")
+    if body.get("published_metadata") != body.get("tarball_metadata"):
+        return _check("e9", "manifest confusion", "block", "published metadata differs from the tarball metadata")
+    return _check("e9", "manifest confusion", "allow", "published metadata matches the tarball metadata")
+
+
+def check_known_vulns(body: dict) -> dict:
+    live = os.environ.get("SHIPGATE_ADVISORY_MODE", "fixture").strip().lower() == "live"
+    if live:
+        return _check("11", "known vulns", "block", "live OSV or NVD lookup is not called from this process; fail closed", live=True)
+    if "vuln_ids" not in body:
+        return _check("11", "known vulns", "block", "vulnerability ids were not supplied; fail closed")
+    ids = [str(item) for item in (body.get("vuln_ids") or [])]
+    if ids:
+        return _check("11", "known vulns", "hold", "fixture lists a known vulnerability: " + ", ".join(ids))
+    return _check("11", "known vulns", "allow", "no fixture vulnerability id")
+
+
+def check_blast(body: dict) -> dict:
+    blast = body.get("blast")
+    if not isinstance(blast, dict):
+        return _check("12", "blast radius", "block", "blast radius was not supplied; fail closed")
+    impact = str(blast.get("impact") or "")
+    if not impact:
+        return _check("12", "blast radius", "block", "blast impact is blank; fail closed")
+    if impact != "limited":
+        return _check("12", "blast radius", "hold", "blast radius is " + impact)
+    return _check("12", "blast radius", "allow", "blast radius is limited")
+
+
+def check_transaction_match(body: dict) -> dict:
+    if "transaction_shown" not in body and "transaction_signed" not in body:
+        return _check("13", "signed transaction", "allow", "no transaction in this release")
+    shown = body.get("transaction_shown")
+    signed = body.get("transaction_signed")
+    if shown != signed:
+        return _check("13", "signed transaction", "block", "signed payload does not match what is shown")
+    return _check("13", "signed transaction", "allow", "signed payload matches what is shown")
+
+
+def check_route(body: dict, earlier: list[dict]) -> dict:
+    choice = str(body.get("route") or "")
+    if any(item["id"] == "5" and item["decision"] == "block" for item in earlier):
+        choice = choice or "hold"
+    if body.get("offer_shield"):
+        return _check("14", "route", "hold", "local route: offer a shield. Not a live Gemini reply")
+    if choice == "patched-image":
+        return _check("14", "route", "hold", "local route: use a patched image. Not a live Gemini reply")
+    if choice == "one-region":
+        return _check("14", "route", "hold", "local route: one region first. Not a live Gemini reply")
+    if choice == "read-back":
+        return _check("14", "route", "hold", "local route: read the transaction back. Not a live Gemini reply")
+    if any(item["decision"] == "hold" for item in earlier):
+        return _check("14", "route", "hold", "local route: hold for a spoken decision. Not a live Gemini reply")
+    if any(item["decision"] == "block" for item in earlier):
+        return _check("14", "route", "block", "local route: block. Not a live Gemini reply")
+    return _check("14", "route", "allow", "local route: no hold signal. Not a live Gemini reply")
+
+
+def check_spoken_go(body: dict) -> dict:
+    spoken = body.get("spoken_go")
+    if not isinstance(spoken, dict):
+        return _check("15", "spoken go", "hold", "release waits for a spoken go bound to this hash")
+    bound = str(spoken.get("bound_sha256") or "")
+    artefact = str(spoken.get("artefact_sha256") or "")
+    if not bound or bound != artefact:
+        return _check("15", "spoken go", "hold", "spoken go is not bound to this exact hash")
+    return _check("15", "spoken go", "allow", "spoken go matches this hash. The ship tool still re-checks it")
+
+
+def check_rollout_silence(body: dict) -> dict:
+    rollout = body.get("rollout")
+    if not isinstance(rollout, dict):
+        return _check("16", "rollout alert", "allow", "no rollout is in progress")
+    if rollout.get("spike") and not rollout.get("silence"):
+        return _check("16", "rollout alert", "hold", "rollout errors jumped. Stay quiet to take the safe route")
+    if rollout.get("silence"):
+        return _check("16", "rollout alert", "allow", "silence keeps the safe route")
+    return _check("16", "rollout alert", "allow", "no error spike on this rollout")
+
+
+def check_ticket(body: dict, decision: str) -> dict:
+    if decision == "allow":
+        return _check("17", "saved reason", "allow", "no held item to ticket")
+    if os.environ.get("SHIPGATE_TICKETS") == "1":
+        return _check("17", "saved reason", "hold", "ticket creation is enabled but this process does not call GitHub; fail closed", live=True)
+    return _check("17", "saved reason", "hold", "reason saved locally. GitHub ticket creation is off")
+
+
+INSTALL_CHECKS = (
+    check_published_age,
+    check_install_scripts,
+    check_typosquat,
+    check_maintainer_and_young_dependency,
+    check_malicious_advisory,
+    check_registry_source,
+    check_known_file_hash,
+    check_obfuscation_or_exfil,
+)
+
+
+def _rank(decision: str) -> int:
+    return {"allow": 0, "hold": 1, "block": 2}.get(decision, 2)
+
+
+def _combine(checks: list[dict]) -> str:
+    if any(item["decision"] == "block" for item in checks):
+        return "block"
+    if any(item["decision"] == "hold" for item in checks):
+        return "hold"
+    if checks and all(item["decision"] == "allow" for item in checks):
+        return "allow"
+    return "block"
+
+
+def evaluate(body: dict, now: datetime | None = None) -> dict:
+    moment = now or datetime(2026, 12, 1, tzinfo=timezone.utc)
+    phase = str(body.get("phase") or "install")
+    checks: list[dict] = []
+    packages = body.get("added_packages") if phase == "merge" else None
+    subjects = packages if isinstance(packages, list) and packages else [body]
+    if phase == "merge" and not packages:
+        checks.append(_check("10", "added packages", "block", "merge did not list added packages; fail closed"))
+    for subject in subjects:
+        subject = {**body, **subject} if subject is not body else body
+        for fn in INSTALL_CHECKS:
+            if fn is check_published_age or fn is check_maintainer_and_young_dependency:
+                checks.append(fn(subject, moment))
+            else:
+                checks.append(fn(subject))
+        checks.extend(
+            [
+                check_secrets_in_diff(subject),
+                check_lockfile_drift(subject),
+                check_workflows(subject),
+                check_provenance(subject),
+                check_dockerfile(subject),
+                check_licence(subject),
+                check_abandoned(subject),
+                check_yanked(subject),
+                check_manifest_confusion(subject),
+                check_source_tarball(subject),
+                check_script_policy(subject),
+            ]
+        )
+    if phase == "merge":
+        failing = [item for item in checks if item["decision"] != "allow"]
+        checks.append(
+            _check(
+                "10",
+                "added packages",
+                "block" if any(item["decision"] == "block" for item in failing) else "hold" if failing else "allow",
+                "an added package failed an install check" if failing else "added packages passed the install checks",
+            )
+        )
+        checks.append(check_known_vulns(body))
+    if phase == "release":
+        checks.extend(
+            [
+                check_blast(body),
+                check_transaction_match(body),
+                check_spoken_go(body),
+                check_rollout_silence(body),
+            ]
+        )
+    from shipgate.advisories import waiver_events
+
+    waivers = waiver_events(body, moment)
+    for event in waivers:
+        if not event.get("applied"):
+            continue
+        for item in checks:
+            if item.get("id") == "5" and item.get("decision") != "allow":
+                item["decision"] = "hold"
+                item["reason"] = item["reason"] + " " + event["reason"]
+    checks.append(check_route(body, checks))
+    decision = _combine(checks)
+    checks.append(check_ticket(body, decision))
+    if body.get("undecided") is True:
+        checks.append(_check("9", "undecided", "block", "a check could not decide; block until a spoken decision"))
+        decision = "block"
+    elif decision == "allow":
+        checks.append(_check("9", "undecided", "allow", "every supplied check decided"))
+    else:
+        checks.append(_check("9", "undecided", decision, "a check held or blocked; nothing installs until a spoken decision allows it"))
+    decision = _combine(checks)
+    from shipgate.chain import canonical, sha256_hex
+    from shipgate.why import WHY, spoken_why
+
+    for item in checks:
+        item["why"] = WHY.get(item.get("id") or "", item.get("reason") or "")
+    why = spoken_why(checks)
+    reasons = [item["reason"] for item in checks if item["decision"] != "allow"]
+    identity = sha256_hex(
+        canonical(
+            {
+                "name": body.get("package_name"),
+                "version": body.get("version"),
+                "integrity": body.get("file_sha256") or body.get("lock_integrity"),
+            }
+        )
+    )
+    return {
+        "decision": decision,
+        "install": decision == "allow",
+        "ecosystem": body.get("ecosystem") or "npm",
+        "phase": phase,
+        "reasons": reasons,
+        "why": why,
+        "identity_sha256": identity,
+        "checks": checks,
+        "waivers": waivers,
+        "live_gemini": False,
+        "live_lookup": any(item.get("live") for item in checks),
+    }

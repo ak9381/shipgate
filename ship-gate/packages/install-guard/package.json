@@ -1,0 +1,11 @@
+{
+  "name": "@shipgate/install-guard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PATH shims that resolve with npm --dry-run and refuse to install unless Ship Gate allows it.",
+  "bin": {
+    "npm": "./bin/npm.js",
+    "npx": "./bin/npx.js"
+  }
+}

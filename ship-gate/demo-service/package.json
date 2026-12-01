@@ -1,0 +1,10 @@
+{
+  "name": "demo-payments",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Harmless payments demo used as a Ship Gate fixture. It does not open a network connection.",
+  "main": "src/payments/charge.js",
+  "scripts": {
+    "test": "node src/payments/charge.js"
+  }
+}

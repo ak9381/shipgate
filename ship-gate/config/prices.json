@@ -1,0 +1,12 @@
+{
+  "tokens_in_usd_per_million": null,
+  "tokens_out_usd_per_million": null,
+  "tts_usd_per_minute": null,
+  "push_usd_each": null,
+  "sources": [
+    "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+    "https://cloud.google.com/text-to-speech/pricing",
+    "https://firebase.google.com/docs/cloud-messaging"
+  ],
+  "note": "Prices are empty until copied from the cited page. This is not a bill."
+}

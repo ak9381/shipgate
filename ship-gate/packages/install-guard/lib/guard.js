@@ -1,0 +1,171 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const binDir = path.resolve(here, "..", "bin");
+const GATED = new Set(["install", "i", "add", "update", "up", "ci"]);
+
+export function findRealNpm(env = process.env) {
+  if (env.SHIPGATE_REAL_NPM) return env.SHIPGATE_REAL_NPM;
+  const parts = (env.PATH || "").split(path.delimiter).filter((entry) => {
+    try {
+      return path.resolve(entry) !== binDir;
+    } catch {
+      return true;
+    }
+  });
+  for (const dir of parts) {
+    const candidate = path.join(dir, process.platform === "win32" ? "npm.cmd" : "npm");
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function envWithoutShim(env) {
+  const next = { ...env };
+  next.PATH = (env.PATH || "")
+    .split(path.delimiter)
+    .filter((entry) => {
+      try {
+        return path.resolve(entry) !== binDir;
+      } catch {
+        return true;
+      }
+    })
+    .join(path.delimiter);
+  return next;
+}
+
+function commandName(argv) {
+  for (const arg of argv) {
+    if (!arg.startsWith("-")) return arg;
+  }
+  return "";
+}
+
+function readPackage(cwd) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(cwd, "package.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function extractDeps(node, out = [], depth = 0) {
+  if (depth > 6 || out.length >= 500 || node == null) return out;
+  if (Array.isArray(node)) {
+    for (const item of node) extractDeps(item, out, depth + 1);
+    return out;
+  }
+  if (typeof node === "object") {
+    if (typeof node.name === "string" && (node.version || node.resolved || node.spec)) {
+      out.push({
+        name: node.name,
+        version: node.version || null,
+        spec: node.spec || node.resolved || "",
+      });
+    }
+    for (const value of Object.values(node)) extractDeps(value, out, depth + 1);
+  }
+  return out;
+}
+
+function parseJson(text) {
+  const start = text.indexOf("{");
+  const list = text.indexOf("[");
+  const cut = start === -1 ? list : list === -1 ? start : Math.min(start, list);
+  if (cut === -1) return null;
+  try {
+    return JSON.parse(text.slice(cut));
+  } catch {
+    return null;
+  }
+}
+
+function fail(message) {
+  process.stderr.write(`ship-gate install-guard: fail closed: ${message}. Nothing was installed.\n`);
+  return 3;
+}
+
+function spawnNpm(real, args, cwd, env) {
+  return spawnSync(real, args, {
+    cwd,
+    env: envWithoutShim(env),
+    encoding: "utf8",
+  });
+}
+
+export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
+  const real = findRealNpm(env);
+  if (!real) {
+    process.stderr.write("ship-gate install-guard: fail closed: real npm was not found.\n");
+    return 127;
+  }
+  const gated = tool === "npx" || GATED.has(commandName(argv));
+  if (!gated) {
+    const passed = spawnNpm(real, argv, cwd, env);
+    if (passed.stdout) process.stdout.write(passed.stdout);
+    if (passed.stderr) process.stderr.write(passed.stderr);
+    return passed.status ?? 1;
+  }
+
+  let dryArgs;
+  let dryCwd = cwd;
+  if (tool === "npx") {
+    const spec = argv.find((arg) => !arg.startsWith("-"));
+    if (!spec) return fail("npx needs a package spec");
+    dryCwd = fs.mkdtempSync(path.join(os.tmpdir(), "shipgate-npx-"));
+    fs.writeFileSync(path.join(dryCwd, "package.json"), '{"name":"shipgate-npx-resolve","private":true}\n');
+    dryArgs = ["install", spec, "--dry-run", "--json", "--ignore-scripts", "--prefix", dryCwd];
+  } else {
+    const extra = ["--dry-run", "--json", "--ignore-scripts"];
+    dryArgs = [...argv.filter((arg) => !extra.includes(arg)), ...extra];
+  }
+
+  const dry = spawnNpm(real, dryArgs, tool === "npx" ? dryCwd : cwd, env);
+  const parsed = parseJson(`${dry.stdout || ""}\n${dry.stderr || ""}`);
+  if (dry.status !== 0 || !parsed) {
+    return fail("npm dry-run did not resolve a package tree");
+  }
+
+  const pkg = readPackage(cwd);
+  const api = (env.SHIPGATE_API_URL || "http://127.0.0.1:8741").replace(/\/$/, "");
+  const body = {
+    package_name: pkg.name || commandName(argv.slice(1)) || "unknown",
+    version: pkg.version || null,
+    scripts: pkg.scripts || {},
+    dependencies: extractDeps(parsed),
+    dry_run: parsed,
+    description: pkg.description || "",
+    requested_by: "install-guard",
+    command: `${tool} ${argv.join(" ")}`.trim(),
+  };
+  let response;
+  try {
+    response = await fetch(`${api}/api/v1/install/check`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(4000),
+    });
+  } catch (error) {
+    return fail(`gate API unreachable at ${api} (${error.name || "error"})`);
+  }
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+  if (!response.ok || !payload || payload.decision !== "allow") {
+    const why = payload?.reasons?.join("; ") || `HTTP ${response.status}`;
+    return fail(`gate decision is ${payload?.decision || "unknown"} (${why})`);
+  }
+  const installed = spawnNpm(real, argv, cwd, env);
+  if (installed.stdout) process.stdout.write(installed.stdout);
+  if (installed.stderr) process.stderr.write(installed.stderr);
+  return installed.status ?? 1;
+}
