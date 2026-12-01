@@ -1,0 +1,8 @@
+packages/
+demo-service/
+docs/
+scripts/
+**/node_modules/
+**/.venv/
+**/__pycache__/
+backend/.shipgate-audit/

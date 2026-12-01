@@ -45,7 +45,7 @@ Source: https://cloud.google.com/sdk/gcloud/reference/billing/budgets/create
 gcloud run deploy ship-gate \
   --project=ship-gate \
   --region=us-central1 \
-  --source=ship-gate/backend \
+  --source=ship-gate \
   --set-env-vars=SHIPGATE_LLM=fake
 ```
 
