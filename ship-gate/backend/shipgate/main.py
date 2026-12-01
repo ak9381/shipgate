@@ -100,6 +100,7 @@ class HealthIn(BaseModel):
 
 
 @app.get("/healthz")
+@app.get("/api/v1/health")
 def healthz() -> dict:
     mode = llm_mode()
     return {
