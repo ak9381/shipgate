@@ -13,7 +13,9 @@ import os
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path
 from pydantic import BaseModel, Field
 
 from shipgate import engine
@@ -102,8 +104,13 @@ class HealthIn(BaseModel):
 @app.get("/healthz")
 @app.get("/api/v1/health")
 def healthz() -> dict:
+    from shipgate.config import fixture_mutation_allowed
+    from shipgate.reviewer import reviewer_label
+
     mode = llm_mode()
     return {
+        "fixture_mutation_enabled": fixture_mutation_allowed(),
+        "reviewer_label": reviewer_label(),
         "ok": True,
         "llm": mode,
         "provider_label": provider_label() if mode != "gemini" else "gemini",
@@ -631,3 +638,31 @@ async def console_ws(websocket: WebSocket, gate_id: str) -> None:
         pass
     finally:
         store.unsubscribe("console", gate_id, queue)
+
+
+# One Cloud Run URL: the phone page, its assets and the built console, all after the API routes.
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+CONSOLE_DIST = Path(__file__).resolve().parents[2] / "packages" / "web-console" / "dist"
+
+
+@app.get("/phone", include_in_schema=False)
+def phone_page():
+    page = STATIC_DIR / "phone.html"
+    if not page.is_file():
+        raise HTTPException(status_code=404, detail="phone page is not built")
+    return FileResponse(page, media_type="text/html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR, check_dir=False), name="static")
+
+
+def mount_console(target: FastAPI, dist: Path | str | None = None) -> bool:
+    """Serve a built console at "/". Mounted last so /api, /ws, /phone and /static still match first."""
+    path = Path(dist or os.environ.get("SHIPGATE_CONSOLE_DIST") or CONSOLE_DIST)
+    if not (path / "index.html").is_file():
+        return False
+    target.mount("/", StaticFiles(directory=path, html=True), name="console")
+    return True
+
+
+mount_console(app)

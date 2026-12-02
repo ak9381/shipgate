@@ -750,7 +750,7 @@ Rule of order: the demo flow first, polish last. Each step ends with a check you
 ### Stage 1. Make the demo flow real (Wed 2 to Thu 3 Dec)
 
 1. **Pick a demo that cannot be derailed (about 1 hour).** Decide that the demo shows Flow A and Flow B (doc 5). Run the backend locally and the console at `127.0.0.1:8742`. Check: you can run the 8 steps with the `curl` or console path in `SETUP.md` section 6 and see `rolling_out`, then the 409 after a bit flip.
-2. **Fix reason recognition (about 1 to 2 hours).** Today only text starting with "i need", "because" or "reason " reaches the reviewer, and the fake reviewer needs seven literal rule ids (`HANDOVER.md` bugs). Change so that any answer while a reviewer question is open is a reason, and make the fake reviewer accept the rule's plain-language name as well as its id. Add pytest cases first (TDD, `.claude/skills/tdd-workflow`). Check: a natural sentence that names the package and accepts the risk passes in a test; the existing 122 still pass.
+2. **Fix reason recognition (about 1 to 2 hours).** Today only text starting with "i need", "because" or "reason " reaches the reviewer, and the fake reviewer needs seven literal rule ids (`HANDOVER.md` bugs). Change so that any answer while a reviewer question is open is a reason, and make the fake reviewer accept the rule's plain-language name as well as its id. Add pytest cases first (test first). Check: a natural sentence that names the package and accepts the risk passes in a test; the existing 122 still pass.
 3. **Make the phone talk on Android (about half a day, the biggest unknown).** `SpeechRecognition` and `speechSynthesis` do not exist in React Native on Android. Two routes:
    - **Route A (safest, proposal):** serve a single static "phone page" from the FastAPI app that uses Chrome's `webkitSpeechRecognition` and `speechSynthesis`, and open it in Chrome on the Android phone. No APK. Check: on the real phone, say "because ..." and see the gate advance.
    - **Route B:** a native speech module in the Expo app with an EAS dev build (needs an Expo login and an EAS build). I have not checked which package supports the current Expo SDK. Do not choose one without reading its docs.
@@ -771,7 +771,7 @@ Rule of order: the demo flow first, polish last. Each step ends with a check you
 11. **Real audit sink (about 2 hours, optional).** Write the audit export to Cloud Logging instead of fake ids, or leave it as "Gemini Enterprise-ready, not integrated" and keep the label. Do not claim more.
 12. **One live GitHub Actions run (about 1 hour).** Set the service HMAC secret and the repo secret (by name only, values never in git). Run the workflow once. Check: Actions shows one run and the gate opens in the console. Owner's decision.
 13. **Fix `run_e2e.py` 29 of 31 and the deploy scripts that exit 2 (about 1 hour), or delete them from the README.** Honest docs beat broken scripts.
-14. **Record the demo (Sat 5 Dec).** Rehearse twice with the script below. Record the 90 second cut. Use `.claude/skills/ui-demo` and `video-editing` only if useful. Do not use real company data.
+14. **Record the demo (Sat 5 Dec).** Rehearse twice with the script below. Record the 90 second cut. Do not use real company data.
 
 ### Stage 4. Polish last (Sat 5 to Sun 6 Dec)
 
@@ -790,7 +790,7 @@ cd ship-gate/packages/web-console && npm ci && npm run dev  # http://127.0.0.1:8
 ```
 
 ### Before each commit
-`uv run pytest`, `npm run build` (console), `npm run typecheck` (mobile), `gitleaks detect --source .`, and the name check in `CLAUDE.md`. Commit normally. Never force-push, amend or rebase.
+`uv run pytest`, `npm run build` (console), `npm run typecheck` (mobile), `gitleaks detect --source .`, and the public name check. Commit normally. Never force-push, amend or rebase.
 
 ### Deploy
 ```

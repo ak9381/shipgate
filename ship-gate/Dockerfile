@@ -1,12 +1,23 @@
+# Stage 1: build the web console so the API and the console share one Cloud Run URL.
+FROM node:20-slim AS console
+WORKDIR /console
+COPY packages/web-console/package.json packages/web-console/package-lock.json ./
+RUN npm ci
+COPY packages/web-console/ ./
+RUN npm run build
+
+# Stage 2: the API. It serves /api, /ws, /phone, /static and the built console at "/".
 FROM python:3.12-slim
 
 WORKDIR /app
 COPY backend /app/backend
 COPY config /app/config
 COPY fixtures /app/fixtures
+COPY --from=console /console/dist /app/packages/web-console/dist
 RUN pip install --no-cache-dir /app/backend
 WORKDIR /app/backend
 ENV PYTHONPATH=/app/backend
 ENV SHIPGATE_LLM=fake
+ENV SHIPGATE_CONSOLE_DIST=/app/packages/web-console/dist
 EXPOSE 8080
 CMD ["sh", "-c", "python -m uvicorn shipgate.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

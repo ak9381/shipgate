@@ -8,16 +8,56 @@ LABEL = "fake-reviewer. Not Gemini."
 VAGUE = ("just needed", "lgtm", "whatever", "because i said")
 
 
+# Plain-language names for each pre-install check, keyed by the check name stored in Finding.detail.
+# A person may name a risk by any of these, or by its rule id. Matching is plain substring, lowercased.
+RISK_NAMES: dict[str, tuple[str, ...]] = {
+    "published age": (
+        "new package", "brand new", "published yesterday", "published today", "just published",
+        "recently published", "one day old", "1 day old", "day old", "days old", "hours old",
+        "72 hours", "publish age", "published age", "too new", "fresh package", "new version",
+    ),
+    "install scripts": ("install script", "postinstall", "post install", "preinstall", "install hook", "native build"),
+    "typosquat": ("typosquat", "typo squat", "looks like lodash", "like lodash", "lookalike", "look alike", "misspel", "similar name"),
+    "maintainer change": ("new publisher", "publisher changed", "publisher change", "new maintainer", "maintainer change", "maintainer changed", "different publisher"),
+}
+# Checks that describe the gate's own process, not a risk in the package. The acceptance of risk covers them.
+PROCESS_CHECKS = {"route", "saved reason", "undecided"}
+ACCEPT_WORDS = ("risk", "accept", "okay with", "ok with", "fine with", "theek hai", "manzoor")
+
+
+def _package_words(gate_like: dict) -> list[str]:
+    return [word for word in str(gate_like.get("package") or "").lower().replace("-", " ").split() if len(word) > 3]
+
+
 def _tokens(gate_like: dict) -> list[str]:
     found = []
     for item in gate_like.get("findings") or []:
         rule = str(item.get("rule_id") or "").lower()
         if rule:
             found.append(rule)
-    for word in str(gate_like.get("package") or "").lower().replace("-", " ").split():
-        if len(word) > 3:
-            found.append(word)
+        found.extend(RISK_NAMES.get(str(item.get("detail") or "").lower(), ()))
+    found.extend(_package_words(gate_like))
     return found
+
+
+def _named(item: dict, cleaned: str) -> bool:
+    rule = str(item.get("rule_id") or "").lower()
+    if rule and rule in cleaned:
+        return True
+    return any(name in cleaned for name in RISK_NAMES.get(str(item.get("detail") or "").lower(), ()))
+
+
+def _plain_name(item: dict) -> str:
+    detail = str(item.get("detail") or "").lower()
+    names = RISK_NAMES.get(detail)
+    return names[0] if names else str(item.get("rule_id") or "the risky check")
+
+
+def reviewer_label() -> str:
+    """Label of the reviewer that will score the next reason. The fake one always says Not Gemini."""
+    if os.environ.get("SHIPGATE_REVIEWER") == "gemini":
+        return "gemini-reviewer"
+    return LABEL
 
 
 def gemini_review(text: str, gate_like: dict) -> dict:
@@ -41,17 +81,40 @@ def gemini_review(text: str, gate_like: dict) -> dict:
     return _dial_vertex_review(text, gate_like, project, region)
 
 
-def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -> dict:
-    from google import genai
+def _reviewer_failed(why: str) -> dict:
+    return {
+        "verdict": "ask_follow_up",
+        "scores": {},
+        "reasons": [why],
+        "question": "The reviewer model failed, so this stays held. Say the reason again or ask a second approver.",
+        "label": "gemini-reviewer. Model failed. Not a pass.",
+        "live_gemini": False,
+        "followups": 0,
+        "model_failed": True,
+    }
 
-    client = genai.Client(vertexai=True, project=project, location=region)
-    response = client.models.generate_content(
-        model=os.environ.get("SHIPGATE_GEMINI_MODEL", "gemini-3.8-flash"),
-        contents=(
-            "Score this release reason. Reply with one word: pass, followup, or escalate.\n"
-            f"Reason: {text}\nPackage: {gate_like.get('package')}\n"
-        ),
-    )
+
+def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -> dict:
+    from shipgate import llm
+
+    model = os.environ.get("SHIPGATE_GEMINI_MODEL", "gemini-3.8-flash")
+    try:
+        llm.reserve_call()
+    except llm.PaidCallsDisabled as exc:
+        return {**_reviewer_failed(str(exc)), "model_failed": False, "label": "gemini-reviewer. Not called. Not a pass."}
+    try:
+        client = llm.make_client(vertexai=True, project=project, location=region, **llm.timeout_options())
+        response = client.models.generate_content(
+            model=model,
+            contents=(
+                "Score this release reason. Reply with one word: pass, followup, or escalate.\n"
+                f"Reason: {text}\nPackage: {gate_like.get('package')}\n"
+            ),
+        )
+        incoming, outgoing = llm._usage_tokens(response)
+        llm.record_usage(model, "vertex-reviewer", incoming, outgoing)
+    except Exception as exc:
+        return _reviewer_failed(f"model failed ({type(exc).__name__}). Fail closed.")
     word = str(getattr(response, "text", "") or "").strip().lower()
     verdict = "pass" if word.startswith("pass") else "escalate" if word.startswith("escalat") else "ask_follow_up"
     return {
@@ -68,18 +131,27 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
 def review_answer(text: str, gate_like: dict) -> dict:
     if os.environ.get("SHIPGATE_REVIEWER") == "gemini":
         return gemini_review(text, gate_like)
-    cleaned = " ".join(text.strip().lower().split())
+    cleaned = " ".join(text.strip().lower().replace(",", " ").split())
     vague = len(cleaned.split()) < 8 or any(phrase in cleaned for phrase in VAGUE)
     tokens = _tokens(gate_like)
     risky = [item for item in (gate_like.get("findings") or []) if str(item.get("severity") or "").lower() in {"high", "block", "critical", "medium"}]
     consistency = 1
     if tokens and not any(token in cleaned for token in tokens):
         consistency = 0
+    package_words = _package_words(gate_like)
+    if package_words and not any(word in cleaned for word in package_words):
+        consistency = 0
     if "logging dashboard" in cleaned and not any("log" in token for token in tokens):
         consistency = 0
-    missing = [str(item.get("rule_id") or "") for item in risky if str(item.get("rule_id") or "").lower() not in cleaned]
+    # Completeness: every block finding is named, by id or plain name, and at least one real
+    # (non-process) risky finding is named. Process checks are covered by accepting the risk.
+    substantive = [item for item in risky if str(item.get("detail") or "").lower() not in PROCESS_CHECKS]
+    blocks = [item for item in substantive if str(item.get("severity") or "").lower() == "block"]
+    missing = [item for item in blocks if not _named(item, cleaned)]
+    if substantive and not missing and not any(_named(item, cleaned) for item in substantive):
+        missing = [substantive[0]]
     completeness = 0 if missing else 1
-    risk_ack = 1 if (not risky or "risk" in cleaned) else 0
+    risk_ack = 1 if (not risky or any(word in cleaned for word in ACCEPT_WORDS)) else 0
     clarity = 0 if vague else 1
     scores = {
         "clarity": clarity,
@@ -100,7 +172,7 @@ def review_answer(text: str, gate_like: dict) -> dict:
     question = {
         "clarity": "Say what you are changing and why in one concrete sentence. 'Just needed it' is not enough.",
         "consistency": "Your reason does not match this package or these findings. Say what this change does.",
-        "completeness": "Address this finding: " + (missing[0] if missing else "the risky check") + ".",
+        "completeness": "Address this finding: " + (_plain_name(missing[0]) if missing else "the risky check") + ".",
         "risk_acknowledgement": "Say that you accept the risk of this change.",
     }[reasons[0]]
     return {

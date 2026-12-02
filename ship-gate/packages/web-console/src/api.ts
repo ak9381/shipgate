@@ -1,0 +1,53 @@
+/* Thin fetch layer. Every path is relative unless VITE_SHIPGATE_API is set,
+   so the built console works when FastAPI serves it at "/". */
+
+const BASE = String(import.meta.env.VITE_SHIPGATE_API ?? "").replace(/\/+$/, "");
+
+export function apiUrl(path: string): string {
+  return `${BASE}${path}`;
+}
+
+export function wsUrl(path: string): string {
+  if (BASE) return `${BASE.replace(/^http/, "ws")}${path}`;
+  const proto = window.location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${window.location.host}${path}`;
+}
+
+export async function readJson<T>(path: string): Promise<T> {
+  const response = await fetch(apiUrl(path));
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as T;
+}
+
+export async function postJson<T>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; body: T | null }> {
+  const response = await fetch(apiUrl(path), {
+    method: "POST",
+    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let parsed: T | null = null;
+  try {
+    parsed = (await response.json()) as T;
+  } catch {
+    parsed = null;
+  }
+  return { ok: response.ok, status: response.status, body: parsed };
+}
+
+export type Health = {
+  ok: boolean;
+  llm?: string;
+  provider_label?: string;
+  live_gemini?: boolean;
+  note?: string;
+  fixture_mutation_enabled?: boolean;
+};
+
+/* /api/v1/health first; /healthz is reserved on Cloud Run but still works locally. */
+export async function readHealth(): Promise<Health> {
+  try {
+    return await readJson<Health>("/api/v1/health");
+  } catch {
+    return await readJson<Health>("/healthz");
+  }
+}

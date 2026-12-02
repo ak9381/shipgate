@@ -93,7 +93,7 @@ From the terms, section "Intellectual property rights":
 - Prototype stage, per the event FAQ: "a working prototype and a 1 to 2 minute demo video". The exact fields, character limits, file format, maximum file size, and how the video is uploaded or linked are **check the dashboard**.
 - Do not assume a pitch deck is wanted at the prototype stage. **Check the dashboard.**
 - If the form caps long answers, 1,024 characters is a guess from other Hack2skill events. It is not confirmed for this one.
-- Use `/hack2skill-submission` (in `.claude/commands/`) to prepare the text and a pre-flight check. It never submits for you.
+- Prepare the submission text and a pre-flight check before the owner submits. Nothing is submitted automatically.
 
 ## Standing rules for this project
 

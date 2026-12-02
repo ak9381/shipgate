@@ -2,7 +2,7 @@
 
 Written 2 Dec 2026 (Asia/Calcutta) so the owner can carry on in Claude Code with no other context. Everything here was read from the code, the tests and a local run on that day. Where something is unknown it says so.
 
-Start here, then read `CLAUDE.md` (rules), `SETUP.md` (run and deploy) and `docs/handover/ALL.md` (the eight design docs in one file).
+Start here, then read `SETUP.md` (run and deploy) and `docs/handover/ALL.md` (the eight design docs in one file).
 
 ## What Ship Gate is
 
@@ -111,4 +111,3 @@ Open `docs/handover/08-build-plan-and-runbook.md`. The order is: unblock the voi
 | `docs/handover/07-ai-evaluation-and-safety.md` | What is tested, what is not, an eval plan |
 | `docs/handover/08-build-plan-and-runbook.md` | What is left in order, runbook, demo script, pitch lines, 3 risks |
 | `docs/handover/ALL.md` | All eight in one file |
-| `docs/handover/ECC-PICKS.md` | Which pieces of the open-source ECC kit were included and why |

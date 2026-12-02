@@ -1,4 +1,6 @@
-packages/
+packages/install-guard/
+packages/mobile-expo/
+packages/web-console/dist/
 demo-service/
 docs/
 scripts/

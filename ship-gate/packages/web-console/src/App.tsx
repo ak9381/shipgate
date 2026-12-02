@@ -1,91 +1,85 @@
-import { useCallback, useEffect, useState } from "react";
-
-type Finding = {
-  rule_id: string;
-  severity: string;
-  summary: string;
-};
-
-type Gate = {
-  id: string;
-  repo: string;
-  ref: string;
-  status: string;
-  artefact_sha256: string;
-  findings: Finding[];
-  provider_label: string;
-  live_gemini: boolean;
-  fail_closed: boolean;
-  latency: Record<string, number | string | null>;
-  rollout: {
-    percent?: number;
-    error_rate?: number | null;
-    baseline_error_rate?: number | null;
-  };
-  chain?: { ok?: boolean; count?: number };
-  audit_events?: { kind: string; hash: string; prev_hash: string }[];
-  blast?: { impact?: string; owners?: string[] };
-  shields?: { state: string; sha256: string; loaded?: boolean; explanation?: string }[];
-  checks?: { id: string; name: string; decision: string; reason: string }[];
-  tier?: { tier?: string; reason?: string };
-  image_digest?: string;
-  attestation?: { sent?: boolean; transport?: string; principal?: string; resourceUri?: string };
-  page?: { title?: string; body?: string; sent?: boolean; transport?: string };
-  review_record?: {
-    risk_level?: string;
-    why_needed?: string;
-    exact_hash?: string;
-    reviewer?: { verdict?: string; label?: string; scores?: Record<string, number> };
-  };
-};
-
-type Health = {
-  ok: boolean;
-  provider_label: string;
-  live_gemini: boolean;
-  note: string;
-};
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { apiUrl, postJson, readHealth, readJson, wsUrl, type Health } from "./api";
+import {
+  STEPS,
+  auditLabel,
+  clock,
+  conversation,
+  digestsDiffer,
+  findingChip,
+  findingChips,
+  flapFor,
+  goBound,
+  needsReplays,
+  recentEvents,
+  refusalCode,
+  routeFor,
+  stateLine,
+  type Gate,
+  type Replay,
+} from "./derive";
+import { SplitFlap } from "./SplitFlap";
 
 type Chain = { ok?: boolean; count?: number; note?: string; unverified_count?: number };
-
+type Timeline = { n: number; median_ms: number | null; p95_ms: number | null; note?: string };
+type Meter = { usd_per_decision: number | null; usd_per_month: number | null; pushes?: number; note?: string };
 type Economics = {
-  prices: { item: string; usd: number; unit: string; source: string }[];
-  assumptions: { name: string; value: number; label: string }[];
-  formula: string[];
-  free_tier: { vCPU_s: number; GiB_s: number; requests: number; source: string };
-  result: {
-    monthly_total_usd: number;
-    per_dev_usd: number;
-    monthly_total_2027_usd: number;
-    per_dev_2027_usd: number;
+  assumptions?: { name: string; value: number; label: string }[];
+  formula?: string[];
+  result?: { monthly_total_usd?: number; per_dev_usd?: number; monthly_total_2027_usd?: number; per_dev_2027_usd?: number };
+  note?: string;
+};
+type Governance = { integrated?: boolean; registered?: boolean; label?: string; note?: string };
+type AuditExport = {
+  insertId?: string;
+  jsonPayload?: {
+    label?: string;
+    integrated?: boolean;
+    approveRollout?: { id?: string; sent?: boolean };
+    binaryAuthorization?: { id?: string; sent?: boolean };
   };
-  note: string;
-  vertex_note: string;
 };
 
-const STATUS: Record<string, string> = {
-  awaiting: "Awaiting phone",
-  held: "Held",
-  blocked: "Blocked",
-  clear: "Clear",
-  allowed_once: "Allowed once",
-  allow_once_granted: "One-time grant",
-  swap_recommended: "Swap suggested",
-  rolling_out: "In rollout",
-  paused: "Paused",
-  stopped: "Stopped",
-  rolled_back: "Rolled back",
-  rejected: "Rejected",
-};
+const SEGMENTS = ["scan_ms", "voice_dispatch_ms", "human_turn_ms", "release_commit_ms", "total_e2e_ms"] as const;
 
-function label(status: string): string {
-  return STATUS[status] ?? status;
+function newestFirst(gates: Gate[]): Gate[] {
+  return [...gates].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
 }
 
-async function readJson<T>(path: string): Promise<T> {
-  const response = await fetch(path);
-  if (!response.ok) throw new Error(String(response.status));
-  return (await response.json()) as T;
+function groups(hex: string): string {
+  return (hex.slice(0, 12).match(/.{1,4}/g) ?? []).join(" ");
+}
+
+function Digest({ gate }: { gate: Gate }) {
+  const said = gate.artefact_sha256 ?? "";
+  const now = gate.recomputed_sha256 || said;
+  const differ = digestsDiffer(gate);
+  const saidText = groups(said);
+  const nowText = groups(now);
+  return (
+    <span className="digest">
+      <span className="digest-line">
+        <span className="digest-label">{goBound(gate) ? "said yes to" : "announced"}</span>
+        <span className="mono">{saidText || "none"}</span>
+      </span>
+      <span className="digest-line">
+        <span className="digest-label">build now</span>
+        <span className="mono">
+          {differ
+            ? nowText.split("").map((char, index) =>
+                char !== saidText[index] ? (
+                  <mark className="diff" key={index}>
+                    {char}
+                  </mark>
+                ) : (
+                  <span key={index}>{char}</span>
+                ),
+              )
+            : nowText || "none"}
+        </span>
+      </span>
+    </span>
+  );
 }
 
 export default function App() {
@@ -93,40 +87,46 @@ export default function App() {
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
   const [gates, setGates] = useState<Gate[]>([]);
+  const [chain, setChain] = useState<Chain | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<Gate | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [replays, setReplays] = useState<Replay[]>([]);
+  const [timeline, setTimeline] = useState<Timeline | null>(null);
+  const [meter, setMeter] = useState<Meter | null>(null);
   const [economics, setEconomics] = useState<Economics | null>(null);
-  const [chain, setChain] = useState<Chain | null>(null);
+  const [governance, setGovernance] = useState<Governance | null>(null);
+  const [auditExport, setAuditExport] = useState<AuditExport | null>(null);
   const [line, setLine] = useState("ship demo-payments");
-  const [timeline, setTimeline] = useState<{ n: number; median_ms: number | null; p95_ms: number | null; note: string } | null>(null);
-  const [meter, setMeter] = useState<{ usd_per_decision: number | null; usd_per_month: number | null; pushes: number; note: string } | null>(null);
-  const [auditExport, setAuditExport] = useState<{ jsonPayload?: { label?: string; integrated?: boolean; approveRollout?: { id?: string; methodName?: string; sent?: boolean }; binaryAuthorization?: { id?: string; sent?: boolean } }; insertId?: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
 
   const refreshList = useCallback(async () => {
     try {
-      const [healthBody, list] = await Promise.all([
-        readJson<Health>("/healthz"),
-        readJson<{ gates: Gate[]; chain?: Chain }>("/api/v1/gates"),
-      ]);
+      const [healthBody, list] = await Promise.all([readHealth(), readJson<{ gates: Gate[]; chain?: Chain }>("/api/v1/gates")]);
       setHealth(healthBody);
-      setGates(list.gates);
+      const ordered = newestFirst(Array.isArray(list.gates) ? list.gates : []);
+      setGates(ordered);
       setChain(list.chain ?? null);
       setOffline(false);
-      setSelected((current) => current ?? list.gates[0]?.id ?? null);
-      setEconomics(await readJson<Economics>("/api/v1/economics"));
-      setTimeline(await readJson("/api/v1/latency/decisions"));
-      setMeter(await readJson("/api/v1/cost?releases_per_month=100"));
+      setSelected((current) => (current && ordered.some((gate) => gate.id === current) ? current : (ordered[0]?.id ?? null)));
     } catch {
       setOffline(true);
     } finally {
       setLoading(false);
     }
+    const side = await Promise.allSettled([
+      readJson<Timeline>("/api/v1/latency/decisions"),
+      readJson<Meter>("/api/v1/cost?releases_per_month=100"),
+    ]);
+    if (side[0].status === "fulfilled") setTimeline(side[0].value);
+    if (side[1].status === "fulfilled") setMeter(side[1].value);
   }, []);
 
   useEffect(() => {
     void refreshList();
     const timer = window.setInterval(() => void refreshList(), 2000);
+    void readJson<Economics>("/api/v1/economics").then(setEconomics, () => undefined);
+    void readJson<Governance>("/api/v1/governance/enterprise").then(setGovernance, () => undefined);
     return () => window.clearInterval(timer);
   }, [refreshList]);
 
@@ -139,350 +139,430 @@ export default function App() {
     const pull = async () => {
       try {
         const gate = await readJson<Gate>(`/api/v1/gates/${selected}`);
-        const exported = await readJson<typeof auditExport>(`/api/v1/gates/${selected}/audit-export`);
-        if (!stop) {
-          setDetail(gate);
-          setAuditExport(exported);
+        if (stop) return;
+        setDetail(gate);
+        if (needsReplays(gate)) {
+          const body = await readJson<{ replays?: Replay[] }>(`/api/v1/gates/${selected}/replays`).catch(() => null);
+          if (!stop) setReplays(Array.isArray(body?.replays) ? body.replays : []);
+        } else {
+          setReplays([]);
         }
+        const exported = await readJson<AuditExport>(`/api/v1/gates/${selected}/audit-export`).catch(() => null);
+        if (!stop) setAuditExport(exported);
       } catch {
-        if (!stop) setOffline(true);
+        /* The list poll owns the offline state. */
       }
     };
     void pull();
     const timer = window.setInterval(() => void pull(), 2000);
-    const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${proto}//${window.location.host}/ws/console/${selected}`);
-    socket.onmessage = (event) => {
-      const message = JSON.parse(String(event.data)) as { gate?: Gate };
-      if (message.gate) setDetail(message.gate);
-    };
+    let socket: WebSocket | null = null;
+    try {
+      socket = new WebSocket(wsUrl(`/ws/console/${selected}`));
+      socket.onmessage = (event) => {
+        try {
+          const message = JSON.parse(String(event.data)) as { gate?: Gate };
+          if (message.gate && message.gate.id === selected) setDetail(message.gate);
+        } catch {
+          /* Ignore a frame that is not JSON. */
+        }
+      };
+    } catch {
+      socket = null;
+    }
     return () => {
       stop = true;
       window.clearInterval(timer);
-      socket.close();
+      socket?.close();
     };
   }, [selected]);
 
-  async function askPhone() {
+  async function askPhone(event: FormEvent) {
+    event.preventDefault();
     setBusy(true);
+    setNotice(null);
     try {
-      const response = await fetch("/api/v1/talk", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: line }),
-      });
-      if (!response.ok) throw new Error(String(response.status));
-      const body = (await response.json()) as { gate_id?: string };
+      const result = await postJson<{ gate_id?: string; gate?: { id?: string }; detail?: string }>("/api/v1/talk", { text: line });
+      if (!result.ok) {
+        setNotice({ text: result.status === 400 ? "Unknown service. Try demo-payments." : "The gate did not open. Nothing moved.", tone: "bad" });
+        return;
+      }
+      const id = result.body?.gate_id ?? result.body?.gate?.id;
+      if (id) setSelected(id);
+      setNotice({ text: "Held. The phone was paged.", tone: "ok" });
       await refreshList();
-      if (body.gate_id) setSelected(body.gate_id);
+    } catch {
+      setNotice({ text: "Gate API unreachable. Nothing moved.", tone: "bad" });
     } finally {
       setBusy(false);
     }
   }
 
-  async function act(kind: "stop" | "pause") {
+  async function act(gateId: string | null, kind: "stop" | "pause") {
+    if (!gateId) return;
+    setBusy(true);
+    try {
+      const result = await postJson(`/api/v1/gates/${gateId}/${kind}`);
+      setNotice(
+        result.ok
+          ? { text: kind === "stop" ? "Stopped. Phone asked why." : "Paused. Phone asked why.", tone: "ok" }
+          : { text: "The desk could not reach that gate.", tone: "bad" },
+      );
+      setSelected(gateId);
+      await refreshList();
+    } catch {
+      setNotice({ text: "Gate API unreachable.", tone: "bad" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function flipBit() {
     if (!selected) return;
     setBusy(true);
     try {
-      await fetch(`/api/v1/gates/${selected}/${kind}`, { method: "POST" });
+      const result = await postJson<{ recomputed?: string }>(`/api/v1/gates/${selected}/fixture/flip-artefact-bit`);
+      setNotice(
+        result.ok
+          ? { text: `One bit flipped. Build is now ${String(result.body?.recomputed ?? "").slice(0, 8)}.`, tone: "bad" }
+          : { text: "Fixture flip is off on this server.", tone: "bad" },
+      );
       await refreshList();
+    } catch {
+      setNotice({ text: "Gate API unreachable.", tone: "bad" });
     } finally {
       setBusy(false);
     }
   }
 
-  const shown = detail ?? gates.find((gate) => gate.id === selected) ?? null;
+  const listed = gates.find((gate) => gate.id === selected) ?? null;
+  const shown = detail && detail.id === selected ? detail : listed;
+  const rows = gates.slice(0, 6).map((gate) => (shown && gate.id === shown.id ? shown : gate));
+  const lines = useMemo(() => (shown ? conversation(shown, replays) : []), [shown, replays]);
+  const route = shown ? routeFor(shown) : null;
+  const measured = (timeline?.n ?? 0) > 0 && timeline?.median_ms != null;
+  const priced = typeof meter?.usd_per_decision === "number";
+  const reviewerLabel = shown?.review_record?.reviewer?.label ?? shown?.reviewer?.label;
+  const fakeReviewer = !reviewerLabel || /fake|not gemini/i.test(reviewerLabel);
+  const providerLabel = health?.provider_label ?? "fake-LLM";
+  const liveGemini = health?.live_gemini === true;
 
   return (
-    <div className="shell">
-      <header className="mast">
-        <div>
-          <p className="eyebrow">Watch only</p>
-          <h1>Ship Gate</h1>
-        </div>
-        <div className="pills">
-          <span className="pill">{health?.provider_label ?? "fake-LLM"}</span>
-          <span className="pill">{health?.live_gemini ? "live model" : "not live Gemini"}</span>
-        </div>
+    <div className="console">
+      <header className="topbar">
+        <span className="brand">Ship Gate</span>
+        <span className="chips" aria-label="Honesty labels">
+          <span className="chip">{providerLabel}</span>
+          <span className="chip">{liveGemini ? "live Gemini" : "not live Gemini"}</span>
+          {fakeReviewer ? <span className="chip">fake reviewer</span> : null}
+        </span>
+        <span className="watch">Watch only</span>
       </header>
-      <section className="panel">
-        <p className="eyebrow">Start a release</p>
-        <p className="muted">Say or type ship and the service name. The checklist runs, then the phone is asked. This control does not release.</p>
-        <p>
-          <input aria-label="Release line" value={line} onChange={(event) => setLine(event.target.value)} />{" "}
-          <button className="pause" type="button" disabled={busy} onClick={() => void askPhone()}>
+
+      <main className="main">
+        <form className="release" onSubmit={(event) => void askPhone(event)}>
+          <label className="release-label" htmlFor="release-line">
+            Release line
+          </label>
+          <input
+            id="release-line"
+            className="release-input mono"
+            value={line}
+            onChange={(event) => setLine(event.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button className="btn btn-primary" type="submit" disabled={busy || offline || !line.trim()}>
             Ask the phone
           </button>
+        </form>
+        <p className={`notice ${notice?.tone === "bad" ? "notice-bad" : ""}`} role="status" aria-live="polite">
+          {notice?.text ?? ""}
         </p>
-        <p className="muted">
-          t0 held, t1 paged, t2 speech start, t3 answer, t4 verdict. {timeline?.note ?? "No measured decisions. n = 0."} n=
-          {timeline?.n ?? 0} median={timeline?.median_ms == null ? "—" : timeline.median_ms} p95=
-          {timeline?.p95_ms == null ? "—" : timeline.p95_ms}
-        </p>
-        <p className="muted">
-          Cost per decision {meter?.usd_per_decision == null ? "unknown" : meter.usd_per_decision}. Per month at the chosen release count{" "}
-          {meter?.usd_per_month == null ? "unknown" : meter.usd_per_month}. {meter?.note}
-        </p>
-      </section>
 
-      {loading ? (
-        <section className="panel empty">
-          <div>
-            <h2>Reading the gate log…</h2>
-            <p className="muted">Checks, rollout, and the audit chain land here.</p>
+        {loading ? (
+          <p className="empty">Reading the board.</p>
+        ) : offline ? (
+          <div className="empty empty-offline">
+            <span>Gate API unreachable. Nothing is released.</span>
+            <button className="btn btn-quiet" type="button" onClick={() => void refreshList()}>
+              Retry
+            </button>
           </div>
-        </section>
-      ) : offline ? (
-        <section className="panel empty">
-          <div>
-            <h2>The gate API is unreachable.</h2>
-            <p className="muted">While it is down, nothing is released.</p>
-            <p>
-              <button className="gate" type="button" onClick={() => void refreshList()}>
-                Try again
-              </button>
-            </p>
-          </div>
-        </section>
-      ) : gates.length === 0 ? (
-        <section className="panel empty">
-          <div>
-            <h2>No live gate.</h2>
-            <p className="muted">
-              Install checks and merge webhooks show up here. This screen cannot let anything out.
-            </p>
-          </div>
-        </section>
-      ) : (
-        <div className="layout">
-          <section className="panel stack">
-            {gates.map((gate) => (
-              <button
-                key={gate.id}
-                type="button"
-                className={gate.id === selected ? "gate active" : "gate"}
-                onClick={() => setSelected(gate.id)}
-              >
-                <strong>{gate.repo}</strong>
-                <div>
-                  <small>
-                    {label(gate.status)} · {gate.id}
-                  </small>
-                </div>
-                <div className="hash">{gate.artefact_sha256.slice(0, 16)}</div>
-              </button>
-            ))}
-          </section>
-
-          <section className="panel">
-            <p className="eyebrow">Checks</p>
-            <h2>{shown ? label(shown.status) : "Waiting"}</h2>
-            <p className="muted">
-              Tier {shown?.tier?.tier ?? "unknown"} · {shown?.tier?.reason ?? "no tier yet"}
-            </p>
-            <p className="hash">{shown?.artefact_sha256}</p>
-            <p className="muted">{shown?.ref}</p>
-            <div>
-              {(shown?.findings ?? []).map((finding) => (
-                <div className="finding" key={`${finding.rule_id}-${finding.summary}`}>
-                  <span className="sev">{finding.severity}</span>
-                  <span>
-                    {finding.rule_id}: {finding.summary}
-                  </span>
-                </div>
-              ))}
-              {(shown?.findings ?? []).length === 0 ? <p className="muted">No findings on this artefact.</p> : null}
-            </div>
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Pre-install
-            </p>
-            {(shown?.checks ?? []).length === 0 ? (
-              <p className="muted">No pre-install checklist on this gate.</p>
-            ) : (
-              (shown?.checks ?? [])
-                .filter((item) => item.decision !== "allow")
-                .map((item) => (
-                  <p key={`${item.id}-${item.reason}`}>
-                    {item.id} {item.decision}: {item.reason}
-                  </p>
-                ))
-            )}
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Shield
-            </p>
-            {(shown?.shields ?? []).length === 0 ? (
-              <p className="muted">No shield is offered.</p>
-            ) : (
-              (shown?.shields ?? []).map((shield) => (
-                <p className="mono" key={shield.sha256}>
-                  {shield.state} · {shield.sha256.slice(0, 12)} · {shield.explanation}
-                </p>
-              ))
-            )}
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Rollout
-            </p>
-            <div className="bar" aria-hidden="true">
-              <span style={{ width: `${shown?.rollout.percent ?? 0}%` }} />
-            </div>
-            <p className="muted">
-              {shown?.rollout.percent ?? 0}% · errors {shown?.rollout.error_rate ?? "—"} · baseline{" "}
-              {shown?.rollout.baseline_error_rate ?? "—"}
-            </p>
-            <p className="muted">Impact: {shown?.blast?.impact ?? "limited"}</p>
-          </section>
-
-          <section className="panel">
-            <p className="eyebrow">Latency</p>
-            <p className="muted">
-              {String(shown?.latency?.cohort ?? "no cohort")} · {String(shown?.latency?.provider_label ?? "unlabeled")} ·
-              live_gemini {String(shown?.latency?.live_gemini ?? false)}. Not live Gemini Live latency unless the
-              cohort is live-gemini.
-            </p>
-            <p className="muted">scan_ms includes npm test and npm pack, because t0 is the start of the build.</p>
-            {(
-              [
-                ["scan_ms", "scan_ms"],
-                ["voice_dispatch_ms", "voice_dispatch_ms"],
-                ["human_turn_ms", "human_turn_ms"],
-                ["release_commit_ms", "release_commit_ms"],
-                ["total_e2e_ms", "total_e2e_ms"],
-              ] as const
-            ).map(([key, label]) => (
-              <div className="metric" key={key}>
-                <span>
-                  {label}
-                  {key === "human_turn_ms" && shown?.latency?.cohort === "local-scripted-fake"
-                    ? " · scripted delay, not a person"
-                    : ""}
-                </span>
-                <span className="mono">{shown?.latency?.[key] == null ? "—" : `${shown?.latency?.[key]}`} ms</span>
+        ) : gates.length === 0 ? (
+          <p className="empty">No departures yet. Ask the phone to open one.</p>
+        ) : (
+          <>
+            <section className="board" aria-label="Departures">
+              <div className="board-head" aria-hidden="true">
+                <span>Service</span>
+                <span>Change</span>
+                <span>Status</span>
+                <span>Digest</span>
+                <span className="right">Time</span>
               </div>
-            ))}
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Release record
-            </p>
-            <p className="muted">
-              Principal {shown?.attestation?.principal || "none"} · digest {shown?.image_digest || shown?.artefact_sha256 || "none"} ·
-              attestation {shown?.attestation?.transport || "not built"} · sent {String(shown?.attestation?.sent ?? false)} · chain{" "}
-              {shown?.chain?.ok === false ? "needs a look" : "ok or not loaded"}
-            </p>
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Phone page
-            </p>
-            <p className="muted">
-              {shown?.page?.title || "No page yet"} · {shown?.page?.transport || "not sent"} · sent {String(shown?.page?.sent ?? false)}
-              . {shown?.page?.body || "The spoken why shows up here when a change is held."}
-            </p>
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Reviewer record
-            </p>
-            <p className="muted">
-              Verdict {shown?.review_record?.reviewer?.verdict || "waiting"} · {shown?.review_record?.reviewer?.label || "fake-reviewer. Not Gemini."} ·
-              risk {shown?.review_record?.risk_level || "not recorded"} · why {shown?.review_record?.why_needed || "no spoken reason yet"} · hash{" "}
-              {shown?.review_record?.exact_hash || "none"}
-            </p>
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Governance
-            </p>
-            <p className="muted">
-              {auditExport?.jsonPayload?.label || "Gemini Enterprise-ready"} · integrated {String(auditExport?.jsonPayload?.integrated ?? false)} ·
-              ApproveRollout {auditExport?.jsonPayload?.approveRollout?.id || "not on this decision yet"} · BinAuthz{" "}
-              {auditExport?.jsonPayload?.binaryAuthorization?.id || "not on this decision yet"} · Cloud Audit Logs entry{" "}
-              {auditExport?.insertId || "local chain only"} · sent {String(auditExport?.jsonPayload?.approveRollout?.sent ?? false)}
-            </p>
-            <p className="eyebrow" style={{ marginTop: 16 }}>
-              Recent audit
-            </p>
-            {(shown?.audit_events ?? []).slice(-6).map((event) => (
-              <div className="event mono" key={`${event.hash}-${event.kind}`}>
-                {event.kind} {event.hash.slice(0, 10)}
-              </div>
-            ))}
-          </section>
-        </div>
-      )}
+              {rows.map((gate) => {
+                const flap = flapFor(gate);
+                const code = refusalCode(gate);
+                const isSelected = gate.id === selected;
+                const chips = findingChips(gate);
+                const canReject = flap.tone === "held" && gate.status !== "stopped";
+                return (
+                  <article key={gate.id} className={`row row-${flap.tone}${isSelected ? " is-selected" : ""}`}>
+                    <div className="cell cell-service">
+                      <button
+                        className="service"
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => setSelected(gate.id)}
+                      >
+                        {gate.repo}
+                      </button>
+                    </div>
+                    <div className="cell cell-change">
+                      <span className="mono change">
+                        {gate.package || gate.kind || "change"} {gate.ref && !gate.ref.startsWith("refs/") ? gate.ref : ""}
+                      </span>
+                      {chips.length ? (
+                        <span className="finding-chips">
+                          {chips.map((chip) => (
+                            <span className="fchip" key={chip}>
+                              {chip}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="cell cell-status">
+                      <span className={`flap-wrap${flap.tone === "refused" ? " struck" : ""}`}>
+                        <SplitFlap word={flap.word} tone={flap.tone} />
+                      </span>
+                      <span className="state">
+                        {stateLine(gate)}
+                        {code ? <span className="code mono">{code}</span> : null}
+                      </span>
+                    </div>
+                    <div className="cell cell-digest">
+                      <Digest gate={gate} />
+                    </div>
+                    <div className="cell cell-time">
+                      <span className="mono time">{clock(gate.created_at)}</span>
+                      {canReject ? (
+                        <button className="btn btn-reject" type="button" disabled={busy} onClick={() => void act(gate.id, "stop")}>
+                          Reject
+                        </button>
+                      ) : null}
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
 
-      {chain ? (
-        <section className="panel" style={{ marginTop: 14 }}>
-          <p className="eyebrow">Audit</p>
-          <p>
-            {chain.ok
-              ? `Intact · ${chain.count ?? 0} events`
-              : `Chain needs a look${chain.unverified_count ? ` · ${chain.unverified_count} unverified` : ""}`}
-          </p>
-          {shown ? (
-            <p>
-              <a href={`/api/v1/gates/${shown.id}/compliance-report?format=md`}>Download compliance report (md)</a>
-            </p>
-          ) : (
-            <p className="muted">The report link appears when a gate is on screen.</p>
-          )}
-        </section>
-      ) : null}
-
-      {economics ? (
-        <section className="panel" style={{ marginTop: 14 }}>
-          <p className="eyebrow">Unit economics</p>
-          {economics.formula.map((line) => (
-            <p className="mono" key={line}>
-              {line}
-            </p>
-          ))}
-          <p>
-            Monthly total {economics.result.monthly_total_usd} · per developer {economics.result.per_dev_usd}
-          </p>
-          <p className="muted">
-            From 1 Jan 2027 flash rates: {economics.result.monthly_total_2027_usd} · per developer{" "}
-            {economics.result.per_dev_2027_usd}
-          </p>
-          <ul className="assumptions">
-            {economics.assumptions.map((row) => (
-              <li key={row.name}>
-                {row.label}: {row.name} = {row.value}
-              </li>
-            ))}
-          </ul>
-          <div className="price-wrap">
-            <table className="prices">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th>USD</th>
-                  <th>Unit</th>
-                  <th>Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {economics.prices.map((row) => (
-                  <tr key={row.item}>
-                    <td>{row.item}</td>
-                    <td>{row.usd}</td>
-                    <td>{row.unit}</td>
-                    <td>{row.source}</td>
-                  </tr>
+            {route ? (
+              <ol className="route" aria-label="Route">
+                {STEPS.map((step, index) => (
+                  <li key={step} className={`step step-${route[index]}`} aria-current={route[index] === "current" ? "step" : undefined}>
+                    <span className="step-name">{step}</span>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted">
-            Cloud Run free tier: {economics.free_tier.vCPU_s} vCPU-s, {economics.free_tier.GiB_s} GiB-s,{" "}
-            {economics.free_tier.requests} requests. {economics.free_tier.source}
-          </p>
-          <p className="muted">{economics.vertex_note}</p>
-          <p>{economics.note}</p>
-        </section>
-      ) : null}
+              </ol>
+            ) : null}
 
-      <div className="dock">
-        <button className="stop" type="button" disabled={!selected || busy} onClick={() => void act("stop")}>
+            <div className="columns">
+              <section className="pane" aria-label="Conversation">
+                <h2 className="pane-title">Conversation</h2>
+                {lines.length === 0 ? (
+                  <p className="quiet">No words yet.</p>
+                ) : (
+                  <ul className="lines">
+                    {lines.map((item) => (
+                      <li className={`line line-${item.who.toLowerCase()}`} key={item.id}>
+                        <span className="who">{item.who}</span>
+                        <span className="said">{item.text}</span>
+                        {item.tag ? <span className={`tag mono tag-${item.tone ?? "neutral"}`}>{item.tag}</span> : <span />}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <aside className="pane pane-side" aria-label="Audit">
+                <h2 className="pane-title">
+                  Audit{" "}
+                  <span className={chain?.ok === false ? "chain chain-bad" : "chain"}>
+                    {chain?.ok === false ? "needs a look" : chain ? `intact · ${chain.count ?? 0}` : "loading"}
+                  </span>
+                </h2>
+                <ul className="events">
+                  {recentEvents(shown).map((event) => {
+                    const label = auditLabel(event);
+                    return (
+                      <li className="event" key={`${event.hash}-${event.kind}`}>
+                        <span className={`event-name ev-${label.tone}`}>{label.text}</span>
+                        <span className="mono hash">{event.hash.slice(0, 8)}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {measured ? (
+                  <div className="measure">
+                    <span className="measure-label">Median</span>
+                    <span className="mono measure-value">
+                      {timeline?.median_ms} ms <span className="quiet">n = {timeline?.n}</span>
+                    </span>
+                  </div>
+                ) : null}
+                {priced ? (
+                  <div className="measure">
+                    <span className="measure-label">Per decision</span>
+                    <span className="mono measure-value">${meter?.usd_per_decision}</span>
+                  </div>
+                ) : null}
+              </aside>
+            </div>
+
+            {shown ? (
+              <details className="details">
+                <summary>Details</summary>
+                <div className="details-grid">
+                  <section className="block">
+                    <h3>Findings</h3>
+                    {(shown.findings ?? []).length === 0 ? (
+                      <p className="quiet">None on this build.</p>
+                    ) : (
+                      <ul className="plain">
+                        {(shown.findings ?? []).map((finding, index) => (
+                          <li key={`${finding.rule_id}-${index}`}>
+                            {findingChip(finding) ? <strong>{findingChip(finding)}. </strong> : null}
+                            {finding.summary}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+
+                  <section className="block">
+                    <h3>Timing</h3>
+                    <p>
+                      {measured ? (
+                        <>
+                          Latency: median {timeline?.median_ms} ms, p95 {timeline?.p95_ms ?? "not measured"} ms, n = {timeline?.n}.
+                        </>
+                      ) : (
+                        "Latency: not measured."
+                      )}
+                    </p>
+                    <p>{priced ? `Cost: $${meter?.usd_per_decision} per decision.` : "Cost: unknown."}</p>
+                    <p className="quiet">
+                      {String(shown.latency?.cohort ?? "no cohort")} · {String(shown.latency?.provider_label ?? "unlabeled")} · live_gemini{" "}
+                      {String(shown.latency?.live_gemini ?? false)}. Not live Gemini Live latency unless the cohort is live-gemini.
+                    </p>
+                    <p className="quiet">scan_ms includes npm test and npm pack, because timing starts at the build.</p>
+                    <dl className="kv">
+                      {SEGMENTS.map((key) => (
+                        <div key={key}>
+                          <dt className="mono">
+                            {key}
+                            {key === "human_turn_ms" && shown.latency?.cohort === "local-scripted-fake" ? " · scripted delay, not a person" : ""}
+                          </dt>
+                          <dd className="mono">{shown.latency?.[key] == null ? "not measured" : `${String(shown.latency?.[key])} ms`}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+
+                  <section className="block">
+                    <h3>Governance</h3>
+                    <dl className="kv">
+                      <div>
+                        <dt>{governance?.label ?? auditExport?.jsonPayload?.label ?? "Gemini Enterprise"}</dt>
+                        <dd className="mono">integrated: {String(governance?.integrated ?? auditExport?.jsonPayload?.integrated ?? false)}</dd>
+                      </div>
+                      <div>
+                        <dt>Rollout record</dt>
+                        <dd className="mono">{auditExport?.jsonPayload?.approveRollout?.id || "none yet"}</dd>
+                      </div>
+                      <div>
+                        <dt>Audit entry</dt>
+                        <dd className="mono">{auditExport?.insertId || "local chain only"}</dd>
+                      </div>
+                    </dl>
+                  </section>
+
+                  <section className="block">
+                    <h3>
+                      Unit economics <span className="badge mono">ASSUMPTION</span>
+                    </h3>
+                    {economics?.result ? (
+                      <dl className="kv">
+                        <div>
+                          <dt>Monthly total</dt>
+                          <dd className="mono">${economics.result.monthly_total_usd}</dd>
+                        </div>
+                        <div>
+                          <dt>Per developer</dt>
+                          <dd className="mono">${economics.result.per_dev_usd}</dd>
+                        </div>
+                        {(economics.assumptions ?? []).map((row) => (
+                          <div key={row.name}>
+                            <dt>{row.name}</dt>
+                            <dd className="mono">{row.value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : (
+                      <p className="quiet">Not loaded.</p>
+                    )}
+                  </section>
+
+                  <section className="block">
+                    <h3>Release record</h3>
+                    <dl className="kv">
+                      <div>
+                        <dt>Digest</dt>
+                        <dd className="mono">{(shown.image_digest || shown.artefact_sha256 || "none").slice(0, 16)}</dd>
+                      </div>
+                      <div>
+                        <dt>Reviewer</dt>
+                        <dd className="mono">{shown.review_record?.reviewer?.verdict ?? shown.reviewer?.verdict ?? "waiting"}</dd>
+                      </div>
+                      <div>
+                        <dt>Risk</dt>
+                        <dd className="mono">{shown.review_record?.risk_level ?? shown.tier?.tier ?? "not recorded"}</dd>
+                      </div>
+                      <div>
+                        <dt>Attestation</dt>
+                        <dd className="mono">
+                          {shown.attestation?.transport || "not built"} · sent {String(shown.attestation?.sent ?? false)}
+                        </dd>
+                      </div>
+                    </dl>
+                    <p>
+                      <a className="link" href={apiUrl(`/api/v1/gates/${shown.id}/compliance-report?format=md`)}>
+                        Compliance report
+                      </a>
+                    </p>
+                  </section>
+                </div>
+              </details>
+            ) : null}
+          </>
+        )}
+      </main>
+
+      <footer className="dock">
+        <button className="btn btn-stop" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "stop")}>
           Stop
         </button>
-        <button className="pause" type="button" disabled={!selected || busy} onClick={() => void act("pause")}>
+        <button className="btn btn-quiet" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "pause")}>
           Pause
         </button>
-        <p className="note">Stop and Pause both ask the phone why. Pause still freezes the rollout.</p>
-      </div>
+        <span className="dock-note">Both ask the phone why.</span>
+        {health?.fixture_mutation_enabled === true ? (
+          <button className="btn btn-fixture" type="button" disabled={!selected || busy || offline} onClick={() => void flipBit()}>
+            Demo: flip one bit
+          </button>
+        ) : null}
+      </footer>
     </div>
   );
 }

@@ -155,7 +155,19 @@ def public_gate(gate: Gate) -> dict:
         "audit_events": store.events_for(gate.id),
         "chain": store.chain_report(),
         "package": gate.package,
+        "reviewer": _public_reviewer(store.get_session(gate.session_id) if gate.session_id else None),
     }
+
+
+REVIEWER_FIELDS = ("verdict", "scores", "reasons", "question", "label", "live_gemini", "followups", "transcript", "escalated_to", "model_failed")
+
+
+def _public_reviewer(session: Session | None) -> dict | None:
+    """Latest reviewer verdict on this gate's session, or None before any reason was heard."""
+    review = (session.review if session is not None else None) or {}
+    if not review.get("verdict"):
+        return None
+    return {key: review.get(key) for key in REVIEWER_FIELDS if key in review}
 
 
 def _publish_gate(gate: Gate, extra: dict | None = None) -> None:
@@ -223,6 +235,15 @@ def _finish(
         label = provider
         live = False
         log.warning("model unavailable, fail closed: %s", exc)
+    except Exception as exc:
+        # Timeout, 403, quota or anything else from the model: hold the gate, never a 500, never an allow.
+        provider_failed = True
+        reason = str(exc) if isinstance(exc, llm.ModelFailed) else f"model failed ({type(exc).__name__}). Fail closed."
+        verdict = draft + "\n" + reason
+        provider = "gemini-failed" if llm_mode_is_gemini() else "unavailable"
+        label = provider
+        live = False
+        log.warning("model failed, fail closed: %s", type(exc).__name__)
     if not one_shot:
         from shipgate.policy_floor import suggested_route, tighten_route
 
@@ -1076,6 +1097,9 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None)
         session.prompt = "The reviewer passed. This is not Gemini. You can say go or allow with the hash."
     else:
         session.prompt = result["question"] + " Reviewer: " + result["label"]
+        if gate.status == "awaiting":
+            gate.status = "held"
+            gate.decision = "hold"
     store.append_event(
         gate.id,
         "reviewer.verdict",
@@ -1094,6 +1118,11 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None)
     )
     _write_review_record(gate, session, text, speaker or "", gate.announced_sha256)
     _publish_gate(gate)
+    store.publish(
+        "voice",
+        session.id,
+        {"type": "reviewer", "gate_id": gate.id, "reviewer": _public_reviewer(session), "prompt": session.prompt},
+    )
     return {
         "accepted": result["verdict"] == "pass",
         "intent": "reason",
@@ -1161,6 +1190,15 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
     return {"accepted": True, "intent": "allow_install", "status": gate.status, "install": True, "shipped": False}
 
 
+def _awaiting_reason(gate: Gate, session: Session) -> bool:
+    """The gate is held for a spoken reason and the reviewer has not passed yet."""
+    if session.state != "awaiting_decision" or session.alert_reason == "health_spike":
+        return False
+    if gate.status in {"rolling_out", "rolled_back", "stopped", "paused", "blocked", "clear", "allowed_once"}:
+        return False
+    return (session.review or {}).get("verdict") != "pass"
+
+
 def speak(
     session_id: str,
     text: str,
@@ -1221,6 +1259,8 @@ def speak(
         return begin_release(arg or text)
     if intent in {"go", "allow_once", "allow_install", "load_it"} and session.review.get("verdict") != "pass":
         return _reviewer_blocks(gate, session, text, intent, artefact_sha256 or "", speaker)
+    if intent == "unknown" and not scripted_intent and _awaiting_reason(gate, session) and text.strip():
+        intent = "reason"
     if intent == "reason":
         return _submit_reason(gate, session, text, speaker)
     from shipgate.policy import approver_allows, policy_enabled
@@ -1465,6 +1505,7 @@ def ship(gate_id: str, session_id: str) -> dict:
         refused = _advance_refused(gate, session)
         if refused:
             store.append_event(gate.id, "tool.refused", {"tool": "go", "reason": refused}, _now())
+            _publish_gate(gate)
             return {"accepted": False, "status_code": 409, "reason": refused, "status": gate.status}
     return _tool(gate_id, session_id, "go", _enter_rollout)
 
@@ -1486,9 +1527,12 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
     refused = _advance_refused(gate, session)
     if refused:
         store.append_event(gate.id, "tool.refused", {"tool": intent, "reason": refused}, _now())
+        _publish_gate(gate)
         return {"accepted": False, "status_code": 409, "reason": refused, "status": gate.status}
     decision = _latest(session, intent)
     if decision is None:
+        store.append_event(gate.id, "tool.refused", {"tool": intent, "reason": f"no spoken {intent} for this artefact"}, _now())
+        _publish_gate(gate)
         return {"accepted": False, "status_code": 409, "reason": f"no spoken {intent} for this artefact"}
     ok, detail = hash_ok(gate, decision)
     recomputed = sha256_hex(gate.artefact) if gate.artefact else ""
@@ -1615,6 +1659,7 @@ def flip_artefact(gate_id: str) -> dict:
     gate.artefact = flip_one_bit(gate.artefact)
     recomputed = sha256_hex(gate.artefact)
     store.append_event(gate.id, "fixture.bitflip", {"recomputed": recomputed, "announced": gate.announced_sha256}, _now())
+    _publish_gate(gate)
     return {"ok": True, "announced": gate.announced_sha256, "recomputed": recomputed}
 
 
