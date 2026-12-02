@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1d2733">
   <title>Ship Gate Phone</title>
+  <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -44,13 +45,16 @@
       <p class="note" id="note" hidden></p>
       <div class="control-row">
         <span class="orb-wrap"><span class="orb" id="orb" aria-hidden="true"></span><span class="orb-label" id="orbLabel"></span></span>
-        <div class="lang" role="group" aria-label="Language">
-          <button type="button" data-lang="en" aria-pressed="true">EN</button>
-          <button type="button" data-lang="hi" aria-pressed="false">Hinglish</button>
+        <div class="lang-wrap">
+          <div class="lang" id="lang" role="group" aria-label="Language" aria-describedby="langNote">
+            <button type="button" data-lang="en" aria-pressed="true">EN</button>
+            <button type="button" data-lang="hi" aria-pressed="false">Hinglish</button>
+          </div>
+          <span class="lang-note" id="langNote" hidden>Gemini switches by itself</span>
         </div>
       </div>
       <button type="button" class="primary" id="primary" disabled>Waiting</button>
-      <p class="honest">Speech by this browser. Not Gemini.</p>
+      <p class="honest" id="honest">Speech by this browser. Not Gemini.</p>
     </footer>
   </div>
   <script type="module" src="/static/phone.js"></script>
