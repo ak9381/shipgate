@@ -14,6 +14,7 @@ const el = {
   orbLabel: $("orbLabel"), primary: $("primary"),
   honest: $("honest"), lang: $("lang"), langNote: $("langNote"),
   certLine: $("certLine"), certChip: $("certChip"), signalsNote: $("signalsNote"),
+  runMode: $("runMode"), runNote: $("runNote"), runModel: $("runModel"), runTurn: $("runTurn"), runClock: $("runClock"),
 };
 
 const params = new URLSearchParams(location.search);
@@ -277,6 +278,55 @@ function renderHeader() {
   flapFromGate();
   renderChips();
   renderCert();
+  renderRunbar();
+}
+
+// One plain sentence for why it is held: the check's headline, else the tier reason. Never a rule id.
+function plainLine(g = state.gate) {
+  const text = String((g && (g.headline || (g.tier && g.tier.reason))) || "").trim();
+  if (!text) return "";
+  const s = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(s) ? s : `${s}.`;
+}
+
+/* ---------- label bar: what is real on this screen. Derived from data, never hand-set. ---------- */
+
+function renderRunbar() {
+  const g = state.gate;
+  const h = state.health || {};
+  const liveRan = Boolean(g && g.live && g.live.succeeded);
+  let mode = "NO GATE";
+  let note = "";
+  if (g) {
+    const data = g.package_source && g.package_source.kind;
+    if (data === "fixture") { mode = "REPLAY"; note = "fictional data"; }
+    else if (liveRan) { mode = "REAL RUN"; note = data === "live" ? "live npm" : ""; }
+    else { mode = "TEST RUN"; note = "no Gemini Live"; }
+  }
+  let model;
+  if (state.mode === "live" && live.model) model = `Gemini Live · ${live.model}`;
+  else if (liveRan && h.live_gemini) model = `Gemini Live · ${h.live_model || "model unknown"}`;
+  else if (state.liveFailed) model = "Gemini Live failed · held";
+  else {
+    const label = (g && g.provider_label) || h.provider_label || "fake-LLM";
+    model = /fake/i.test(label) ? "fake-LLM · not Gemini" : `${label} · not Live`;
+  }
+  el.runMode.textContent = mode;
+  el.runMode.dataset.mode = mode.replace(" ", "-").toLowerCase();
+  el.runNote.textContent = note;
+  el.runModel.textContent = model;
+  if (!g) { el.runTurn.textContent = ""; el.runClock.textContent = ""; return; }
+  const events = Array.isArray(g.audit_events) ? g.audit_events : [];
+  const turns = Number((g.live && g.live.turns) || 0)
+    || events.filter((e) => ["voice.decision", "reviewer.verdict", "voice.why"].includes(e.kind)).length;
+  el.runTurn.textContent = `turn ${turns}`;
+  const start = Date.parse(g.created_at || "");
+  if (Number.isNaN(start)) { el.runClock.textContent = ""; return; }
+  const settled = SETTLED.includes(state.phase) || state.phase === "bound";
+  const lastTs = events.length ? Date.parse(events[events.length - 1].ts || "") : NaN;
+  const end = settled && !Number.isNaN(lastTs) ? lastTs : Date.now();
+  const sec = Math.max(0, Math.round((end - start) / 1000));
+  el.runClock.textContent = `run ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }
 
 function readReviewerLabel(source) {
@@ -822,6 +872,7 @@ function renderVoiceMode() {
   if (state.mode === "live") line = live.model ? `Voice: Gemini Live (${live.model})` : "Voice: connecting.";
   el.honest.textContent = line;
   syncLang();
+  renderRunbar();
 }
 
 async function startLive() {
@@ -1158,7 +1209,7 @@ function fallbackToBrowser(line) {
   const sess = state.session || {};
   const say = state.reviewerPassed ? copy("passed") : (promptText() || el.gateLine.textContent);
   if (sess.state === "closed") return;
-  speakThenListen(say);
+  speakThenListen(say, { caption: state.reviewerPassed ? say : (plainLine() || say) });
   if (Recognition) unlockMic();
 }
 
@@ -1317,7 +1368,7 @@ function lockOn(g) {
   setMono("");
   showNote("");
   el.typed.hidden = !HARNESS;
-  setGateLine(promptText() || "A release is held for you.");
+  setGateLine(plainLine(g) || promptText() || "A release is held for you.");
   setStatus("");
   setPhase("paged");
   openSocket();
@@ -1416,8 +1467,8 @@ el.primary.addEventListener("click", async () => {
         startLive();
         break;
       }
-      // Speak inside the tap so the browser counts it as user-started audio.
-      speakThenListen(promptText() || el.gateLine.textContent);
+      // Speak inside the tap so the browser counts it as user-started audio. The caption stays the plain why.
+      speakThenListen(promptText() || el.gateLine.textContent, { caption: plainLine() || promptText() || el.gateLine.textContent });
       if (Recognition) unlockMic();
       break;
     }
@@ -1485,5 +1536,6 @@ setInterval(poll, POLL_MS);
 setInterval(tickSilence, 250);
 setInterval(loadHealth, 30000);
 setInterval(liveTick, 50);
+setInterval(renderRunbar, 1000);
 addEventListener("pagehide", () => endLive("leave"));
 if (HARNESS) window.__shipgatePhone = { state, live: () => ({ ...live, sources: live.sources.size }) };

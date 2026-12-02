@@ -96,6 +96,45 @@ def pipeline_state(service: str) -> dict:
     return body
 
 
+# Lines the console offers. Read only: listing them opens no gate. "replay" marks fictional incident replays.
+DEMO_LINES = (
+    "ship demo-payments",
+    "install lodahs",
+    "push config bot-features",
+    "push config bot-features-steady",
+    "push content sensor-rules",
+    "ship web-checkout",
+)
+
+
+def release_lines() -> list[dict]:
+    """Each demo line with its change kind, incident class and data source. Never opens a gate."""
+    from shipgate import change_kinds, registry_live
+
+    rows = []
+    for line in DEMO_LINES:
+        name = line[5:] if line.startswith("ship ") else line
+        kind, _ = change_kinds.parse_line(name)
+        if kind == "release" and name in SERVICE_LINES:
+            try:
+                body = json.loads(SERVICE_LINES[name][1].read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                body = {}
+            kind = change_kinds.kind_for_release(name, body)
+        live = _live_spec(name) is not None if registry_live.enabled() else False
+        rows.append(
+            {
+                "line": line,
+                "name": change_kinds.parse_line(name)[1],
+                "change_kind": kind,
+                "incident_class": change_kinds.incident_class(kind),
+                "data": "live npm" if live else "fixture",
+                "replay": not live and name != "demo-payments",
+            }
+        )
+    return rows
+
+
 def begin_release(text: str) -> dict:
     raw = " ".join(text.strip().split())
     service = raw[5:].strip() if raw.lower().startswith("ship ") else raw

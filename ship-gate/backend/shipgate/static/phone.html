@@ -14,6 +14,12 @@
 <body>
   <div class="app" id="app" data-phase="idle">
     <header class="top">
+      <div class="runbar" id="runbar" role="status" aria-label="What is real on this screen">
+        <span class="runmode" id="runMode">NO GATE</span>
+        <span class="run-note" id="runNote"></span>
+        <span class="run-right"><span id="runTurn"></span><span class="run-clock" id="runClock"></span></span>
+        <span class="run-model" id="runModel"></span>
+      </div>
       <div class="bar">
         <span class="brand">Ship Gate</span>
         <span class="chips" id="chips" aria-label="Honesty labels"></span>

@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiUrl, postJson, readHealth, readJson, wsUrl, type Health } from "./api";
 import {
-  STEPS,
   auditLabel,
   clock,
   conversation,
@@ -10,19 +9,27 @@ import {
   findingChips,
   flapFor,
   goBound,
+  isAuto,
+  modelTruth,
   needsReplays,
+  plainWhy,
   recentEvents,
   refusalCode,
-  routeFor,
+  routeSteps,
+  runClock,
+  runMode,
   stateLine,
+  turnCount,
+  type Flap,
   type Gate,
   type Replay,
+  type Tone,
 } from "./derive";
 import { SplitFlap } from "./SplitFlap";
 import { ApproversView, certaintyWord } from "./Signals";
 
 type Chain = { ok?: boolean; count?: number; note?: string; unverified_count?: number };
-type SourceLatency = { source: string; n: number; median_ms: number | null; p95_ms: number | null; label?: string };
+type SourceLatency = { source: string; n: number; median_ms: number | null; p95_ms: number | null; label?: string; measured_by?: string };
 type Timeline = {
   n: number;
   median_ms: number | null;
@@ -31,10 +38,10 @@ type Timeline = {
   sources?: Record<string, SourceLatency>;
   main?: SourceLatency | null;
 };
-type PerDecision = { usd: number | null; n: number; reason?: string | null; source?: string; breakdown?: Record<string, number> };
+type PerDecision = { usd: number | null; n: number; reason?: string | null; source?: string; read_on?: string; breakdown?: Record<string, number> };
 type Meter = { usd_per_decision: number | null; usd_per_month: number | null; pushes?: number; note?: string; per_decision?: PerDecision };
-type SinkStatus = { sink?: string; integrated?: boolean; insert_ids?: string[]; last_error?: string | null };
-type Verify = { result?: "ok" | "broken"; broken_at?: number | null; sink?: SinkStatus };
+type SinkStatus = { sink?: string; integrated?: boolean; insert_ids?: string[]; last_error?: string | null; log_name?: string | null; events?: number };
+type Verify = { result?: "ok" | "broken"; broken_at?: number | null; chain_count?: number; gate_events?: number; sink?: SinkStatus };
 type Economics = {
   assumptions?: { name: string; value: number; label: string }[];
   formula?: string[];
@@ -52,18 +59,26 @@ type AuditExport = {
     binaryAuthorization?: { id?: string; sent?: boolean };
   };
 };
+type ReleaseLine = { line: string; name: string; change_kind: string; incident_class: string; data: string; replay: boolean };
+type View = "board" | "approvers" | "proof" | "replica";
 
 const SEGMENTS = ["scan_ms", "voice_dispatch_ms", "human_turn_ms", "release_commit_ms", "total_e2e_ms"] as const;
+const VIEWS: { id: View; label: string }[] = [
+  { id: "board", label: "Board" },
+  { id: "approvers", label: "Approvers" },
+  { id: "proof", label: "Proof" },
+  { id: "replica", label: "Replica" },
+];
 
 function newestFirst(gates: Gate[]): Gate[] {
   return [...gates].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
 }
 
 function groups(hex: string): string {
-  return (hex.slice(0, 12).match(/.{1,4}/g) ?? []).join(" ");
+  return (hex.replace(/^sha256:/, "").slice(0, 12).match(/.{1,4}/g) ?? []).join(" ");
 }
 
-function Digest({ gate }: { gate: Gate }) {
+function Digest({ gate, saidLabel }: { gate: Gate; saidLabel?: string }) {
   const said = gate.artefact_sha256 ?? "";
   const now = gate.recomputed_sha256 || said;
   const differ = digestsDiffer(gate);
@@ -72,7 +87,7 @@ function Digest({ gate }: { gate: Gate }) {
   return (
     <span className="digest">
       <span className="digest-line">
-        <span className="digest-label">{goBound(gate) ? "said yes to" : "announced"}</span>
+        <span className="digest-label">{saidLabel ?? (goBound(gate) ? "said yes to" : "announced")}</span>
         <span className="mono">{saidText || "none"}</span>
       </span>
       <span className="digest-line">
@@ -95,6 +110,302 @@ function Digest({ gate }: { gate: Gate }) {
   );
 }
 
+/* One departure row. The replica uses the same row so "without" and "with" share one layout. */
+function BoardRow({
+  gate,
+  selected,
+  onSelect,
+  flap,
+  state,
+  note,
+  saidLabel,
+  action,
+}: {
+  gate: Gate;
+  selected: boolean;
+  onSelect?: () => void;
+  flap?: { word: Flap; tone: Tone };
+  state?: ReactNode;
+  note?: string;
+  saidLabel?: string;
+  action?: ReactNode;
+}) {
+  const shownFlap = flap ?? flapFor(gate);
+  const code = flap ? null : refusalCode(gate);
+  const chips = findingChips(gate);
+  const band = certaintyWord(gate.signals);
+  const auto = !flap && isAuto(gate);
+  /* The board carries only a check's own headline, and only while it matters (held, blocked or auto). */
+  const why = note ?? (gate.headline && (shownFlap.tone === "held" || auto || gate.status === "blocked") ? plainWhy(gate) : "");
+  return (
+    <article className={`row row-${shownFlap.tone}${selected ? " is-selected" : ""}`}>
+      <div className="cell cell-service">
+        {onSelect ? (
+          <button className="service" type="button" aria-pressed={selected} onClick={onSelect}>
+            {gate.repo}
+          </button>
+        ) : (
+          <span className="service">{gate.repo}</span>
+        )}
+      </div>
+      <div className="cell cell-change">
+        {gate.change_kind ? <span className="kind mono">{gate.change_kind}</span> : null}
+        <span className="mono change">
+          {gate.package || gate.kind || "change"} {gate.ref && !gate.ref.startsWith("refs/") ? gate.ref : ""}
+        </span>
+        {chips.length && !gate.headline ? (
+          <span className="finding-chips">
+            {chips.map((chip) => (
+              <span className="fchip" key={chip}>
+                {chip}
+              </span>
+            ))}
+          </span>
+        ) : null}
+      </div>
+      <div className="cell cell-status">
+        <span className={`flap-wrap${shownFlap.tone === "refused" ? " struck" : ""}`}>
+          <SplitFlap word={shownFlap.word} tone={shownFlap.tone} />
+        </span>
+        <span className="state">
+          {auto ? <span className="auto mono">AUTO · CANARY</span> : null}
+          {state ?? stateLine(gate)}
+          {code ? <span className="code mono">{code}</span> : null}
+          {band ? (
+            <span className={`cchip band-${band}`} title="Certainty band, fixed rule. Not emotion." aria-label={`certainty ${band}`}>
+              {band}
+            </span>
+          ) : null}
+        </span>
+        {why ? <span className="why">{why}</span> : null}
+      </div>
+      <div className="cell cell-digest">
+        <Digest gate={gate} saidLabel={saidLabel} />
+      </div>
+      <div className="cell cell-time">
+        <span className="mono time">{clock(gate.created_at)}</span>
+        {action}
+      </div>
+    </article>
+  );
+}
+
+function LabelBar({ gate, health, replica, now }: { gate: Gate | null; health: Health | null; replica: boolean; now: number }) {
+  const run = runMode(gate, replica);
+  const model = replica ? { text: "no model · one tap", live: false } : modelTruth(gate, health);
+  const data = !replica && gate?.package_source?.chip && gate.package_source.kind !== "fixture" ? gate.package_source.chip : null;
+  return (
+    <div className="labelbar" role="status" aria-label="What is real on this screen">
+      <span className={`runmode runmode-${run.mode.replace(" ", "-").toLowerCase()}`}>{run.mode}</span>
+      {run.note ? <span className="lb-note">{run.note}</span> : null}
+      <span className={`lb-model${model.live ? " is-live" : ""}`}>{model.text}</span>
+      {data ? <span className="lb-item">{data}</span> : null}
+      <span className="lb-right">
+        {!replica && gate ? <span className="lb-item">turn {turnCount(gate)}</span> : null}
+        {!replica && gate ? <span className="lb-item lb-clock">run {runClock(gate, now)}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function ReplayMenu({ lines, disabled, onRun }: { lines: ReleaseLine[]; disabled: boolean; onRun: (line: string) => void }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const replays = lines.filter((row) => row.replay);
+  if (!replays.length) return null;
+  return (
+    <details className="replays" ref={ref}>
+      <summary>
+        Replays <span className="lb-tag">fictional data</span>
+      </summary>
+      <div className="replay-panel">
+        <p className="replay-head">
+          <span className="runmode runmode-replay">REPLAY</span> Fictional data. Built to catch the moment when:
+        </p>
+        <ul className="replay-list">
+          {replays.map((row) => (
+            <li key={row.line} className="replay-row">
+              <button
+                type="button"
+                className="replay-run"
+                disabled={disabled}
+                onClick={() => {
+                  onRun(row.line);
+                  if (ref.current) ref.current.open = false;
+                }}
+              >
+                <span className="kind mono">{row.change_kind}</span>
+                <span className="replay-name mono">{row.name}</span>
+              </button>
+              <span className="replay-class">{row.incident_class}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
+function flipOne(hex: string): string {
+  const clean = hex.replace(/^sha256:/, "") || "38b1f9c1a0e4d2b7";
+  const index = 5;
+  const flipped = (parseInt(clean[index] ?? "0", 16) ^ 1).toString(16);
+  return clean.slice(0, index) + flipped + clean.slice(index + 1);
+}
+
+/* REPLICA: a one-tap approval, simulated in this browser. It calls no API and touches no gate. */
+function ReplicaView({ base }: { base: Gate | null }) {
+  const [tapped, setTapped] = useState(false);
+  const said = (base?.artefact_sha256 || "38b1f9c1a0e4d2b7c3").replace(/^sha256:/, "");
+  const gate: Gate = {
+    id: "replica",
+    repo: base?.repo ?? "demo-payments",
+    package: base?.package ?? "tzdata-lite",
+    ref: base?.ref ?? "",
+    change_kind: base?.change_kind,
+    status: tapped ? "replica-out" : "replica-held",
+    artefact_sha256: said,
+    recomputed_sha256: tapped ? flipOne(said) : said,
+    created_at: base?.created_at,
+  };
+  return (
+    <section className="replica" aria-label="Replica">
+      <p className="replica-note">A one-tap approval, as most pipelines have it today. Simulated here. Nothing is deployed.</p>
+      <section className="board" aria-label="Replica departures">
+        <BoardRow
+          gate={gate}
+          selected
+          flap={tapped ? { word: "SHIPPED", tone: "bound" } : { word: "HELD", tone: "held" }}
+          state={tapped ? "One tap. Nobody asked why." : "Waiting for one tap."}
+          note={tapped ? "The build changed after the tap. Nothing checked." : ""}
+          saidLabel={tapped ? "tapped yes to" : "announced"}
+          action={
+            tapped ? (
+              <button className="btn btn-quiet btn-small" type="button" onClick={() => setTapped(false)}>
+                Reset
+              </button>
+            ) : (
+              <button className="btn btn-primary btn-small" type="button" onClick={() => setTapped(true)}>
+                Accept
+              </button>
+            )
+          }
+        />
+      </section>
+      <ol className="route route-replica" aria-label="Route">
+        <li className="step step-passed">Paged</li>
+        <li className={`step ${tapped ? "step-passed" : "step-current"}`}>One tap</li>
+        <li className={`step ${tapped ? "step-passed" : "step-todo"}`}>Out</li>
+      </ol>
+    </section>
+  );
+}
+
+function ProofRow({ label, children, measured = true }: { label: string; children: ReactNode; measured?: boolean }) {
+  return (
+    <div className={measured ? "proof-row" : "proof-row is-empty"}>
+      <dt>{label}</dt>
+      <dd className="mono">{children}</dd>
+    </div>
+  );
+}
+
+function ProofView({
+  gate,
+  verify,
+  auditExport,
+  timeline,
+  meter,
+}: {
+  gate: Gate | null;
+  verify: Verify | null;
+  auditExport: AuditExport | null;
+  timeline: Timeline | null;
+  meter: Meter | null;
+}) {
+  if (!gate) return <p className="empty">No gate selected.</p>;
+  const sink = verify?.sink ?? auditExport?.sink;
+  const ids = sink?.integrated ? (sink.insert_ids ?? []) : [];
+  const main = timeline?.main && timeline.main.n > 0 && timeline.main.median_ms != null ? timeline.main : null;
+  const cost = meter?.per_decision;
+  const priced = typeof cost?.usd === "number" && (cost?.n ?? 0) > 0;
+  const source = gate.package_source;
+  const lastHash = [...(gate.audit_events ?? [])].pop()?.hash;
+  return (
+    <section className="proof" aria-labelledby="proof-title">
+      <h2 id="proof-title" className="proof-title">
+        Don’t check our word. Check the log.
+      </h2>
+      <p className="proof-sub mono">
+        {gate.repo} · {gate.id}
+      </p>
+      <dl className="proof-list">
+        <ProofRow label="Chain verify" measured={Boolean(verify?.result)}>
+          {verify?.result ? (
+            <>
+              <span className={verify.result === "ok" ? "ok" : "bad"}>{verify.result}</span>
+              {verify.result === "broken" && verify.broken_at != null ? ` at event ${verify.broken_at}` : ""} · {verify.chain_count ?? 0} events re-walked ·{" "}
+              {verify.gate_events ?? 0} on this gate
+            </>
+          ) : (
+            "not run"
+          )}
+        </ProofRow>
+        <ProofRow label="Cloud Logging" measured={ids.length > 0}>
+          {ids.length ? (
+            <>
+              {ids.length} entries · insertId {ids.slice(-2).map((id) => id.slice(0, 12)).join(", ")}
+              {sink?.log_name ? <span className="sub">{sink.log_name}</span> : null}
+            </>
+          ) : (
+            <>not integrated{sink?.sink ? <span className="sub">sink: {sink.sink}</span> : null}</>
+          )}
+        </ProofRow>
+        <ProofRow label="Voice latency" measured={Boolean(main)}>
+          {main ? (
+            <>
+              median {Math.round(main.median_ms ?? 0)} ms · p95 {main.p95_ms == null ? "not measured" : `${Math.round(main.p95_ms)} ms`} · n={main.n}
+              <span className="sub">{main.source}{main.measured_by ? ` · ${main.measured_by}` : ""}</span>
+            </>
+          ) : (
+            "not measured"
+          )}
+        </ProofRow>
+        <ProofRow label="Cost per decision" measured={priced}>
+          {priced ? (
+            <>
+              ${cost?.usd?.toFixed(4)} · n={cost?.n}
+              <span className="sub">list price read {cost?.read_on ?? "date unknown"} · not a bill</span>
+            </>
+          ) : (
+            "not measured"
+          )}
+        </ProofRow>
+        <ProofRow label="Package data" measured={Boolean(source?.chip)}>
+          {source?.chip ? (
+            <>
+              {source.chip} · {source.package || gate.package}
+              <span className="sub">{source.read_at ? `read ${source.read_at}` : source.kind === "fixture" ? "fixture file, no registry read" : "read time not recorded"}</span>
+            </>
+          ) : (
+            "not recorded"
+          )}
+        </ProofRow>
+        <ProofRow label="Last entry" measured={Boolean(lastHash)}>
+          {lastHash ? lastHash.slice(0, 16) : "none"}
+        </ProofRow>
+      </dl>
+      <p className="proof-links">
+        <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-verify`)} target="_blank" rel="noreferrer">
+          audit-verify
+        </a>
+        <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-export`)} target="_blank" rel="noreferrer">
+          audit-export
+        </a>
+      </p>
+    </section>
+  );
+}
+
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [offline, setOffline] = useState(false);
@@ -110,10 +421,20 @@ export default function App() {
   const [governance, setGovernance] = useState<Governance | null>(null);
   const [auditExport, setAuditExport] = useState<AuditExport | null>(null);
   const [verify, setVerify] = useState<Verify | null>(null);
+  const [releaseLines, setReleaseLines] = useState<ReleaseLine[]>([]);
   const [line, setLine] = useState("ship demo-payments");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
-  const [view, setView] = useState<"board" | "approvers">("board");
+  const [view, setView] = useState<View>(() => {
+    const asked = new URLSearchParams(window.location.search).get("view");
+    return VIEWS.some((item) => item.id === asked) ? (asked as View) : "board";
+  });
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const refreshList = useCallback(async () => {
     try {
@@ -149,6 +470,10 @@ export default function App() {
     const timer = window.setInterval(() => void refreshList(), 2000);
     void readJson<Economics>("/api/v1/economics").then(setEconomics, () => undefined);
     void readJson<Governance>("/api/v1/governance/enterprise").then(setGovernance, () => undefined);
+    void readJson<{ lines?: ReleaseLine[] }>("/api/v1/release-lines").then(
+      (body) => setReleaseLines(Array.isArray(body.lines) ? body.lines : []),
+      () => undefined,
+    );
     return () => window.clearInterval(timer);
   }, [refreshList]);
 
@@ -200,25 +525,34 @@ export default function App() {
     };
   }, [selected]);
 
-  async function askPhone(event: FormEvent) {
-    event.preventDefault();
+  async function openLine(text: string) {
     setBusy(true);
     setNotice(null);
     try {
-      const result = await postJson<{ gate_id?: string; gate?: { id?: string }; detail?: string }>("/api/v1/talk", { text: line });
+      const result = await postJson<{ gate_id?: string; gate?: { id?: string }; automatic?: boolean; detail?: string }>("/api/v1/talk", { text });
       if (!result.ok) {
-        setNotice({ text: result.status === 400 ? "Unknown service. Try demo-payments." : "The gate did not open. Nothing moved.", tone: "bad" });
+        setNotice({ text: result.status === 400 ? "Unknown line. Try demo-payments." : "The gate did not open. Nothing moved.", tone: "bad" });
         return;
       }
       const id = result.body?.gate_id ?? result.body?.gate?.id;
       if (id) setSelected(id);
-      setNotice({ text: "Held. The phone was paged.", tone: "ok" });
+      setNotice(
+        result.body?.automatic
+          ? { text: "Shape check passed. Canary ring only. No phone page.", tone: "ok" }
+          : { text: "Held. The phone was paged.", tone: "ok" },
+      );
+      setView("board");
       await refreshList();
     } catch {
       setNotice({ text: "Gate API unreachable. Nothing moved.", tone: "bad" });
     } finally {
       setBusy(false);
     }
+  }
+
+  function askPhone(event: FormEvent) {
+    event.preventDefault();
+    void openLine(line);
   }
 
   async function act(gateId: string | null, kind: "stop" | "pause") {
@@ -247,7 +581,7 @@ export default function App() {
       const result = await postJson<{ recomputed?: string }>(`/api/v1/gates/${selected}/fixture/flip-artefact-bit`);
       setNotice(
         result.ok
-          ? { text: `One bit flipped. Build is now ${String(result.body?.recomputed ?? "").slice(0, 8)}.`, tone: "bad" }
+          ? { text: `As a test, one bit flipped. Build is now ${String(result.body?.recomputed ?? "").slice(0, 8)}.`, tone: "bad" }
           : { text: "Fixture flip is off on this server.", tone: "bad" },
       );
       await refreshList();
@@ -262,19 +596,20 @@ export default function App() {
   const shown = detail && detail.id === selected ? detail : listed;
   const rows = gates.slice(0, 6).map((gate) => (shown && gate.id === shown.id ? shown : gate));
   const lines = useMemo(() => (shown ? conversation(shown, replays) : []), [shown, replays]);
-  const route = shown ? routeFor(shown) : null;
+  const route = shown ? routeSteps(shown) : null;
   /* Main view: real voice only (gemini-live, then device). Scripted runs never show there. */
   const voice = timeline?.main && timeline.main.n > 0 && timeline.main.median_ms != null ? timeline.main : null;
   const perDecision = meter?.per_decision;
   const priced = typeof perDecision?.usd === "number" && (perDecision?.n ?? 0) > 0;
   const sinkOn = auditExport?.sink?.integrated === true || verify?.sink?.integrated === true;
-  const reviewerLabel = shown?.review_record?.reviewer?.label ?? shown?.reviewer?.label;
-  const fakeReviewer = !reviewerLabel || /fake|not gemini/i.test(reviewerLabel);
+  const reviewerLabel = shown?.review_record?.reviewer?.label ?? shown?.reviewer?.label ?? health?.reviewer_label;
+  const fakeReviewer = !reviewerLabel || /fake|not gemini|not called|fail/i.test(reviewerLabel);
   const providerLabel = health?.provider_label ?? "fake-LLM";
   const liveGemini = health?.live_gemini === true;
 
   return (
     <div className="console">
+      <LabelBar gate={view === "replica" ? null : shown} health={health} replica={view === "replica"} now={now} />
       <header className="topbar">
         <span className="brand">Ship Gate</span>
         <span className="chips" aria-label="Honesty labels">
@@ -283,38 +618,48 @@ export default function App() {
           {fakeReviewer ? <span className="chip">fake reviewer</span> : null}
         </span>
         <nav className="views" aria-label="View">
-          <button type="button" className="view-tab" aria-pressed={view === "board"} onClick={() => setView("board")}>
-            Board
-          </button>
-          <button type="button" className="view-tab" aria-pressed={view === "approvers"} onClick={() => setView("approvers")}>
-            Approvers
-          </button>
+          {VIEWS.map((item) => (
+            <button key={item.id} type="button" className="view-tab" aria-pressed={view === item.id} onClick={() => setView(item.id)}>
+              {item.label}
+            </button>
+          ))}
         </nav>
         <span className="watch">Watch only</span>
       </header>
 
       {view === "approvers" ? (
         <main className="main">
-          <ApproversView />
+          <ApproversView focusGateId={selected} />
+        </main>
+      ) : view === "proof" ? (
+        <main className="main">
+          <ProofView gate={shown} verify={verify} auditExport={auditExport} timeline={timeline} meter={meter} />
+        </main>
+      ) : view === "replica" ? (
+        <main className="main">
+          <ReplicaView base={shown} />
         </main>
       ) : (
       <main className="main">
-        <form className="release" onSubmit={(event) => void askPhone(event)}>
-          <label className="release-label" htmlFor="release-line">
-            Release line
-          </label>
-          <input
-            id="release-line"
-            className="release-input mono"
-            value={line}
-            onChange={(event) => setLine(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-          />
-          <button className="btn btn-primary" type="submit" disabled={busy || offline || !line.trim()}>
-            Ask the phone
-          </button>
-        </form>
+        <div className="launch">
+          <form className="release" onSubmit={askPhone}>
+            <label className="release-label" htmlFor="release-line">
+              Release line
+            </label>
+            <input
+              id="release-line"
+              className="release-input mono"
+              value={line}
+              onChange={(event) => setLine(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button className="btn btn-primary" type="submit" disabled={busy || offline || !line.trim()}>
+              Ask the phone
+            </button>
+          </form>
+          <ReplayMenu lines={releaseLines} disabled={busy || offline} onRun={(text) => void openLine(text)} />
+        </div>
         <p className={`notice ${notice?.tone === "bad" ? "notice-bad" : ""}`} role="status" aria-live="polite">
           {notice?.text ?? ""}
         </p>
@@ -342,71 +687,33 @@ export default function App() {
               </div>
               {rows.map((gate) => {
                 const flap = flapFor(gate);
-                const code = refusalCode(gate);
-                const isSelected = gate.id === selected;
-                const chips = findingChips(gate);
                 const canReject = flap.tone === "held" && gate.status !== "stopped";
-                const band = certaintyWord(gate.signals);
                 return (
-                  <article key={gate.id} className={`row row-${flap.tone}${isSelected ? " is-selected" : ""}`}>
-                    <div className="cell cell-service">
-                      <button
-                        className="service"
-                        type="button"
-                        aria-pressed={isSelected}
-                        onClick={() => setSelected(gate.id)}
-                      >
-                        {gate.repo}
-                      </button>
-                    </div>
-                    <div className="cell cell-change">
-                      <span className="mono change">
-                        {gate.package || gate.kind || "change"} {gate.ref && !gate.ref.startsWith("refs/") ? gate.ref : ""}
-                      </span>
-                      {chips.length ? (
-                        <span className="finding-chips">
-                          {chips.map((chip) => (
-                            <span className="fchip" key={chip}>
-                              {chip}
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="cell cell-status">
-                      <span className={`flap-wrap${flap.tone === "refused" ? " struck" : ""}`}>
-                        <SplitFlap word={flap.word} tone={flap.tone} />
-                      </span>
-                      <span className="state">
-                        {stateLine(gate)}
-                        {code ? <span className="code mono">{code}</span> : null}
-                        {band ? (
-                          <span className={`cchip band-${band}`} title="Certainty band, fixed rule. Not emotion." aria-label={`certainty ${band}`}>
-                            {band}
-                          </span>
-                        ) : null}
-                      </span>
-                    </div>
-                    <div className="cell cell-digest">
-                      <Digest gate={gate} />
-                    </div>
-                    <div className="cell cell-time">
-                      <span className="mono time">{clock(gate.created_at)}</span>
-                      {canReject ? (
+                  <BoardRow
+                    key={gate.id}
+                    gate={gate}
+                    selected={gate.id === selected}
+                    onSelect={() => setSelected(gate.id)}
+                    action={
+                      canReject ? (
                         <button className="btn btn-reject" type="button" disabled={busy} onClick={() => void act(gate.id, "stop")}>
                           Reject
                         </button>
-                      ) : null}
-                    </div>
-                  </article>
+                      ) : null
+                    }
+                  />
                 );
               })}
             </section>
 
             {route ? (
-              <ol className="route" aria-label="Route">
-                {STEPS.map((step, index) => (
-                  <li key={step} className={`step step-${route[index]}`} aria-current={route[index] === "current" ? "step" : undefined}>
+              <ol className="route" aria-label="Route" style={{ gridTemplateColumns: `repeat(${route.steps.length}, minmax(0, 1fr))` }}>
+                {route.steps.map((step, index) => (
+                  <li
+                    key={step}
+                    className={`step step-${route.states[index]}`}
+                    aria-current={route.states[index] === "current" ? "step" : undefined}
+                  >
                     <span className="step-name">{step}</span>
                   </li>
                 ))}
@@ -415,15 +722,23 @@ export default function App() {
 
             <div className="columns">
               <section className="pane" aria-label="Conversation">
-                <h2 className="pane-title">Conversation</h2>
+                <h2 className="pane-title">
+                  Conversation <span className="pane-rule">The model asks and relays. Only the Ship Gate check binds a go.</span>
+                </h2>
                 {lines.length === 0 ? (
                   <p className="quiet">No words yet.</p>
                 ) : (
                   <ul className="lines">
                     {lines.map((item) => (
-                      <li className={`line line-${item.who.toLowerCase()}`} key={item.id}>
-                        <span className="who">{item.who}</span>
-                        <span className="said">{item.text}</span>
+                      <li className={`line actor-${item.who.replace(/\s+/g, "-").toLowerCase()}`} key={item.id}>
+                        <span className="callout">
+                          <span className="who">
+                            {item.who}
+                            {item.whoNote ? <span className="who-note"> ({item.whoNote})</span> : null}:
+                          </span>{" "}
+                          <span className={`act act-${item.tone ?? "neutral"}`}>{item.act}</span>
+                          {item.text ? <span className="said">{item.text}</span> : null}
+                        </span>
                         {item.tag ? <span className={`tag mono tag-${item.tone ?? "neutral"}`}>{item.tag}</span> : <span />}
                       </li>
                     ))}
@@ -453,22 +768,30 @@ export default function App() {
                     );
                   })}
                 </ul>
-                {voice ? (
-                  <div className="measure">
-                    <span className="measure-label">Voice</span>
-                    <span className="mono measure-value">
-                      {Math.round(voice.median_ms ?? 0)} ms <span className="quiet">n={voice.n} · {voice.source}</span>
-                    </span>
-                  </div>
-                ) : null}
-                {priced ? (
-                  <div className="measure">
-                    <span className="measure-label">Per decision</span>
-                    <span className="mono measure-value">
-                      ${perDecision?.usd?.toFixed(4)} <span className="quiet">n={perDecision?.n} · list price 2 Dec</span>
-                    </span>
-                  </div>
-                ) : null}
+                <div className="measure">
+                  <span className="measure-label">Voice</span>
+                  <span className="mono measure-value">
+                    {voice ? (
+                      <>
+                        {Math.round(voice.median_ms ?? 0)} ms <span className="quiet">n={voice.n} · {voice.source}</span>
+                      </>
+                    ) : (
+                      <span className="quiet">not measured</span>
+                    )}
+                  </span>
+                </div>
+                <div className="measure">
+                  <span className="measure-label">Per decision</span>
+                  <span className="mono measure-value">
+                    {priced ? (
+                      <>
+                        ${perDecision?.usd?.toFixed(4)} <span className="quiet">n={perDecision?.n} · list price {perDecision?.read_on ?? ""}</span>
+                      </>
+                    ) : (
+                      <span className="quiet">not measured</span>
+                    )}
+                  </span>
+                </div>
               </aside>
             </div>
 
@@ -622,20 +945,22 @@ export default function App() {
       </main>
       )}
 
-      <footer className="dock">
-        <button className="btn btn-stop" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "stop")}>
-          Stop
-        </button>
-        <button className="btn btn-quiet" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "pause")}>
-          Pause
-        </button>
-        <span className="dock-note">Both ask the phone why.</span>
-        {health?.fixture_mutation_enabled === true ? (
-          <button className="btn btn-fixture" type="button" disabled={!selected || busy || offline} onClick={() => void flipBit()}>
-            Demo: flip one bit
+      {view === "replica" ? null : (
+        <footer className="dock">
+          <button className="btn btn-stop" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "stop")}>
+            Stop
           </button>
-        ) : null}
-      </footer>
+          <button className="btn btn-quiet" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "pause")}>
+            Pause
+          </button>
+          <span className="dock-note">Both ask the phone why.</span>
+          {health?.fixture_mutation_enabled === true ? (
+            <button className="btn btn-fixture" type="button" disabled={!selected || busy || offline} onClick={() => void flipBit()}>
+              Demo: flip one bit
+            </button>
+          ) : null}
+        </footer>
+      )}
     </div>
   );
 }

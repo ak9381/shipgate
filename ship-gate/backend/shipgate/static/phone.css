@@ -58,6 +58,36 @@ body {
     calc(env(safe-area-inset-left, 0px) + var(--gutter));
 }
 
+/* Label bar: what is real on this screen. Not a state, so no state hue. */
+.runbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hair);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.runmode {
+  padding: 4px 7px;
+  border: 1.5px dashed var(--ink);
+  border-radius: 4px;
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.runmode[data-mode="real-run"] { border-style: solid; background: var(--ink); color: var(--well); }
+.runmode[data-mode="no-gate"] { border-color: var(--hair); color: var(--muted); }
+.run-note { color: var(--ink); }
+.run-right { display: inline-flex; gap: 10px; margin-left: auto; }
+.run-clock { color: var(--ink); }
+.run-model { flex-basis: 100%; color: #cfcabd; }
+
 /* Top bar */
 .bar {
   display: flex;

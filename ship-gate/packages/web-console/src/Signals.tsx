@@ -150,7 +150,61 @@ function ApproverCard({ row }: { row: Summary }) {
   );
 }
 
-export function ApproversView() {
+/* The 4-second staged shot: who decided, how sure, how fast, what they hedged. */
+function Decided({ row }: { row: GateSignals }) {
+  const band = row.certainty?.band ?? "unknown";
+  const hedges = row.wording?.hedges ?? [];
+  const decision = row.decision ?? "pending";
+  return (
+    <section className="decided" aria-label="Who decided">
+      <header className="decided-head">
+        <span className="decided-who">{row.approver ?? "approver"}</span>
+        <span className={`decided-word decision-${decision}`}>{decision}</span>
+        <span className="decided-what mono">
+          {row.service} · {row.change}
+          {row.digest_bound ? ` · bound ${row.digest_bound.replace(/^sha256:/, "").slice(0, 8)}` : ""}
+        </span>
+      </header>
+      <dl className="facts">
+        <div className="fact" style={{ animationDelay: "0ms" }}>
+          <dt>Certainty</dt>
+          <dd>
+            <span className={`cchip cchip-big band-${band}`}>{band === "unknown" ? "no reason yet" : band}</span>
+            <span className="fact-sub mono">fixed rule · n={row.certainty?.n ?? 0}</span>
+          </dd>
+        </div>
+        <div className="fact" style={{ animationDelay: "220ms" }}>
+          <dt>Response</dt>
+          <dd>
+            <span className={typeof row.response?.first_words_s === "number" ? "fact-num mono" : "fact-quote quiet"}>
+              {typeof row.response?.first_words_s === "number" ? secs(row.response.first_words_s) : "not measured"}
+            </span>
+            <span className="fact-sub mono">
+              {src(row.response?.source)} · n={row.response?.n ?? 0}
+            </span>
+          </dd>
+        </div>
+        <div className="fact" style={{ animationDelay: "440ms" }}>
+          <dt>Follow-ups</dt>
+          <dd>
+            <span className="fact-num mono">{row.followups ?? 0}</span>
+            <span className="fact-sub mono">from the audit log</span>
+          </dd>
+        </div>
+        <div className="fact" style={{ animationDelay: "660ms" }}>
+          <dt>Hedges</dt>
+          <dd>
+            <span className="fact-quote">{hedges.length ? hedges.map((phrase) => `“${phrase}”`).join(" ") : "none"}</span>
+            <span className="fact-sub mono">words · n={row.wording?.n ?? 0}</span>
+          </dd>
+        </div>
+      </dl>
+      <p className="decided-rule">Timing and wording only. Not identity, not emotion. It can only add a question. It never approves.</p>
+    </section>
+  );
+}
+
+export function ApproversView({ focusGateId }: { focusGateId?: string | null }) {
   const [data, setData] = useState<Listing | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -180,11 +234,17 @@ export function ApproversView() {
 
   return (
     <section className="signals" aria-label="Approvers">
-      <p className="signals-note">Measured speech facts. Not identity, not emotion. Can only add a question.</p>
       {data.n === 0 ? (
-        <p className="empty">No voice decisions yet.</p>
+        <>
+          <p className="signals-note">Measured speech facts. Not identity, not emotion. Can only add a question.</p>
+          <p className="empty">No voice decisions yet.</p>
+        </>
       ) : (
         <>
+          {(() => {
+            const focus = data.decisions.find((row) => row.gate_id === focusGateId) ?? data.decisions[0];
+            return focus ? <Decided key={`${focus.gate_id}-${focus.decision_at ?? ""}`} row={focus} /> : null;
+          })()}
           <div className="approvers">
             {data.approvers.map((row) => (
               <ApproverCard key={row.approver} row={row} />

@@ -216,6 +216,14 @@ def talk(body: dict = Body(...)) -> dict:
     return result
 
 
+@app.get("/api/v1/release-lines")
+def list_release_lines() -> dict:
+    """Demo release lines with change kind and incident class. Read only: opens no gate."""
+    from shipgate.services import release_lines
+
+    return {"lines": release_lines(), "note": "Replays use fictional fixture data."}
+
+
 @app.get("/api/v1/latency/decisions")
 def latency_decisions() -> dict:
     from shipgate.latency_panel import decision_latency

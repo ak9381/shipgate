@@ -41,6 +41,9 @@ export type Health = {
   live_gemini?: boolean;
   note?: string;
   fixture_mutation_enabled?: boolean;
+  live_enabled?: boolean;
+  live_model?: string;
+  reviewer_label?: string;
 };
 
 /* /api/v1/health first; /healthz is reserved on Cloud Run but still works locally. */
