@@ -8,9 +8,13 @@
 3. Calls the deployed CI webhook, HMAC signed, to open a gate bound to that digest.
 4. Polls the gate. When a person's spoken go for this digest is on the gate, calls the ship
    tool, which re-hashes the bytes server side. Exit 0 only when the gate is BOUND
-   (rolling_out or clear after a verified ship). Anything else exits non-zero: refused,
-   held, paused, stopped, rolled back, a digest mismatch, an unreachable API, or a timeout.
-5. Prints the gate id, the console URL and the measured latency summary.
+   (rolling_out or clear after a verified ship). While the voice session is open, a gate that
+   is held or awaiting a spoken reason keeps waiting: a reviewer follow-up is not a refusal.
+   It exits non-zero on stopped, blocked, rejected, rolled back, a closed session, a refused
+   ship call (409), a digest mismatch, an unreachable API, or the overall timeout. A paused
+   gate also waits and fails at the timeout. The gate itself stays fail-closed: this script
+   never speaks and never ships without the person's go.
+5. Prints each state change, the gate id, the console URL and the measured latency summary.
 
 It never speaks for the person and never calls Gemini.
 """
@@ -37,8 +41,30 @@ DEMO_RELEASE = Path(__file__).resolve().parents[1] / "demo-release"
 DEMO_FILES = ("package.json", "package-lock.json", "index.js")
 DEMO_PACKAGE = os.environ.get("SHIPGATE_DEMO_PACKAGE", "esbuild@0.28.2")
 
-REFUSED = {"blocked", "rejected", "stopped", "paused", "rolled_back", "held", "swap_recommended"}
+REFUSED = {"blocked", "rejected", "stopped", "rolled_back", "swap_recommended"}
+# Held or awaiting a spoken reason (or a reviewer follow-up): keep waiting while the session is open.
+WAITING = {"held", "awaiting", "paused"}
 BOUND = {"rolling_out", "clear"}
+
+
+def release_state(gate: dict) -> str:
+    """'refused' fails the step now. 'wait' keeps polling until the overall timeout."""
+    status = gate.get("status")
+    session = (gate.get("session") or {}).get("state")
+    if status in REFUSED:
+        return "refused"
+    if session == "closed" and status not in BOUND:
+        return "refused"
+    if status in WAITING or status in BOUND:
+        return "wait"
+    # Unknown status: never ship on it. Wait, and fail at the timeout.
+    return "wait"
+
+
+def describe(gate: dict) -> str:
+    session = (gate.get("session") or {}).get("state") or "none"
+    reviewer = (gate.get("reviewer") or {}).get("verdict") or "none"
+    return f"{gate.get('status')} (session {session}, reviewer {reviewer})"
 
 
 def build_artefact(commit_sha: str, root: Path = DEMO_RELEASE) -> bytes:
@@ -191,20 +217,25 @@ def main() -> int:
     reason = "timed out waiting for the phone"
     deadline = time.time() + args.wait_seconds
     shipped = False
+    last = ""
     while time.time() < deadline:
         status, viewed = call("GET", api + f"/api/v1/gates/{gate_id}")
         if status != 200:
             time.sleep(args.poll_seconds)
             continue
         current = viewed.get("status")
+        state = describe(viewed)
+        if state != last:
+            print("state:", state, flush=True)
+            last = state
         if viewed.get("artefact_sha256") != digest:
             reason = "server digest changed"
             break
         if current in BOUND and verified_ship(viewed, digest):
             result, reason = 0, f"BOUND ({current}) to {digest[:12]}"
             break
-        if current in REFUSED:
-            reason = f"gate {current}"
+        if release_state(viewed) == "refused":
+            reason = f"gate {current}" if current in REFUSED else f"gate {current}, session closed"
             break
         if not shipped and spoken_go(viewed, digest):
             shipped = True
@@ -219,6 +250,9 @@ def main() -> int:
                 break
             continue
         time.sleep(args.poll_seconds)
+
+    if result != 0 and reason.startswith("timed out") and last:
+        reason += f"; last state {last}"
 
     out = os.environ.get("GITHUB_OUTPUT")
     if out and result == 0:

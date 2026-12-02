@@ -1,0 +1,172 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"minimist\"}, \"version\": \"1.2.5\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "minimist",
+        "purl": "pkg:npm/minimist"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.2.6"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "minimist",
+        "purl": "pkg:npm/minimist"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.2.4"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-44906"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-xvch-5gv4-984h",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Prototype Pollution in minimist"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:32Z",
+ "registry": {
+  "https://registry.npmjs.org/minimist": {
+   "json": {
+    "_trimmed": "versions kept: 1.2.5, 1.2.4; full packument had 31 versions",
+    "description": "parse argument options",
+    "name": "minimist",
+    "time": {
+     "1.2.4": "2020-03-11T19:25:14.170Z",
+     "1.2.5": "2020-03-12T22:16:19.463Z"
+    },
+    "versions": {
+     "1.2.4": {
+      "_npmUser": {
+       "name": "substack"
+      },
+      "description": "parse argument options",
+      "dist": {
+       "integrity": "sha512-wTiNDqe4D2rbTJGZk1qcdZgFtY0/r+iuE6GDT7V0/+Gu5MLpIDm4+CssDECR79OJs/OxLPXMzdxy153b5Qy3hg==",
+       "tarball": "https://registry.npmjs.org/minimist/-/minimist-1.2.4.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "emilbayes"
+       },
+       {
+        "name": "substack"
+       }
+      ],
+      "name": "minimist",
+      "scripts": {
+       "coverage": "covert test/*.js",
+       "test": "tap test/*.js"
+      },
+      "version": "1.2.4"
+     },
+     "1.2.5": {
+      "_npmUser": {
+       "name": "substack"
+      },
+      "description": "parse argument options",
+      "dist": {
+       "integrity": "sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==",
+       "tarball": "https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "emilbayes"
+       },
+       {
+        "name": "substack"
+       }
+      ],
+      "name": "minimist",
+      "scripts": {
+       "coverage": "covert test/*.js",
+       "test": "tap test/*.js"
+      },
+      "version": "1.2.5"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz": {
+   "original_bytes": 8251,
+   "original_members": 21,
+   "original_sha256": "a1800ce4d39356e96497bd09a41fad0033a13dd8eeb469008333547505ce4350",
+   "tarball_b64": "H4sIAJ1iEGsC/+2TPW/bMBCGNftXCBqLgJTijyFThw5tgW7digSg5ZPEWiIJknJiFOlv75EybUceugRdes9gii+PL+8OZyPqvWiBm2llP51W2TtTIpvVKq7IfK3Wm2X6nvSq2iyXWV5m/4DReWHx+ez/5NcizwslBige8mKQSg7S+eIuqAewTmoVDip2z9aTugNXW2n86cQI6yAXth0HUD7X8cBNoYOQMUaqHbzgZCWDwycwgJqqJTgMCDngQa3xRR8uPFWsZGUMR90LE8TfJVu9EWPKT0u2RhXF1+g+JXfl6sFFT7yQh2/+IWWSnsSxDwHT81cxZ88g9VK1F9NG9jHz4sZxa/Wzw8bh4Y+ooCaBbxjrRUzlLqlNw9dXO2mh0S98HlV3Vg/Aq/JGmkc60Qgr+ZpVN9o8VBusmlf3RRQez4VaMNpJr+3xqn/HqdGtTAbFaPuT8sA5/nbjltV64G7c4p+p3vM0RyxcOrt3mLU5Nbvz3ri/3J7GZQ/HZ213l4YWOGyHlEoLHkcu7eIw2rQLsxh9cPsYvcToO20vtaW5/4qryz+Lvpc7cUz3Aec3FhrWjyk9pmDeiFAM1vIm4lx1L2tQLj7z7cv3YvG6yAiCIAiCIAiCIAiCIAiCIAiCIAiCIAiCIAjivfgDY6hCGAAoAAA="
+  },
+  "https://registry.npmjs.org/minimist/1.2.5": {
+   "json": {
+    "_npmUser": {
+     "name": "substack"
+    },
+    "description": "parse argument options",
+    "dist": {
+     "integrity": "sha512-FM9nNUYrRBAELZQT3xeZQ7fmMOBg6nWNmJKTcgsJeaLstP/UODVpGsr5OhXhhXg6f+qtJ8uiZ+PUxkDWcgIXLw==",
+     "tarball": "https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "emilbayes"
+     },
+     {
+      "name": "substack"
+     }
+    ],
+    "name": "minimist",
+    "scripts": {
+     "coverage": "covert test/*.js",
+     "test": "tap test/*.js"
+    },
+    "version": "1.2.5"
+   }
+  }
+ },
+ "spec": "minimist@1.2.5"
+}

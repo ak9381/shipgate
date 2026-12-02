@@ -1,0 +1,262 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"moment\"}, \"version\": \"2.29.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "moment",
+        "purl": "pkg:npm/moment"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.29.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "NuGet",
+        "name": "Moment.js",
+        "purl": "pkg:nuget/Moment.js"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.29.2"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-24785"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-27"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-8hfj-j24r-96c4",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Path Traversal: 'dir/../../filename' in moment.locale"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "moment",
+        "purl": "pkg:npm/moment"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.18.0"
+          },
+          {
+           "fixed": "2.29.4"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "NuGet",
+        "name": "Moment.js",
+        "purl": "pkg:nuget/Moment.js"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.18.0"
+          },
+          {
+           "fixed": "2.29.4"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-31129"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1333",
+       "CWE-400"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-wc69-rhjr-hc9g",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Moment.js vulnerable to Inefficient Regular Expression Complexity"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:48Z",
+ "registry": {
+  "https://registry.npmjs.org/moment": {
+   "json": {
+    "_trimmed": "versions kept: 2.29.1, 2.29.0; full packument had 77 versions",
+    "description": "Parse, validate, manipulate, and display dates",
+    "name": "moment",
+    "time": {
+     "2.29.0": "2020-09-22T08:31:04.744Z",
+     "2.29.1": "2020-10-06T11:21:28.627Z"
+    },
+    "versions": {
+     "2.29.0": {
+      "_npmUser": {
+       "name": "marwahaha"
+      },
+      "description": "Parse, validate, manipulate, and display dates",
+      "dist": {
+       "integrity": "sha512-z6IJ5HXYiuxvFTI6eiQ9dm77uE0gyy1yXNApVHqTcnIKfY9tIwEjlzsZ6u1LQXvVgKeTnv9Xm7NDvJ7lso3MtA==",
+       "tarball": "https://registry.npmjs.org/moment/-/moment-2.29.0.tgz"
+      },
+      "license": "MIT",
+      "main": "./moment.js",
+      "maintainers": [
+       {
+        "name": "ichernev"
+       },
+       {
+        "name": "timrwood"
+       },
+       {
+        "name": "mj1856"
+       }
+      ],
+      "name": "moment",
+      "scripts": {
+       "coverage": "nyc npm test && nyc report",
+       "coveralls": "nyc npm test && nyc report --reporter=text-lcov | coveralls",
+       "eslint": "eslint Gruntfile.js tasks src",
+       "prettier-check": "prettier --check Gruntfile.js tasks src",
+       "prettier-fmt": "prettier --write Gruntfile.js tasks src",
+       "test": "grunt test",
+       "ts3.1-typescript-test": "cross-env node_modules/typescript3/bin/tsc --project ts3.1-typing-tests",
+       "typescript-test": "cross-env node_modules/typescript/bin/tsc --project typing-tests"
+      },
+      "version": "2.29.0"
+     },
+     "2.29.1": {
+      "_npmUser": {
+       "name": "marwahaha"
+      },
+      "description": "Parse, validate, manipulate, and display dates",
+      "dist": {
+       "integrity": "sha512-kHmoybcPV8Sqy59DwNDY3Jefr64lK/by/da0ViFcuA4DH0vQg5Q6Ze5VimxkfQNSC+Mls/Kx53s7TjP1RhFEDQ==",
+       "tarball": "https://registry.npmjs.org/moment/-/moment-2.29.1.tgz"
+      },
+      "license": "MIT",
+      "main": "./moment.js",
+      "maintainers": [
+       {
+        "name": "ichernev"
+       },
+       {
+        "name": "timrwood"
+       },
+       {
+        "name": "mj1856"
+       }
+      ],
+      "name": "moment",
+      "scripts": {
+       "coverage": "nyc npm test && nyc report",
+       "coveralls": "nyc npm test && nyc report --reporter=text-lcov | coveralls",
+       "eslint": "eslint Gruntfile.js tasks src",
+       "prettier-check": "prettier --check Gruntfile.js tasks src",
+       "prettier-fmt": "prettier --write Gruntfile.js tasks src",
+       "test": "grunt test",
+       "ts3.1-typescript-test": "cross-env node_modules/typescript3/bin/tsc --project ts3.1-typing-tests",
+       "typescript-test": "cross-env node_modules/typescript/bin/tsc --project typing-tests"
+      },
+      "version": "2.29.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/moment/-/moment-2.29.1.tgz": {
+   "original_bytes": 713271,
+   "original_members": 533,
+   "original_sha256": "42180f9a64027e9846d9aefc5fc65c9863985b3cbab41a56edde3892480c2c55",
+   "tarball_b64": "H4sIAK1iEGsC/+1WTW/jNhDNOb+C8GHRDVaynWTdbJAEaVNgkQIBFsWiPRRJQVO0RFsiVZKy427T394hKcWUbLkuULSH8h1sceZxSA7ngyUmC5zSYen+47kS/OgfxggwOT+3/4Du/+T92Wnz7eTj8eTs/AiNjv4FVEpjCcsf/T/x5RgBBhwXdHCJBoUoKNeDd066pFIxwY3iND79EI8bRUIVkazUtfITloq+Q0ucswRr+CowZ2WV22/ME5QwVeZ4jYxWNUYyWKuEmDMWMq1LdTkcuvXnKiaiaHi40pmQhnWvFpJydL8US3SXUcnpEl0xK4yJG9+mBWa5mX6Dvmqspkxn1dQIh6zmvW2sE8G1ZNNKC6lgjZ+t1Go+swL9JESCrlZYZSuwQbCkWwuAfc2KFRCJpOZ8dp3GvrX0gyCLNXqgv+HXKdKICpAYdov8gLVG34uMQyaiq2I+vng/uc2E3l6WiISKWQH8LSP3CmOC7nAxlcYKM8Nb+0ucrG2pq2nZ+oYnkqJPIl8v4Fo5RVfYSG4FkzQWMt3taKN9O7BWHmtXL+h6JWTScXMr5Fx0gRf9Mbi3NS5NuPmCmZDgBV/ShKIvY+ML7o/z8ag1pjyhsr1j8LkN8LgOTCiPTdzMFafP+nLDgBjX2zS9LhlPVctIEmtfT9WPLs8M68tmPzfXZ5BxvsiKT1ru2zhJATuqlxueDFqMx9fRi/16qVenPIUL7azLIazMfmsbDVfSUigGabJu080JDB3u3vdmJXM/sb3IcF5onGGmtdaZVmlnQweagihWFRymZS1nhHJlN/hw/3lTv5bf0dJcOCese/4pCLMCy4WZZGqYah2MCCiLOM9Vj1oKpSLKl0b9NIlH8VkryNQkKqUomNvT9nyqcgbpALo/Jr48lZUTb0+xqugvtu1IJGd71a4YAo1ifhBRcIL1YcxyfQivSnM2O4i5wppk+4j1JfSqnynZp19gqCr7CLxK6d6zK9gnTyPInByTnvves4pVRSSDcKFRjituetc+6gxq7kw8H8T9teJM7yMoXJH2sufxOD5vVVCBk8gdVWO16MmIXCTQP43u5hpMfB2PP/hqU2727Yave26plFRr1nfKV4tPp/F4FI98nRR5XpXuWWP202o2piDbx42dPI4vYPpuwplh8LK43Ihun6AKx63EdQEdzX3vdIpw4g4RD+2n1z0SMRffVixPjHrzRN/0oLJo164Zy6naahCDblvqKryO5F0bwTnd9JFH70wFLrcbU93IvU63mfziTZ6aA90JPmPptpHX9Neyoj1dy7m6U7Vf+199E5F19KVXkJGJtF8KkVTgo6F3jcMp40OtCIpMaZ5TopHfTa0ltTsEDl9l1yJ95mubNrNQf4NwX+ijoZmLh/tFNg+RkmRXpkAtocT2h0YCu7Gyv2NkVuiOiZVkmh5gwrVO9+KHtEaQO/Z46M0bZMbmiSH7m23/FNiD+6DyWsOzLMphIvodbaa3A6ibNs0rbleeDESly0pvJ5VLkOGJoR+3X1ovxy/HRwEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAf8J/gTgBpzmACgAAA=="
+  },
+  "https://registry.npmjs.org/moment/2.29.1": {
+   "json": {
+    "_npmUser": {
+     "name": "marwahaha"
+    },
+    "description": "Parse, validate, manipulate, and display dates",
+    "dist": {
+     "integrity": "sha512-kHmoybcPV8Sqy59DwNDY3Jefr64lK/by/da0ViFcuA4DH0vQg5Q6Ze5VimxkfQNSC+Mls/Kx53s7TjP1RhFEDQ==",
+     "tarball": "https://registry.npmjs.org/moment/-/moment-2.29.1.tgz"
+    },
+    "license": "MIT",
+    "main": "./moment.js",
+    "maintainers": [
+     {
+      "name": "ichernev"
+     },
+     {
+      "name": "timrwood"
+     },
+     {
+      "name": "mj1856"
+     }
+    ],
+    "name": "moment",
+    "scripts": {
+     "coverage": "nyc npm test && nyc report",
+     "coveralls": "nyc npm test && nyc report --reporter=text-lcov | coveralls",
+     "eslint": "eslint Gruntfile.js tasks src",
+     "prettier-check": "prettier --check Gruntfile.js tasks src",
+     "prettier-fmt": "prettier --write Gruntfile.js tasks src",
+     "test": "grunt test",
+     "ts3.1-typescript-test": "cross-env node_modules/typescript3/bin/tsc --project ts3.1-typing-tests",
+     "typescript-test": "cross-env node_modules/typescript/bin/tsc --project typing-tests"
+    },
+    "version": "2.29.1"
+   }
+  }
+ },
+ "spec": "moment@2.29.1"
+}

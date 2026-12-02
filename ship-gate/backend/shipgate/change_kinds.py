@@ -20,6 +20,18 @@ INCIDENT_CLASS = {
     "web-script": "Page loads code from a host you do not pin (the class behind the Jun 2024 script CDN takeover)",
 }
 
+# A line whose story is not its kind's incident class. The steady push passes every check, so it must not
+# be captioned as an overflow. Every other line uses its kind's class.
+LINE_CAPTION = {
+    "push config bot-features-steady": "A config push inside every limit takes the canary ring, no phone page",
+}
+
+
+def line_caption(line: str, kind: str) -> str:
+    """Caption for one release line: its own text if it has one, else its kind's incident class."""
+    return LINE_CAPTION.get(" ".join(str(line or "").lower().split())) or incident_class(kind)
+
+
 _PUSH = re.compile(r"^push (config|content) ([a-z0-9][a-z0-9._-]*)$")
 _SCRIPT_TAG = re.compile(r"<script\b[^>]*\bsrc\s*=", re.I)
 

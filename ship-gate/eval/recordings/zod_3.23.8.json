@@ -1,0 +1,243 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"zod\"}, \"version\": \"3.23.8\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "zod",
+        "purl": "pkg:npm/zod"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.6.6"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2023-54404"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-770"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-mrhx-c7xc-m3w5",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Zod can exhaust memory while validating oversized constrained collections"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:43Z",
+ "registry": {
+  "https://registry.npmjs.org/zod": {
+   "json": {
+    "_trimmed": "versions kept: 3.23.8, 3.23.7; full packument had 1013 versions",
+    "description": "TypeScript-first schema declaration and validation library with static type inference",
+    "name": "zod",
+    "time": {
+     "3.23.7": "2024-05-07T20:00:34.153Z",
+     "3.23.8": "2024-05-08T19:13:04.545Z"
+    },
+    "versions": {
+     "3.23.7": {
+      "_npmUser": {
+       "name": "colinmcd94"
+      },
+      "description": "TypeScript-first schema declaration and validation library with static type inference",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-NBeIoqbtOiUMomACV/y+V3Qfs9+Okr18vR5c/5pHClPpufWOrsx8TENboDPe265lFdfewX2yBtNTLPvnmCxwog==",
+       "tarball": "https://registry.npmjs.org/zod/-/zod-3.23.7.tgz"
+      },
+      "license": "MIT",
+      "main": "./lib/index.js",
+      "maintainers": [
+       {
+        "name": "colinmcd94"
+       },
+       {
+        "name": "vriad"
+       }
+      ],
+      "name": "zod",
+      "scripts": {
+       "benchmark": "tsx src/benchmarks/index.ts",
+       "build": "yarn run clean && npm run build:cjs && npm run build:esm && npm run build:deno",
+       "build:cjs": "tsc -p ./configs/tsconfig.cjs.json",
+       "build:deno": "node ./deno-build.mjs && cp ./README.md ./deno/lib",
+       "build:esm": "rollup --config ./configs/rollup.config.js",
+       "build:test": "tsc -p ./configs/tsconfig.test.json",
+       "build:types": "tsc -p ./configs/tsconfig.types.json",
+       "check": "yarn lint:check && yarn prettier:check",
+       "clean": "rm -rf lib/* deno/lib/*",
+       "depcruise": "depcruise -c .dependency-cruiser.js src",
+       "fix": "yarn lint:fix && yarn prettier:fix",
+       "lint:check": "eslint --cache --ext .ts ./src",
+       "lint:fix": "eslint --cache --fix --ext .ts ./src",
+       "play": "nodemon -e ts -w . -x tsx playground.ts",
+       "prepare": "husky install",
+       "prepublishOnly": "npm run test && npm run build && npm run build:deno",
+       "prettier:check": "prettier --check src/**/*.ts deno/lib/**/*.ts *.md --no-error-on-unmatched-pattern",
+       "prettier:fix": "prettier --write src/**/*.ts deno/lib/**/*.ts *.md --ignore-unknown --no-error-on-unmatched-pattern",
+       "test": "yarn test:ts-jest",
+       "test:babel": "jest --coverage --config ./configs/babel-jest.config.json",
+       "test:bun": "bun test src/",
+       "test:deno": "cd deno && deno test",
+       "test:swc": "npx jest --config ./configs/swc-jest.config.json",
+       "test:ts-jest": "npx jest --config ./configs/ts-jest.config.json",
+       "test:vitest": "npx vitest --config ./configs/vitest.config.ts",
+       "test:watch": "yarn test:ts-jest --watch"
+      },
+      "version": "3.23.7"
+     },
+     "3.23.8": {
+      "_npmUser": {
+       "name": "colinmcd94"
+      },
+      "description": "TypeScript-first schema declaration and validation library with static type inference",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-XBx9AXhXktjUqnepgTiE5flcKIYWi/rme0Eaj+5Y0lftuGBq+jyRu/md4WnuxqgP1ubdpNCsYEYPxrzVHD8d6g==",
+       "tarball": "https://registry.npmjs.org/zod/-/zod-3.23.8.tgz"
+      },
+      "license": "MIT",
+      "main": "./lib/index.js",
+      "maintainers": [
+       {
+        "name": "colinmcd94"
+       },
+       {
+        "name": "vriad"
+       }
+      ],
+      "name": "zod",
+      "scripts": {
+       "benchmark": "tsx src/benchmarks/index.ts",
+       "build": "yarn run clean && npm run build:cjs && npm run build:esm && npm run build:deno",
+       "build:cjs": "tsc -p ./configs/tsconfig.cjs.json",
+       "build:deno": "node ./deno-build.mjs && cp ./README.md ./deno/lib",
+       "build:esm": "rollup --config ./configs/rollup.config.js",
+       "build:test": "tsc -p ./configs/tsconfig.test.json",
+       "build:types": "tsc -p ./configs/tsconfig.types.json",
+       "check": "yarn lint:check && yarn prettier:check",
+       "clean": "rm -rf lib/* deno/lib/*",
+       "depcruise": "depcruise -c .dependency-cruiser.js src",
+       "fix": "yarn lint:fix && yarn prettier:fix",
+       "lint:check": "eslint --cache --ext .ts ./src",
+       "lint:fix": "eslint --cache --fix --ext .ts ./src",
+       "play": "nodemon -e ts -w . -x tsx playground.ts",
+       "prepare": "husky install",
+       "prepublishOnly": "npm run test && npm run build && npm run build:deno",
+       "prettier:check": "prettier --check src/**/*.ts deno/lib/**/*.ts *.md --no-error-on-unmatched-pattern",
+       "prettier:fix": "prettier --write src/**/*.ts deno/lib/**/*.ts *.md --ignore-unknown --no-error-on-unmatched-pattern",
+       "test": "yarn test:ts-jest",
+       "test:babel": "jest --coverage --config ./configs/babel-jest.config.json",
+       "test:bun": "bun test src/",
+       "test:deno": "cd deno && deno test",
+       "test:swc": "npx jest --config ./configs/swc-jest.config.json",
+       "test:ts-jest": "npx jest --config ./configs/ts-jest.config.json",
+       "test:vitest": "npx vitest --config ./configs/vitest.config.ts",
+       "test:watch": "yarn test:ts-jest --watch"
+      },
+      "version": "3.23.8"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/zod/-/zod-3.23.8.tgz": {
+   "original_bytes": 115982,
+   "original_members": 50,
+   "original_sha256": "461cea3c57c75a4ee97bf678e9e4669d963fc57c6ecec93a858aba11ca709e19",
+   "tarball_b64": "H4sIAORiEGsC/+0XyY7bNnTO+QrChxymFeVtNqMoUjRz6GFQoM2tSACZom3OUKRKSmM7wfTb+7iIpLxMcmh7qd7Bkt7+Ht9C1wV5KtY0r90TP2opLv5hGANcz+f2CXD4vLm6vureHX4yuZ7PLtD44j+AVjeFAvMX/0/48gahkSgqOlqg0WdZjr43iGeqNJPC4GZ4OsO3Dl20zUYqg/1ZcibQA3kvhaCcox+IQbyzvxsoJY2JrH50UorWUrNGqj1IGnuAa/a1tbhmjWUCVKu4x3y3aZpaL/Ic3jft0qjKo+YcvMRGDsRerIGqYNZVnHO2zJko6Q7q2BmvZNlyekitOnJJn9/TmgJSEEZ1dPDdslhSDmaVFf50g6dTfNX56qm1opo2GRXPX+UxAWuiWN2cYn2kusnXXC4Lri19eofneBboSnLe1nnN2zUTh7pu8RSPA6vekuj1BM/w9XWPZkxZ2hjEppFmleZLyMOmKtST8wJPEs2OI8iDi6DggCpkaS1P5n2C9TajGg6xyd0jc9FYXVd4cnVoqSdSF0pTdYLXJjlLnUqJR9EEt8ru1PcZUS3rlN/hyV2Ud8Z9kieTQ0JGpFixdQZH3DTMa7hNHehFmi0L4U/l+hwLq2qpfCh4ehX97bNp4OPUc2e6E7nB43OKW9FqWnoJX2Mp96bVT/ugJJhNEzvDkw5tNcPgXNPSRTQF6k1HNUVQuelhjUxCofcyNU3TYCn77M+WEXdaYC02gKt/L3Uzjo40unf2yREBpZKq3jj/5mmsQOrq9NNkjO9SdTAjvJlZit55n24TLb0u/GsO5x7ifGZNbLOZaZMwrOiuOwE/aXB47ZS6aeUmVYkb7bXaUQoJUvTMsLMssYIOB57lePEe4t7Gd+w9TODjkhQcWvsy6oyoENayXScx+Vn+1TmeM61bqqOa0qfUL58PkI7f3SBYMaUbpMmGVgUqKeGFKgwbKkSJngvOSvcJ/qlC7dEWbCIo0YYRZLKKmFhRBQ1P3eRfMW4z/Yfz2MTVxZymHjAfHX8rSibWZ8LStRTQhjqJz5nZyIrWkNRUziwwWDyO4Ynut1KViStJYXmHXNShuEKwaSl27zHM4DpnhAptXXj45cPI49IO9semFckvcRN9CWMEZRkpwAt4rtguVlvX0IBnawFrBwbNk5BbAYitgi5wVffRO3eJqzJV/q3ioT5cXpJK6zQswDk3ORKdFodsVJc2MCgcIW0JdwjjEXAKmVGlpMqkGZVV0YBomdVF01AlDqfXwqSgb8k6+02WjuL8JtPmDGKIR2dCdw0yNnAOLvRkvKunTvGcXDCzL5Tpp84yevsWWdRBzr2YtxSFjIkjkVg9I8KpW4iqQplaIZusJG9hi7eMl0G1agWykka3qCuLsCwL8qiPkVRXx0hjpKfeYRZud0E6zGdmKWZ0GgWkBvRv9z+9f7g3B+lY0qkRzNmQ7MIy+bZXBGB3Lzp3FOw+4+QehRCMeKMJyupEChBOABh689mJhbVxXtCynBL1i+oVSeDoCRrEYmsKNZyKRfllbNrBEhP2k4w9ffYiZ9i8CiLhTwiMp1M5jJe+mMcD95atLS14WJO2NXsMcUWLeofc1ylbjtLZCct41AvEa3k8o8OznXUW7uVfUwEsr+voCpiUtoVMydpnkyQaurBul5zpza+C751J1xY2+sM2eb1val7su46B2x7KKIJJkm0RRtkOXnfIcKyVhMWZ5A0u3u7CbWTDB8oIwsd3cggTJZOpd583FsypBqT2ezvaMvEW7rpk77dwB4CVx3m8b2hW0vvVihK7U1bw94s6fFv7a9SX7n8GeXLrP9zVIDVZvBU0qqXuhhWUn77MvXl5czHAAAMMMMAAAwwwwAADDDDAAAMMMMAAAwwwwAD/LvwNlyUa7wAoAAA="
+  },
+  "https://registry.npmjs.org/zod/3.23.8": {
+   "json": {
+    "_npmUser": {
+     "name": "colinmcd94"
+    },
+    "description": "TypeScript-first schema declaration and validation library with static type inference",
+    "dist": {
+     "attestations": {
+      "provenance": {
+       "predicateType": "https://slsa.dev/provenance/v1"
+      }
+     },
+     "integrity": "sha512-XBx9AXhXktjUqnepgTiE5flcKIYWi/rme0Eaj+5Y0lftuGBq+jyRu/md4WnuxqgP1ubdpNCsYEYPxrzVHD8d6g==",
+     "tarball": "https://registry.npmjs.org/zod/-/zod-3.23.8.tgz"
+    },
+    "license": "MIT",
+    "main": "./lib/index.js",
+    "maintainers": [
+     {
+      "name": "colinmcd94"
+     },
+     {
+      "name": "vriad"
+     }
+    ],
+    "name": "zod",
+    "scripts": {
+     "benchmark": "tsx src/benchmarks/index.ts",
+     "build": "yarn run clean && npm run build:cjs && npm run build:esm && npm run build:deno",
+     "build:cjs": "tsc -p ./configs/tsconfig.cjs.json",
+     "build:deno": "node ./deno-build.mjs && cp ./README.md ./deno/lib",
+     "build:esm": "rollup --config ./configs/rollup.config.js",
+     "build:test": "tsc -p ./configs/tsconfig.test.json",
+     "build:types": "tsc -p ./configs/tsconfig.types.json",
+     "check": "yarn lint:check && yarn prettier:check",
+     "clean": "rm -rf lib/* deno/lib/*",
+     "depcruise": "depcruise -c .dependency-cruiser.js src",
+     "fix": "yarn lint:fix && yarn prettier:fix",
+     "lint:check": "eslint --cache --ext .ts ./src",
+     "lint:fix": "eslint --cache --fix --ext .ts ./src",
+     "play": "nodemon -e ts -w . -x tsx playground.ts",
+     "prepare": "husky install",
+     "prepublishOnly": "npm run test && npm run build && npm run build:deno",
+     "prettier:check": "prettier --check src/**/*.ts deno/lib/**/*.ts *.md --no-error-on-unmatched-pattern",
+     "prettier:fix": "prettier --write src/**/*.ts deno/lib/**/*.ts *.md --ignore-unknown --no-error-on-unmatched-pattern",
+     "test": "yarn test:ts-jest",
+     "test:babel": "jest --coverage --config ./configs/babel-jest.config.json",
+     "test:bun": "bun test src/",
+     "test:deno": "cd deno && deno test",
+     "test:swc": "npx jest --config ./configs/swc-jest.config.json",
+     "test:ts-jest": "npx jest --config ./configs/ts-jest.config.json",
+     "test:vitest": "npx vitest --config ./configs/vitest.config.ts",
+     "test:watch": "yarn test:ts-jest --watch"
+    },
+    "version": "3.23.8"
+   }
+  }
+ },
+ "spec": "zod@3.23.8"
+}

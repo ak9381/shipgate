@@ -1,0 +1,70 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"chalk\"}, \"version\": \"5.6.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "chalk",
+        "purl": "pkg:npm/chalk"
+       },
+       "ranges": []
+      }
+     ],
+     "aliases": [
+      "GHSA-2v46-p5h4-248w"
+     ],
+     "database_specific": {},
+     "id": "MAL-2025-46969",
+     "severity": [],
+     "summary": "Malicious code in chalk (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:03Z",
+ "registry": {
+  "https://registry.npmjs.org/chalk": {
+   "json": {
+    "_trimmed": "versions kept: 5.6.0; full packument had 45 versions",
+    "description": "Terminal string styling done right",
+    "name": "chalk",
+    "time": {
+     "5.6.0": "2025-08-17T07:27:47.572Z",
+     "5.6.1": "2025-09-08T13:13:05.239Z"
+    },
+    "versions": {
+     "5.6.0": {
+      "_npmUser": {
+       "name": "sindresorhus"
+      },
+      "description": "Terminal string styling done right",
+      "dist": {
+       "integrity": "sha512-46QrSQFyVSEyYAgQ22hQ+zDa60YHA4fBstHmtSApj1Y5vKtG27fWowW03jCk5KcbXEWPZUIR894aARCA/G1kfQ==",
+       "tarball": "https://registry.npmjs.org/chalk/-/chalk-5.6.0.tgz"
+      },
+      "license": "MIT",
+      "main": "./source/index.js",
+      "maintainers": [
+       {
+        "name": "sindresorhus"
+       },
+       {
+        "name": "qix"
+       }
+      ],
+      "name": "chalk",
+      "scripts": {
+       "bench": "matcha benchmark.js",
+       "test": "xo && c8 ava && tsd"
+      },
+      "version": "5.6.0"
+     }
+    }
+   }
+  }
+ },
+ "spec": "chalk@5.6.1"
+}

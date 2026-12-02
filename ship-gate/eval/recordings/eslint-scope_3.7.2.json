@@ -1,0 +1,122 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"eslint-scope\"}, \"version\": \"3.7.2\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "eslint-scope",
+        "purl": "pkg:npm/eslint-scope"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.7.2"
+          },
+          {
+           "fixed": "3.7.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "eslint-config-eslint",
+        "purl": "pkg:npm/eslint-config-eslint"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.2"
+          },
+          {
+           "fixed": "6.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-hxxf-q3w9-4xgw",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Malicious Package in eslint-scope"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:17Z",
+ "registry": {
+  "https://registry.npmjs.org/eslint-scope": {
+   "json": {
+    "_trimmed": "versions kept: 3.7.1; full packument had 30 versions",
+    "description": "ECMAScript scope analyzer for ESLint",
+    "name": "eslint-scope",
+    "time": {
+     "3.7.1": "2017-04-12T21:13:31.158Z",
+     "3.7.2": "2018-07-12T10:40:00.478Z"
+    },
+    "versions": {
+     "3.7.1": {
+      "_npmUser": {
+       "name": "ivolodin"
+      },
+      "dependencies": {
+       "esrecurse": "^4.1.0",
+       "estraverse": "^4.1.1"
+      },
+      "description": "ECMAScript scope analyzer for ESLint",
+      "dist": {
+       "integrity": "sha512-ivpbtpUgg9SJS4TLjK7KdcDhqc/E3CGItsvQbBNLkNGUeMhd5qnJcryba/brESS+dg3vrLqPuc/UcS7jRJdN5A==",
+       "tarball": "https://registry.npmjs.org/eslint-scope/-/eslint-scope-3.7.1.tgz"
+      },
+      "license": "BSD-2-Clause",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "eslint"
+       },
+       {
+        "name": "ivolodin"
+       },
+       {
+        "name": "nzakas"
+       }
+      ],
+      "name": "eslint-scope",
+      "scripts": {
+       "alpharelease": "eslint-prerelease alpha",
+       "betarelease": "eslint-prerelease beta",
+       "ci-release": "eslint-ci-release",
+       "gh-release": "eslint-gh-release",
+       "lint": "node Makefile.js lint",
+       "release": "eslint-release",
+       "test": "node Makefile.js test"
+      },
+      "version": "3.7.1"
+     }
+    }
+   }
+  }
+ },
+ "spec": "eslint-scope@3.7.2"
+}

@@ -1,0 +1,124 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"coa\"}, \"version\": \"2.0.3\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "coa",
+        "purl": "pkg:npm/coa"
+       },
+       "ranges": []
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "coa",
+        "purl": "pkg:npm/coa"
+       },
+       "ranges": []
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "coa",
+        "purl": "pkg:npm/coa"
+       },
+       "ranges": []
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "coa",
+        "purl": "pkg:npm/coa"
+       },
+       "ranges": []
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "coa",
+        "purl": "pkg:npm/coa"
+       },
+       "ranges": []
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "coa",
+        "purl": "pkg:npm/coa"
+       },
+       "ranges": []
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-73qr-pfmq-6rp8",
+     "severity": [],
+     "summary": "Embedded malware in coa"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:14Z",
+ "registry": {
+  "https://registry.npmjs.org/coa": {
+   "json": {
+    "_trimmed": "versions kept: 2.0.2; full packument had 29 versions",
+    "description": "Command-Option-Argument: Yet another parser for command line options.",
+    "name": "coa",
+    "time": {
+     "2.0.2": "2018-12-11T01:33:27.419Z",
+     "2.0.3": "2021-11-04T13:02:34.339Z"
+    },
+    "versions": {
+     "2.0.2": {
+      "_npmUser": {
+       "name": "qfox"
+      },
+      "dependencies": {
+       "@types/q": "^1.5.1",
+       "chalk": "^2.4.1",
+       "q": "^1.1.2"
+      },
+      "description": "Command-Option-Argument: Yet another parser for command line options.",
+      "dist": {
+       "integrity": "sha512-q5/jG+YQnSy4nRTV4F7lPepBJZ8qBNJJDBuJdoejDyLXgmL7IEo+Le2JDZudFTFt7mrCqIRaSjws4ygRCTCAXA==",
+       "tarball": "https://registry.npmjs.org/coa/-/coa-2.0.2.tgz"
+      },
+      "license": "MIT",
+      "maintainers": [
+       {
+        "name": "arikon"
+       },
+       {
+        "name": "qfox"
+       },
+       {
+        "name": "veged"
+       }
+      ],
+      "name": "coa",
+      "scripts": {
+       "clean": "rm -r .nyc_output coverage",
+       "coverage": "nyc --reporter=text --reporter=html mocha; echo; echo 'Open coverage/index.html file in your browser'",
+       "coveralls": "nyc report --reporter=text-lcov | coveralls",
+       "lint": "eslint .",
+       "pretest": "npm run lint",
+       "test": "nyc mocha"
+      },
+      "version": "2.0.2"
+     }
+    }
+   }
+  }
+ },
+ "spec": "coa@2.0.3"
+}

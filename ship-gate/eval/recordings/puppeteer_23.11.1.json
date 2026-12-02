@@ -1,0 +1,146 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"puppeteer\"}, \"version\": \"23.11.1\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:37Z",
+ "registry": {
+  "https://registry.npmjs.org/puppeteer": {
+   "json": {
+    "_trimmed": "versions kept: 23.11.1, 23.11.0; full packument had 1018 versions",
+    "description": "A high-level API to control headless Chrome over the DevTools Protocol",
+    "name": "puppeteer",
+    "time": {
+     "23.11.0": "2024-12-18T12:01:42.023Z",
+     "23.11.1": "2024-12-19T10:19:09.428Z"
+    },
+    "versions": {
+     "23.11.0": {
+      "_npmUser": {
+       "name": "google-wombot"
+      },
+      "dependencies": {
+       "@puppeteer/browsers": "2.6.1",
+       "chromium-bidi": "0.11.0",
+       "cosmiconfig": "^9.0.0",
+       "devtools-protocol": "0.0.1367902",
+       "puppeteer-core": "23.11.0",
+       "typed-query-selector": "^2.12.0"
+      },
+      "deprecated": "< 24.15.0 is no longer supported",
+      "description": "A high-level API to control headless Chrome over the DevTools Protocol",
+      "dist": {
+       "integrity": "sha512-UaHfTIcg02bTahmZjrjrpU8efyjNeItrNvANu+DdnYMEcQ24X8LOkBWv2Z4bqDzkOzFymqJkADS0bdSDMUNi1A==",
+       "tarball": "https://registry.npmjs.org/puppeteer/-/puppeteer-23.11.0.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "./lib/cjs/puppeteer/puppeteer.js",
+      "maintainers": [
+       {
+        "name": "mathias"
+       },
+       {
+        "name": "google-wombot"
+       }
+      ],
+      "name": "puppeteer",
+      "scripts": {
+       "build": "wireit",
+       "build:docs": "wireit",
+       "clean": "../../tools/clean.mjs",
+       "postinstall": "node install.mjs",
+       "prepack": "wireit"
+      },
+      "version": "23.11.0"
+     },
+     "23.11.1": {
+      "_npmUser": {
+       "name": "google-wombot"
+      },
+      "dependencies": {
+       "@puppeteer/browsers": "2.6.1",
+       "chromium-bidi": "0.11.0",
+       "cosmiconfig": "^9.0.0",
+       "devtools-protocol": "0.0.1367902",
+       "puppeteer-core": "23.11.1",
+       "typed-query-selector": "^2.12.0"
+      },
+      "deprecated": "< 24.15.0 is no longer supported",
+      "description": "A high-level API to control headless Chrome over the DevTools Protocol",
+      "dist": {
+       "integrity": "sha512-53uIX3KR5en8l7Vd8n5DUv90Ae9QDQsyIthaUFVzwV6yU750RjqRznEtNMBT20VthqAdemnJN+hxVdmMHKt7Zw==",
+       "tarball": "https://registry.npmjs.org/puppeteer/-/puppeteer-23.11.1.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "./lib/cjs/puppeteer/puppeteer.js",
+      "maintainers": [
+       {
+        "name": "mathias"
+       },
+       {
+        "name": "google-wombot"
+       }
+      ],
+      "name": "puppeteer",
+      "scripts": {
+       "build": "wireit",
+       "build:docs": "wireit",
+       "clean": "../../tools/clean.mjs",
+       "postinstall": "node install.mjs",
+       "prepack": "wireit"
+      },
+      "version": "23.11.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/puppeteer/-/puppeteer-23.11.1.tgz": {
+   "original_bytes": 73289,
+   "original_members": 43,
+   "original_sha256": "1c702caf05e8fe95f690d3d744aacce2980119ecf397298b0402d82c0fd3e4e8",
+   "tarball_b64": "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"
+  },
+  "https://registry.npmjs.org/puppeteer/23.11.1": {
+   "json": {
+    "_npmUser": {
+     "name": "google-wombot"
+    },
+    "dependencies": {
+     "@puppeteer/browsers": "2.6.1",
+     "chromium-bidi": "0.11.0",
+     "cosmiconfig": "^9.0.0",
+     "devtools-protocol": "0.0.1367902",
+     "puppeteer-core": "23.11.1",
+     "typed-query-selector": "^2.12.0"
+    },
+    "deprecated": "< 24.15.0 is no longer supported",
+    "description": "A high-level API to control headless Chrome over the DevTools Protocol",
+    "dist": {
+     "integrity": "sha512-53uIX3KR5en8l7Vd8n5DUv90Ae9QDQsyIthaUFVzwV6yU750RjqRznEtNMBT20VthqAdemnJN+hxVdmMHKt7Zw==",
+     "tarball": "https://registry.npmjs.org/puppeteer/-/puppeteer-23.11.1.tgz"
+    },
+    "license": "Apache-2.0",
+    "main": "./lib/cjs/puppeteer/puppeteer.js",
+    "maintainers": [
+     {
+      "name": "mathias"
+     },
+     {
+      "name": "google-wombot"
+     }
+    ],
+    "name": "puppeteer",
+    "scripts": {
+     "build": "wireit",
+     "build:docs": "wireit",
+     "clean": "../../tools/clean.mjs",
+     "postinstall": "node install.mjs",
+     "prepack": "wireit"
+    },
+    "version": "23.11.1"
+   }
+  }
+ },
+ "spec": "puppeteer@23.11.1"
+}

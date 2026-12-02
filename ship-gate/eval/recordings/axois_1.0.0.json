@@ -1,0 +1,104 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"axois\"}, \"version\": \"1.0.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axois",
+        "purl": "pkg:npm/axois"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-wpfc-3w63-g4hm",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Malicious Package in axois"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axois",
+        "purl": "pkg:npm/axois"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {},
+     "id": "MAL-2025-15245",
+     "severity": [],
+     "summary": "Malicious code in axois (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:22Z",
+ "registry": {
+  "https://registry.npmjs.org/axois": {
+   "json": {
+    "_trimmed": "versions kept: 0.0.1-security; full packument had 1 versions",
+    "description": "security holding package",
+    "name": "axois",
+    "time": {
+     "0.0.1-security": "2019-08-29T17:20:17.725Z",
+     "1.0.0": "2019-08-29T17:19:41.090Z"
+    },
+    "versions": {
+     "0.0.1-security": {
+      "_npmUser": {
+       "name": "andreeleuterio"
+      },
+      "description": "security holding package",
+      "dist": {
+       "integrity": "sha512-8Nui4fwwyxHfjAfpDlg3Jt66EJA4i1D1eJch3D+wM/Oe+qhpyp7yfiszko/O5/adYu20wc37RG9/Eg8QIJHcvA==",
+       "tarball": "https://registry.npmjs.org/axois/-/axois-0.0.1-security.tgz"
+      },
+      "maintainers": [
+       {
+        "name": "andreeleuterio"
+       }
+      ],
+      "name": "axois",
+      "version": "0.0.1-security"
+     }
+    }
+   }
+  }
+ },
+ "spec": "axois@1.0.0"
+}

@@ -1,0 +1,103 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"node-ipc\"}, \"version\": \"10.1.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "node-ipc",
+        "purl": "pkg:npm/node-ipc"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "10.1.1"
+          },
+          {
+           "fixed": "10.1.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-23812"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506",
+       "CWE-94"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-97m3-w2cp-4xx6",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Embedded Malicious Code in node-ipc"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:18Z",
+ "registry": {
+  "https://registry.npmjs.org/node-ipc": {
+   "json": {
+    "_trimmed": "versions kept: 10.1.0; full packument had 76 versions",
+    "description": "Fast local and network IPC with Node.js-only JavaScript and aligned dependency-free Rust and C# implementations.",
+    "name": "node-ipc",
+    "time": {
+     "10.1.0": "2021-09-15T18:26:43.784Z",
+     "10.1.1": "2022-03-07T11:03:59.179Z"
+    },
+    "versions": {
+     "10.1.0": {
+      "_npmUser": {
+       "name": "riaevangelist"
+      },
+      "dependencies": {
+       "event-pubsub": "5.0.3",
+       "js-message": "1.0.7",
+       "js-queue": "2.0.2",
+       "strong-type": "^1.0.1"
+      },
+      "description": "A nodejs module for local and remote Inter Process Communication (IPC), Neural Networking, and able to facilitate machine learning.",
+      "dist": {
+       "integrity": "sha512-JBHRlMU8xAoo1kPtcvlBAa/6OBi/FUZoO/NbZf63q5Fe8q2aDhVJFryBFSq5T3E7EM13NnAUyEYk1b0IF6QV3Q==",
+       "tarball": "https://registry.npmjs.org/node-ipc/-/node-ipc-10.1.0.tgz"
+      },
+      "license": "MIT",
+      "main": "node-ipc.cjs",
+      "maintainers": [
+       {
+        "name": "alansikora"
+       },
+       {
+        "name": "rsp"
+       },
+       {
+        "name": "mostafa-samir"
+       }
+      ],
+      "name": "node-ipc",
+      "scripts": {
+       "coverage": "echo 'See your coverage report at http://localhost:8080' && node-http-server port=8080 root=./coverage/",
+       "prepare": "esbuild node-ipc.js --bundle --format=cjs --target=es2018 --platform=node --outfile=node-ipc.cjs",
+       "test": "npm i && c8 -r lcov -r html node test/CI.js && c8 report && node ./lcov.js"
+      },
+      "version": "10.1.0"
+     }
+    }
+   }
+  }
+ },
+ "spec": "node-ipc@10.1.1"
+}

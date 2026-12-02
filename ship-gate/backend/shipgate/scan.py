@@ -175,3 +175,51 @@ def _reachable(files: dict[str, str], scripts: dict) -> set[str]:
             if candidate in files:
                 stack.append(candidate)
     return seen
+
+
+# Selective read for the live registry line. Big packages (lodash has about 1,050 files) trip MAX_MEMBERS in
+# scan_tarball. Install-code analysis only needs package.json and the files the install scripts name, so this
+# walks the headers with wider caps and decompresses only those files. Never extracts, never executes.
+SELECT_MAX_MEMBERS = 20000
+SELECT_MAX_DECLARED = 200 * 1024 * 1024
+
+
+def read_install_files(data: bytes, wanted: set[str]) -> tuple[dict[str, str], str]:
+    """({path without the top folder: text}, problem). problem is "" when the read was safe.
+
+    A link, a path that escapes, an oversize file or a broken archive among the wanted files is a problem.
+    The caller holds on a problem; it never allows.
+    """
+    if len(data) > COMPRESSED_MAX:
+        return {}, f"compressed tarball is {len(data)} bytes, over the {COMPRESSED_MAX} byte cap"
+    texts: dict[str, str] = {}
+    declared = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tar:
+            for count, member in enumerate(tar, 1):
+                if count > SELECT_MAX_MEMBERS:
+                    return texts, f"tarball has over {SELECT_MAX_MEMBERS} members"
+                declared += max(member.size, 0)
+                if declared > SELECT_MAX_DECLARED:
+                    return texts, f"tarball declares over {SELECT_MAX_DECLARED} bytes"
+                raw = (member.name or "").replace("\\", "/")
+                parts = raw.split("/")
+                if raw.startswith("/") or ".." in parts:
+                    return texts, f"member path escapes the archive: {raw[:120]}"
+                inner = "/".join(parts[1:]) if len(parts) > 1 else raw
+                if inner not in wanted:
+                    continue
+                if member.issym() or member.islnk():
+                    return texts, f"archive contains a link at {inner[:120]}"
+                if not member.isfile():
+                    continue
+                if member.size > PER_FILE_MAX:
+                    return texts, f"{inner[:120]} is over the {PER_FILE_MAX} byte per-file cap"
+                handle = tar.extractfile(member)
+                blob = handle.read(PER_FILE_MAX + 1) if handle is not None else b""
+                if len(blob) > PER_FILE_MAX:
+                    return texts, f"{inner[:120]} is over the {PER_FILE_MAX} byte per-file cap"
+                texts[inner] = blob.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        return texts, f"tarball could not be read ({type(exc).__name__})"
+    return texts, ""

@@ -36,3 +36,37 @@ def test_demo_payments_is_live_npm_only_when_the_registry_flag_is_on(client, mon
     assert rows["ship demo-payments"]["data"] == "live npm"
     assert rows["ship demo-payments"]["replay"] is False
     assert rows["push content sensor-rules"]["data"] == "fixture"
+
+
+def test_release_lines_carry_a_short_title_and_package(client, monkeypatch):
+    monkeypatch.delenv("SHIPGATE_REGISTRY", raising=False)
+    rows = {row["line"]: row for row in client.get("/api/v1/release-lines").json()["lines"]}
+    for row in rows.values():
+        words = row["title"].split()
+        assert 2 <= len(words) <= 6, row["title"]
+    assert rows["ship demo-payments"]["package"].startswith("tzdata-lite@")
+
+
+def test_demo_line_names_the_live_package_when_the_registry_flag_is_on(client, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_REGISTRY", "live")
+    monkeypatch.delenv("SHIPGATE_DEMO_PACKAGE", raising=False)
+    rows = {row["line"]: row for row in client.get("/api/v1/release-lines").json()["lines"]}
+    assert rows["ship demo-payments"]["package"] == "esbuild@0.28.2"
+    health = client.get("/api/v1/health").json()
+    assert health["registry_live"] is True
+    assert health["demo_package"] == "esbuild@0.28.2"
+
+
+def test_health_says_registry_is_fixture_by_default(client, monkeypatch):
+    monkeypatch.delenv("SHIPGATE_REGISTRY", raising=False)
+    assert client.get("/api/v1/health").json()["registry_live"] is False
+
+
+def test_each_line_has_its_own_caption_and_a_passing_push_is_not_called_an_overflow(client, monkeypatch):
+    monkeypatch.delenv("SHIPGATE_REGISTRY", raising=False)
+    rows = {row["line"]: row for row in client.get("/api/v1/release-lines").json()["lines"]}
+    steady = rows["push config bot-features-steady"]["caption"]
+    assert "grew past" not in steady.lower()
+    assert rows["push config bot-features"]["caption"] == change_kinds.incident_class("config")
+    captions = [row["caption"] for row in rows.values()]
+    assert len(set(captions)) == len(captions)

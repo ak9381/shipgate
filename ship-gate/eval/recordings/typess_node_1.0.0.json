@@ -1,0 +1,14 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"@typess/node\"}, \"version\": \"1.0.0\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:25Z",
+ "registry": {
+  "https://registry.npmjs.org/@typess%2Fnode": {
+   "status": 404
+  }
+ },
+ "spec": "@typess/node@1.0.0"
+}

@@ -1,0 +1,75 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"lodahs\"}, \"version\": \"9.9.9\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodahs",
+        "purl": "pkg:npm/lodahs"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0.0.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2019-19771"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-hm6q-r2jc-cpqh",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "lodahs is malware"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodahs",
+        "purl": "pkg:npm/lodahs"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {},
+     "id": "MAL-2025-25502",
+     "severity": [],
+     "summary": "Malicious code in lodahs (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:26Z",
+ "registry": {},
+ "spec": "lodahs"
+}

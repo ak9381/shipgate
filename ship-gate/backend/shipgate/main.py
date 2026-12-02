@@ -111,6 +111,7 @@ class HealthIn(BaseModel):
 @app.get("/api/v1/health")
 def healthz() -> dict:
     from shipgate import live_relay as live
+    from shipgate import registry_live
     from shipgate.config import fixture_mutation_allowed
     from shipgate.reviewer import reviewer_label
 
@@ -128,6 +129,8 @@ def healthz() -> dict:
         "live_provider_label": "gemini-live" if live.live_enabled() and live.any_live_session() else "off",
         "live_sessions_started": live.sessions_started(),
         "advisory_mode": advisory_mode(),
+        "registry_live": registry_live.enabled(),
+        "demo_package": registry_live.demo_package() if registry_live.enabled() else "",
         "note": startup_banner(),
     }
 
@@ -222,6 +225,32 @@ def list_release_lines() -> dict:
     from shipgate.services import release_lines
 
     return {"lines": release_lines(), "note": "Replays use fictional fixture data."}
+
+
+@app.get("/api/v1/eval/latest")
+def eval_latest() -> dict:
+    """Latest package eval scorecard (ship-gate/eval/results/latest.json). Read only: runs nothing."""
+    default = Path(__file__).resolve().parents[2] / "eval" / "results" / "latest.json"
+    path = Path(os.environ.get("SHIPGATE_EVAL_RESULTS") or default)
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"available": False, "reason": "no eval result on this server; run ship-gate/eval/run_eval.py"}
+    if not isinstance(result, dict):
+        return {"available": False, "reason": "eval result is not an object"}
+    rows = [
+        {key: row.get(key) for key in ("group", "spec", "expected", "decision", "passed", "why", "fired", "kinds", "headline", "lookup_ms", "checks")}
+        for row in result.get("rows") or []
+        if isinstance(row, dict)
+    ]
+    return {
+        "available": True,
+        "mode": result.get("mode"),
+        "run_at": result.get("run_at"),
+        "summary": result.get("summary"),
+        "rows": rows,
+        "note": "Graders are code. Cases run the install line with SHIPGATE_LLM=fake (not Gemini).",
+    }
 
 
 @app.get("/api/v1/latency/decisions")

@@ -69,7 +69,7 @@ def check_install_scripts(body: dict) -> dict:
             "2",
             "install scripts",
             "hold",
-            "install-time script or native build step needs a person: " + ", ".join(hooks + suspicious + (["native"] if native else [])),
+            "install-time script or native build step needs a person: " + ", ".join(dict.fromkeys(hooks + suspicious + (["native"] if native else []))),
         )
     return _check("2", "install scripts", "allow", "no install-time script or native build step")
 
@@ -81,7 +81,8 @@ def check_typosquat(body: dict) -> dict:
     compared = name.split(":")[-1] if body.get("ecosystem") in {"maven", "gradle"} and ":" in name else name
     found = typosquat(compared)
     if found:
-        return _check("3", "typosquat", "hold", found.summary)
+        # A lookalike holds, and the reviewer floor refuses every spoken reason for it.
+        return _check("3", "typosquat", "hold", f"Name looks like {found.detail} ({found.summary}).")
     return _check("3", "typosquat", "allow", "name is not a near miss of a popular package")
 
 
@@ -94,6 +95,9 @@ def check_maintainer_and_young_dependency(body: dict, now: datetime) -> dict:
         return _check("4", "maintainer change", "hold", "publisher changed from the previous release")
     for dep in body.get("added_dependencies") or []:
         hours = _age_hours(dep.get("published_at"), now)
+        if hours is None and body.get("registry_read_at"):
+            # Live registry: the added dependency's own publish time is not read. A person checks it.
+            return _check("4", "maintainer change", "hold", f"update adds {str(dep.get('name') or 'a dependency')[:100]}; its publish time was not read, so a person checks it")
         if hours is None:
             return _check("4", "maintainer change", "block", "an added dependency has no publish time; fail closed")
         if hours < 24 * 7:
@@ -101,7 +105,62 @@ def check_maintainer_and_young_dependency(body: dict, now: datetime) -> dict:
     return _check("4", "maintainer change", "allow", "publisher is unchanged and added dependencies are not days old")
 
 
+def _osv_rows(body: dict) -> tuple[list[dict] | None, str]:
+    """One OSV.dev read per package body, shared by checks 5 and 11. (rows, "") or (None, error)."""
+    cached = body.get("_osv_live")
+    if isinstance(cached, dict):
+        return cached.get("rows"), str(cached.get("error") or "")
+    from shipgate import registry_live
+    from shipgate.advisories import OSVError, osv_query
+
+    name, version = str(body["package_name"]), str(body["version"])
+    ecosystem = str(body.get("ecosystem") or "npm")
+    read_at = registry_live.now().astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        rows, error = osv_query(ecosystem, name, version), ""
+    except OSVError as exc:
+        rows, error = None, str(exc)
+    body["_osv_live"] = {"rows": rows, "error": error, "read_at": read_at}
+    return rows, error
+
+
+def _osv_check(number: str, name: str, decision: str, reason: str, body: dict) -> dict:
+    item = _check(number, name, decision, reason, live=True)
+    read_at = str((body.get("_osv_live") or {}).get("read_at") or "")
+    item["source"] = f"OSV, live, read {read_at}" if read_at else "OSV, live"
+    return item
+
+
+def _fixed_sentence(rows: list[dict], version: str) -> str:
+    """'Fixed in 4.17.21.' The lowest fixed version above this one that clears every listed record."""
+    from shipgate.registry_live import _version_key
+
+    current = _version_key(version)
+    needed = []
+    for row in rows:
+        above = sorted((item for item in row.get("fixed") or [] if _version_key(item) > current), key=_version_key)
+        if not above:
+            return "OSV names no fixed version for at least one of them."
+        needed.append(above[0])
+    return f"Fixed in {max(needed, key=_version_key)}." if needed else ""
+
+
 def check_malicious_advisory(body: dict) -> dict:
+    if _osv_live(body):
+        # Live registry mode: OSV MAL- records and GHSA malware records (CWE-506) block. Read only.
+        name = f"{body['package_name']}@{body['version']}"
+        rows, error = _osv_rows(body)
+        if rows is None:
+            return _osv_check("5", "malicious advisory", "hold", f"malicious-package lookup failed ({error}); fail closed", body)
+        bad = sorted((row for row in rows if row.get("malicious")), key=lambda row: (not row["id"].startswith("MAL-"), row["id"]))
+        if not bad:
+            return _osv_check("5", "malicious advisory", "allow", f"OSV lists no malicious-package record for {name}", body)
+        first = bad[0]
+        more = f" Also {', '.join(row['id'] for row in bad[1:4])}." if len(bad) > 1 else ""
+        summary = f" {first['summary'].rstrip('.')}." if first.get("summary") else ""
+        item = _osv_check("5", "malicious advisory", "block", f"OSV marks {name} as malicious ({first['id']}).{summary}{more} Blocked.", body)
+        item["advisories"] = bad[:20]
+        return item
     live = os.environ.get("SHIPGATE_ADVISORY_MODE", "fixture").strip().lower() == "live"
     if live:
         return _check(
@@ -184,7 +243,20 @@ def check_install_code(body: dict) -> dict:
     Any signal holds for a person (rule 6). No signal and readable code allows this one check.
     A missing excerpt still blocks.
     """
+    if body.get("install_code") == "none":
+        return _check("8", "install code", "allow", "package runs no code at install time (no preinstall, install or postinstall script)")
+    if "source_excerpt" not in body and body.get("install_command_only"):
+        command = str(body["install_command_only"])[:200]
+        return _check(
+            "8",
+            "install code",
+            "hold",
+            f"Install runs a command, not a file in this package ({command}). There is no install code here to read. A person decides.",
+        )
     if "source_excerpt" not in body:
+        if body.get("tarball_unreadable"):
+            # The tarball was fetched or tried but not read safely. A person decides; it never allows.
+            return _check("8", "install code", "hold", f"install code was not read: {body['tarball_unreadable']}")
         return _check("8", "install code", "block", "source excerpt was not supplied; fail closed")
     from shipgate.static_rules import analyse_install_code
 
@@ -426,6 +498,8 @@ def check_source_tarball(body: dict) -> dict:
 
 
 def check_manifest_confusion(body: dict) -> dict:
+    if "published_metadata" in body and "tarball_metadata" not in body and body.get("tarball_unreadable"):
+        return _check("e9", "manifest confusion", "hold", f"packed package.json was not read: {body['tarball_unreadable']}")
     if "published_metadata" not in body or "tarball_metadata" not in body:
         return _check("e9", "manifest confusion", "block", "published metadata and tarball metadata were not both supplied; fail closed")
     if body.get("published_metadata") != body.get("tarball_metadata"):
@@ -438,21 +512,33 @@ def check_known_vulns(body: dict) -> dict:
 
     if registry_live.enabled() and body.get("package_name") and body.get("version"):
         # SHIPGATE_REGISTRY=live: ask OSV.dev for this exact coordinate. Read only. Any error holds.
-        from shipgate.advisories import OSVError, osv_query
-
+        # Malicious records are check 5's. Critical (GHSA label or CVSS 3 >= 9.0) blocks; the rest hold.
         name, version = str(body["package_name"]), str(body["version"])
-        ecosystem = str(body.get("ecosystem") or "npm")
-        try:
-            vulns = osv_query(ecosystem, name, version)
-        except OSVError as exc:
-            return _check("11", "known vulns", "hold", f"advisory lookup failed ({exc}); fail closed", live=True)
+        rows, error = _osv_rows(body)
+        if rows is None:
+            return _osv_check("11", "known vulns", "hold", f"advisory lookup failed ({error}); fail closed", body)
+        malicious = [row for row in rows if row.get("malicious")]
+        vulns = [row for row in rows if not row.get("malicious")]
         if not vulns:
-            return _check("11", "known vulns", "allow", f"OSV lists no known vulnerability for {name}@{version}", live=True)
+            if malicious:
+                return _osv_check("11", "known vulns", "allow", f"OSV lists no known vulnerability for {name}@{version} apart from the malicious-package record in check 5", body)
+            return _osv_check("11", "known vulns", "allow", f"OSV lists no known vulnerability for {name}@{version}", body)
         cves = sorted({alias for item in vulns for alias in item["aliases"] if alias.startswith("CVE-")})
         named = cves or sorted(item["id"] for item in vulns)
-        shown = ", ".join(named[:3]) + (f" and {len(named) - 3} more" if len(named) > 3 else "")
+        shown = ", ".join(named[:4]) + (f" and {len(named) - 4} more" if len(named) > 4 else "")
         noun = "vulnerability" if len(vulns) == 1 else "vulnerabilities"
-        item = _check("11", "known vulns", "hold", f"OSV lists {len(vulns)} known {noun} for {name}@{version}: {shown}.", live=True)
+        critical = [row for row in vulns if row.get("severity") == "critical" or (row.get("cvss") or 0) >= 9.0]
+        reason = f"OSV lists {len(vulns)} known {noun} for {name}@{version}: {shown}."
+        if critical:
+            first = critical[0]
+            ident = next((alias for alias in first["aliases"] if alias.startswith("CVE-")), first["id"])
+            reason += f" {len(critical)} critical, including {ident}."
+        fixed = _fixed_sentence(vulns, version)
+        if fixed:
+            reason += " " + fixed
+        if critical:
+            reason += " Blocked."
+        item = _osv_check("11", "known vulns", "block" if critical else "hold", reason, body)
         item["advisories"] = vulns[:20]
         return item
     live = os.environ.get("SHIPGATE_ADVISORY_MODE", "fixture").strip().lower() == "live"

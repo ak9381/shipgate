@@ -69,7 +69,8 @@ def _live_state(name: str, spec: str) -> dict:
         reason = str(exc) if isinstance(exc, registry_live.RegistryError) else type(exc).__name__
         body["package_name"] = spec.rsplit("@", 1)[0] if spec.rfind("@") > 0 else spec
         body["version"] = spec.rsplit("@", 1)[1] if spec.rfind("@") > 0 else ""
-        body["registry_failed"] = f"registry lookup failed: {reason}"
+        # A removed version or package is one plain sentence. Anything else keeps the "registry lookup failed" prefix.
+        body["registry_failed"] = reason if isinstance(exc, registry_live.Unpublished) else f"registry lookup failed: {reason}"
     body["line"] = name
     body["ok"] = True
     body["live"] = False
@@ -107,6 +108,33 @@ DEMO_LINES = (
 )
 
 
+# Short titles for the replay menu: four to six words each. The incident class stays a separate field.
+LINE_TITLES = {
+    "ship demo-payments": "Payments release with new package",
+    "install lodahs": "Lookalike package name",
+    "push config bot-features": "Feature file doubles past limit",
+    "push config bot-features-steady": "Feature file inside limits",
+    "push content sensor-rules": "Content fields do not match",
+    "ship web-checkout": "Page loads a new script host",
+}
+
+
+def _line_package(name: str) -> str:
+    """Package the line releases: the live demo package when the registry flag is on, else the fixture's."""
+    spec = _live_spec(name)
+    if spec:
+        return spec
+    line = SERVICE_LINES.get(name)
+    if not line:
+        return ""
+    try:
+        body = json.loads(line[1].read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    package, version = body.get("package_name"), body.get("version")
+    return f"{package}@{version}" if package and version else str(package or "")
+
+
 def release_lines() -> list[dict]:
     """Each demo line with its change kind, incident class and data source. Never opens a gate."""
     from shipgate import change_kinds, registry_live
@@ -130,6 +158,9 @@ def release_lines() -> list[dict]:
                 "incident_class": change_kinds.incident_class(kind),
                 "data": "live npm" if live else "fixture",
                 "replay": not live and name != "demo-payments",
+                "title": LINE_TITLES.get(line, change_kinds.parse_line(name)[1]),
+                "caption": change_kinds.line_caption(line, kind),
+                "package": _line_package(name),
             }
         )
     return rows
@@ -162,7 +193,7 @@ def begin_release(text: str) -> dict:
         failed = str(body["registry_failed"])
         report = {
             "decision": "block",
-            "checks": [{"id": "registry", "name": "registry lookup", "decision": "block", "reason": failed, "live": True}],
+            "checks": _failed_lookup_checks(body, failed),
             "identity_sha256": "",
         }
         source = {"kind": "live", "label": "npm registry, live, lookup failed", "chip": "live npm", "read_at": "", "package": str(body.get("package_spec") or "")}
@@ -183,6 +214,8 @@ def begin_release(text: str) -> dict:
             source = {"kind": "fixture", "label": FIXTURE_SOURCE, "chip": "fixture", "read_at": "", "package": f"{body.get('package_name')}@{body.get('version')}"}
     for item in report["checks"]:
         live_check = live_registry and (item.get("id") in registry_live.LIVE_CHECK_IDS or item.get("id") == "registry")
+        if str(item.get("source") or "").startswith("OSV"):
+            continue  # checks 5 and 11 read OSV.dev, not the npm registry or a fixture, and carry their own label
         item["source"] = source["label"] if live_check else FIXTURE_SOURCE
     meta = {"service": service, "phase": "release"}
     if live_registry and not body.get("registry_failed"):
@@ -205,17 +238,47 @@ def begin_release(text: str) -> dict:
     )
 
 
+def _failed_lookup_checks(body: dict, failed: str) -> list[dict]:
+    """The registry read failed, so the gate blocks. OSV and the lookalike check still run, so the phone says why.
+
+    Order: an OSV malicious record first, then the registry sentence, the lookalike, and known vulns.
+    The extra checks can only add reasons. The decision stays block.
+    """
+    from shipgate import registry_live
+    from shipgate.preinstall import check_known_vulns, check_malicious_advisory, check_typosquat
+
+    registry = {"id": "registry", "name": "registry lookup", "decision": "block", "reason": failed, "live": True}
+    try:
+        name, version = registry_live.parse_spec(str(body.get("package_spec") or ""))
+    except registry_live.RegistryError:
+        return [registry]
+    subject = {"ecosystem": "npm", "package_name": name, "version": version}
+    malicious = check_malicious_advisory(subject)
+    lookalike = check_typosquat(subject)
+    vulns = check_known_vulns(subject)
+    first = [malicious] if malicious["decision"] == "block" else []
+    rest = [] if first else [malicious]
+    return first + [registry, lookalike, vulns] + rest
+
+
 def _headline(checks: list[dict]) -> str:
-    """The one plain sentence for the phone, from the first new change-type check that did not allow."""
+    """The one plain sentence for the phone, from the first new change-type check that did not allow.
+
+    Live registry gates then name an OSV malicious record, a removed version, a known vuln, or a lookalike.
+    """
     from shipgate.change_checks import NEW_IDS
 
     for wanted in ("block", "hold"):
         for item in checks:
             if item.get("id") in NEW_IDS and item.get("decision") == wanted:
                 return str(item.get("headline") or item.get("reason") or "")
-    for item in checks:
-        if item.get("id") == "11" and item.get("decision") != "allow":
-            return str(item.get("reason") or "")
+    live = any(item.get("live") for item in checks)
+    for wanted in ("5", "registry", "11", "3"):
+        for item in checks:
+            if item.get("id") != wanted or item.get("decision") == "allow":
+                continue
+            if wanted == "11" or live:
+                return str(item.get("reason") or "")
     return ""
 
 

@@ -313,27 +313,133 @@ def set_osv_fetcher(fetcher) -> None:
 
 
 def osv_query(ecosystem: str, name: str, version: str) -> list[dict]:
-    """Known vulns for one exact version: [{id, aliases, summary}]. Raises OSVError on any failure."""
+    """Known vulns for one exact version. Raises OSVError on any failure.
+
+    Each row: {id, aliases, summary, malicious, severity, cvss, fixed}. malicious is true for an OSV
+    MAL- record or a GHSA malware record (CWE-506, embedded malicious code). severity is the GHSA label
+    in lower case, or "critical"/"high"/... from a CVSS 3 vector when there is no label. fixed lists the
+    fixed versions OSV gives for this package.
+    """
     osv_ecosystem = OSV_ECOSYSTEMS.get(str(ecosystem).lower())
     if not osv_ecosystem:
         raise OSVError(f"ecosystem {ecosystem} is not mapped to OSV")
     payload = {"package": {"name": name, "ecosystem": osv_ecosystem}, "version": version}
-    try:
-        reply = (_osv_fetcher or _osv_post)(payload)
-    except OSVError:
-        raise
-    except Exception as exc:
-        raise OSVError(type(exc).__name__) from exc
-    if not isinstance(reply, dict):
-        raise OSVError("reply is not an object")
-    vulns = reply.get("vulns") or []
-    if not isinstance(vulns, list):
-        raise OSVError("reply has no vulns list")
+    vulns: list = []
+    for _page in range(OSV_MAX_PAGES):
+        try:
+            reply = (_osv_fetcher or _osv_post)(payload)
+        except OSVError:
+            raise
+        except Exception as exc:
+            raise OSVError(type(exc).__name__) from exc
+        if not isinstance(reply, dict):
+            raise OSVError("reply is not an object")
+        page = reply.get("vulns") or []
+        if not isinstance(page, list):
+            raise OSVError("reply has no vulns list")
+        vulns.extend(page)
+        token = reply.get("next_page_token")
+        if not token:
+            break
+        payload = {**payload, "page_token": str(token)}
+    else:
+        # More pages than we read: the list is incomplete. Fail closed.
+        raise OSVError("reply has more pages than the cap")
     found = []
     for item in vulns:
         if not isinstance(item, dict) or not item.get("id"):
             continue
         aliases = [str(alias)[:40] for alias in (item.get("aliases") or []) if isinstance(alias, str)]
-        # OSV text is untrusted data. Only ids and a clipped summary are kept.
-        found.append({"id": str(item["id"])[:40], "aliases": aliases, "summary": str(item.get("summary") or "")[:200]})
+        # OSV text is untrusted data. Only ids, a clipped summary and parsed numbers are kept.
+        found.append(
+            {
+                "id": str(item["id"])[:40],
+                "aliases": aliases,
+                "summary": str(item.get("summary") or "")[:200],
+                **_osv_grade(item, name),
+            }
+        )
     return found
+
+
+OSV_MAX_PAGES = 5
+MALWARE_CWES = {"CWE-506"}
+_CVSS3 = {
+    "AV": {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.2},
+    "AC": {"L": 0.77, "H": 0.44},
+    "UI": {"N": 0.85, "R": 0.62},
+    "CIA": {"H": 0.56, "L": 0.22, "N": 0.0},
+}
+
+
+def _roundup(value: float) -> float:
+    """CVSS 3.1 Roundup: the smallest number with one decimal that is >= value."""
+    whole = round(value * 100000)
+    if whole % 10000 == 0:
+        return whole / 100000.0
+    return (whole // 10000 + 1) / 10.0
+
+
+def cvss3_base_score(vector: str) -> float | None:
+    """Base score from a CVSS 3.0 or 3.1 vector, per the FIRST spec. None for any other vector."""
+    text = str(vector or "")
+    if not text.startswith(("CVSS:3.0/", "CVSS:3.1/")):
+        return None
+    try:
+        parts = dict(part.split(":", 1) for part in text.split("/")[1:])
+        scope = parts["S"]
+        av, ac, ui = _CVSS3["AV"][parts["AV"]], _CVSS3["AC"][parts["AC"]], _CVSS3["UI"][parts["UI"]]
+        pr = {"N": 0.85, "L": 0.68 if scope == "C" else 0.62, "H": 0.5 if scope == "C" else 0.27}[parts["PR"]]
+        c, i, a = (_CVSS3["CIA"][parts[key]] for key in ("C", "I", "A"))
+    except (KeyError, ValueError):
+        return None
+    if scope not in {"U", "C"}:
+        return None
+    iss = 1 - (1 - c) * (1 - i) * (1 - a)
+    impact = 6.42 * iss if scope == "U" else 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15
+    exploit = 8.22 * av * ac * pr * ui
+    if impact <= 0:
+        return 0.0
+    total = impact + exploit if scope == "U" else 1.08 * (impact + exploit)
+    return _roundup(min(total, 10.0))
+
+
+def _band(score: float) -> str:
+    if score >= 9.0:
+        return "critical"
+    if score >= 7.0:
+        return "high"
+    if score >= 4.0:
+        return "moderate"
+    return "low" if score > 0 else ""
+
+
+def _osv_grade(item: dict, name: str) -> dict:
+    """malicious, severity, cvss and fixed versions for one OSV record. Missing fields stay empty."""
+    specific = item.get("database_specific") if isinstance(item.get("database_specific"), dict) else {}
+    cwes = {str(cwe) for cwe in (specific.get("cwe_ids") or []) if isinstance(cwe, str)}
+    malicious = str(item.get("id") or "").startswith("MAL-") or bool(cwes & MALWARE_CWES)
+    scores = [
+        score
+        for entry in (item.get("severity") or [])
+        if isinstance(entry, dict)
+        for score in [cvss3_base_score(str(entry.get("score") or ""))]
+        if score is not None
+    ]
+    cvss = max(scores) if scores else None
+    label = str(specific.get("severity") or "").strip().lower()
+    severity = label if label in {"critical", "high", "moderate", "medium", "low"} else (_band(cvss) if cvss is not None else "")
+    fixed: list[str] = []
+    for affected in item.get("affected") or []:
+        if not isinstance(affected, dict):
+            continue
+        package = affected.get("package") if isinstance(affected.get("package"), dict) else {}
+        if package and str(package.get("name") or "").lower() != str(name).lower():
+            continue
+        for rng in affected.get("ranges") or []:
+            for event in (rng.get("events") or []) if isinstance(rng, dict) else []:
+                if isinstance(event, dict) and event.get("fixed"):
+                    value = str(event["fixed"])[:40]
+                    if value not in fixed:
+                        fixed.append(value)
+    return {"malicious": malicious, "severity": severity, "cvss": cvss, "fixed": fixed}

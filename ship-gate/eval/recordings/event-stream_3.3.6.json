@@ -1,0 +1,116 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"event-stream\"}, \"version\": \"3.3.6\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "event-stream",
+        "purl": "pkg:npm/event-stream"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.3.6"
+          },
+          {
+           "fixed": "4.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "flatmap-stream",
+        "purl": "pkg:npm/flatmap-stream"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-mh6f-8j2x-4483",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Critical severity vulnerability that affects event-stream and flatmap-stream"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:56Z",
+ "registry": {
+  "https://registry.npmjs.org/event-stream": {
+   "json": {
+    "_trimmed": "versions kept: 3.3.5; full packument had 84 versions",
+    "description": "construct pipes of streams of events",
+    "name": "event-stream",
+    "time": {
+     "3.3.5": "2018-09-05T05:27:47.219Z",
+     "3.3.6": "2018-09-09T08:28:59.503Z"
+    },
+    "versions": {
+     "3.3.5": {
+      "_npmUser": {
+       "name": "right9ctrl"
+      },
+      "dependencies": {
+       "duplexer": "^0.1.1",
+       "from": "^0.1.7",
+       "map-stream": "0.0.7",
+       "pause-stream": "^0.0.11",
+       "split": "^1.0.1",
+       "stream-combiner": "^0.2.2",
+       "through": "^2.3.8"
+      },
+      "description": "construct pipes of streams of events",
+      "dist": {
+       "integrity": "sha512-vyibDcu5JL20Me1fP734QBH/kenBGLZap2n0+XXM7mvuUPzJ20Ydqj1aKcIeMdri1p+PU+4yAKugjN8KCVst+g==",
+       "tarball": "https://registry.npmjs.org/event-stream/-/event-stream-3.3.5.tgz"
+      },
+      "license": "MIT",
+      "maintainers": [
+       {
+        "name": "dominictarr"
+       },
+       {
+        "name": "right9ctrl"
+       }
+      ],
+      "name": "event-stream",
+      "scripts": {
+       "prepublish": "npm ls && npm test",
+       "test": "asynct test/",
+       "test_tap": "set -e; for t in test/*.js; do node $t; done"
+      },
+      "version": "3.3.5"
+     }
+    }
+   }
+  }
+ },
+ "spec": "event-stream@3.3.6"
+}

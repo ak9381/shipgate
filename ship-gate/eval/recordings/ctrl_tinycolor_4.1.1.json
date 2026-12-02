@@ -1,0 +1,87 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"@ctrl/tinycolor\"}, \"version\": \"4.1.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@ctrl/tinycolor",
+        "purl": "pkg:npm/%40ctrl/tinycolor"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.1.1"
+          },
+          {
+           "last_affected": "4.1.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "GHSA-qjqf-7j6f-82c4"
+     ],
+     "database_specific": {},
+     "id": "MAL-2025-47141",
+     "severity": [],
+     "summary": "Malicious code in @ctrl/tinycolor (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:09Z",
+ "registry": {
+  "https://registry.npmjs.org/@ctrl%2Ftinycolor": {
+   "json": {
+    "_trimmed": "versions kept: 4.1.0; full packument had 54 versions",
+    "description": "Fast, small color manipulation and conversion for JavaScript",
+    "name": "@ctrl/tinycolor",
+    "time": {
+     "4.1.0": "2024-04-13T19:04:45.788Z",
+     "4.1.1": "2025-09-15T19:52:46.624Z"
+    },
+    "versions": {
+     "4.1.0": {
+      "_npmUser": {
+       "name": "scttcper"
+      },
+      "description": "Fast, small color manipulation and conversion for JavaScript",
+      "dist": {
+       "integrity": "sha512-WyOx8cJQ+FQus4Mm4uPIZA64gbk3Wxh0so5Lcii0aJifqwoVOlfFtorjLE0Hen4OYyHZMXDWqMmaQemBhgxFRQ==",
+       "tarball": "https://registry.npmjs.org/@ctrl/tinycolor/-/tinycolor-4.1.0.tgz"
+      },
+      "license": "MIT",
+      "main": "dist/public_api.js",
+      "maintainers": [
+       {
+        "name": "scttcper"
+       }
+      ],
+      "name": "@ctrl/tinycolor",
+      "scripts": {
+       "build": "del-cli dist && tsc -p tsconfig.build.json && tsc -p tsconfig.module.json && ts-node build",
+       "demo:build": "npm run build --workspace=demo",
+       "demo:watch": "npm run dev --workspace=demo",
+       "docs:build": "typedoc --out demo/dist/docs --hideGenerator --tsconfig tsconfig.build.json src/public_api.ts",
+       "lint": "eslint --ext .js,.ts, .",
+       "lint:fix": "eslint --fix --ext .js,.ts, .",
+       "prepare": "npm run build",
+       "test": "vitest run",
+       "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile=./junit.xml",
+       "test:watch": "vitest"
+      },
+      "version": "4.1.0"
+     }
+    }
+   }
+  }
+ },
+ "spec": "@ctrl/tinycolor@4.1.1"
+}

@@ -10,6 +10,7 @@ from shipgate.high_impact import SCOPED, UNSCOPED
 from shipgate.models import Finding
 
 POPULAR = UNSCOPED + SCOPED
+SCOPED_POPULAR = tuple(name for name in SCOPED if name.startswith("@") and "/" in name)
 
 HOOK_KEYS = {"preinstall", "install", "postinstall", "prepare"}
 SUSPICIOUS = (
@@ -122,6 +123,24 @@ def typosquat(name: str) -> Finding | None:
                 f"{name} is Damerau-Levenshtein {distance} from {popular}",
                 popular,
             )
+    return _scope_confusion(raw, scope, candidate)
+
+
+def _scope_confusion(raw: str, scope: str, candidate: str) -> Finding | None:
+    """@typess/node or types-node for @types/node: a near-miss scope, or the scope folded into the name."""
+    for popular in SCOPED_POPULAR:
+        if raw.lower() == popular:
+            return None
+        popular_scope, popular_base = popular.split("/", 1)
+        if scope:
+            base = raw.split("/", 1)[1].lower()
+            if base != popular_base or scope.lower() == popular_scope:
+                continue
+            distance = damerau(canonicalize(scope[1:]), canonicalize(popular_scope[1:]))
+            if 0 < distance <= 1:
+                return Finding("typosquat", "high", f"{raw} has a scope one edit from {popular_scope}", popular)
+        elif candidate == canonicalize(popular_scope[1:] + popular_base):
+            return Finding("typosquat", "high", f"{raw} folds the scope of {popular} into the name", popular)
     return None
 
 

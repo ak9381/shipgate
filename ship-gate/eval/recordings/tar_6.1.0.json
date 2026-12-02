@@ -1,0 +1,1513 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"tar\"}, \"version\": \"6.1.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.19"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-59873"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-770"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-23hp-3jrh-7fpw",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:H",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Decompression/parse DoS via unlimited input"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-24842"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-34x7-hfp2-rc4v",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:H/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "node-tar Vulnerable to Arbitrary File Creation/Overwrite via Hardlink Path Traversal"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "3.2.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.4.14"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0"
+          },
+          {
+           "fixed": "5.0.6"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.1.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-32804"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-3jfq-g458-7qm9",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Arbitrary File Creation/Overwrite due to insufficient absolute path sanitization"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.4.18"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0"
+          },
+          {
+           "fixed": "5.0.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.1.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-37713"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-5955-9wpr-37jh",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Arbitrary File Creation/Overwrite on Windows via insufficient relative path sanitization"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140240"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-401",
+       "CWE-407",
+       "CWE-770"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-7c32-79xj-j3jp",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: A small archive exhausts memory or CPU through path-reservation bookkeeping"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.8"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-26960"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-83g3-92jg-28cx",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Arbitrary File Read/Write via Hardlink Target Escape Through Symlink Chain in node-tar Extraction"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-23745"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-8qq5-rm4j-mr97",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:A/VC:H/VI:L/VA:N/SC:H/SI:L/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar is Vulnerable to Arbitrary File Overwrite and Symlink Poisoning via Insufficient Path Sanitization"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.18"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-59874"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-835"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-8x88-c5mf-7j5w",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Negative tar entry size causes infinite loop in archive replace"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.11"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-31802"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-9ppj-qmqm-q256",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:H/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar Symlink Path Traversal via Drive-Relative Linkpath"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.0.0"
+          },
+          {
+           "fixed": "4.4.16"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0"
+          },
+          {
+           "fixed": "5.0.8"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.1.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-37701"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-9r2w-394v-53qc",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Arbitrary File Creation/Overwrite via insufficient symlink protection due to directory cache poisoning using symbolic links"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "node-tar",
+        "purl": "pkg:npm/node-tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "6.2.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "6.2.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2024-28863"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-400"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-f5x3-32g6-xq36",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Denial of service while parsing a tar file due to lack of folders count validation"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140239"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-20",
+       "CWE-345"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-ffhw-4r4q-5cwv",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:H/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Global PAX extended header injects attacker-controlled linkpath into tar.Parser entries, bypassing strict-mode validation"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140247"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-gvrf-jx37-rjv5",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:H/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Symlink linkpath escape check is lexical: '..' after an in-archive symlink creates symlinks outside the extraction directory"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.17"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-59875"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-248"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-gvwx-54wh-qm9j",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "node-tar: Uncaught Exception DoS via NUL byte in PAX path/linkpath records"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140246"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-hqgx-p3r3-2cfg",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:H/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: SymbolicLink extraction escapes the extraction directory on non-Windows hosts via a backslash separator differential"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140244"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-mhqm-9wj8-w7r4",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:H/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Symlink containment bypass via nested symlink + '..' (lexical linkpath check)"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140238"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-93"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-mpg7-vg3p-wc3m",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:H/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Newline injection in PAX extended-header records enables entry-attribute forgery (path overwrite \u2192 npm postinstall RCE on Windows)"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-29786"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-qffp-2rhf-9h96",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:N/VI:H/VA:L/SC:N/SI:H/SA:L",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "tar has Hardlink Path Traversal via Drive-Relative Linkpath"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.0.0"
+          },
+          {
+           "fixed": "4.4.18"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0"
+          },
+          {
+           "fixed": "5.0.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.1.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-37712"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-qq89-hq3f-393p",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Arbitrary File Creation/Overwrite via insufficient symlink protection due to directory cache poisoning using symbolic links"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140236"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-436"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-qv2w-fc3h-pm27",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:L/VI:H/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Archive framing differential from PAX size still being applied to GNU/PAX meta entries via ReadEntry and related size/precedence inconsistencies"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.21"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-73566"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-400",
+       "CWE-674"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-r292-9mhp-454m",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "node-tar: Uncontrolled recursion in mapHas/filesFilter allows uncatchable stack-overflow DoS via crafted long-path tar with member selection"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.0.0"
+          },
+          {
+           "fixed": "3.2.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.4.15"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0"
+          },
+          {
+           "fixed": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.1.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-32803"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-23",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-r628-mhmh-qjhw",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:L/AC:L/PR:N/UI:R/S:C/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Arbitrary File Creation/Overwrite via insufficient symlink protection due to directory cache poisoning"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.4"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-23950"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-176",
+       "CWE-367"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-r6q2-hw4h-h46w",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:H/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Race Condition in node-tar Path Reservations via Unicode Ligature Collisions on macOS APFS"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.16"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-53655"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-436"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-vmf3-w455-68vh",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:N/VC:N/VI:H/VA:N/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar applies PAX size override to intermediary GNU long-name/long-link headers, causing tar parser interpretation differential (file smuggling)"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "7.5.18"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-59871"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-704"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-w8wr-v893-vjvp",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "node-tar: Process crash via PAX numeric path type confusion"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "tar",
+        "purl": "pkg:npm/tar"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "8.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140234"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-158"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-wpwg-r92p-fjjh",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:N/VI:L/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "node-tar: Incomplete NUL-byte truncation in ustar, GNU, and PAX names causes name differentials and async crashes"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:54Z",
+ "registry": {
+  "https://registry.npmjs.org/tar": {
+   "json": {
+    "_trimmed": "versions kept: 6.1.0, 6.0.5; full packument had 161 versions",
+    "description": "tar for JavaScript",
+    "name": "tar",
+    "time": {
+     "6.0.5": "2020-08-14T22:44:10.304Z",
+     "6.1.0": "2021-01-07T19:22:17.608Z"
+    },
+    "versions": {
+     "6.0.5": {
+      "_npmUser": {
+       "name": "isaacs"
+      },
+      "dependencies": {
+       "chownr": "^2.0.0",
+       "fs-minipass": "^2.0.0",
+       "minipass": "^3.0.0",
+       "minizlib": "^2.1.1",
+       "mkdirp": "^1.0.3",
+       "yallist": "^4.0.0"
+      },
+      "deprecated": "Old versions of tar are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting <email removed>",
+      "description": "tar for node",
+      "dist": {
+       "integrity": "sha512-0b4HOimQHj9nXNEAA7zWwMM91Zhhba3pspja6sQbgTpynOJf+bkjBnfybNYzbpLbnwXnbyB4LOREvlyXLkCHSg==",
+       "tarball": "https://registry.npmjs.org/tar/-/tar-6.0.5.tgz"
+      },
+      "license": "ISC",
+      "maintainers": [
+       {
+        "name": "adam_baldwin"
+       },
+       {
+        "name": "claudiahdz"
+       },
+       {
+        "name": "darcyclarke"
+       }
+      ],
+      "name": "tar",
+      "scripts": {
+       "bench": "for i in benchmarks/*/*.js; do echo $i; for j in {1..5}; do node $i || break; done; done",
+       "genparse": "node scripts/generate-parse-fixtures.js",
+       "postversion": "npm publish",
+       "prepublishOnly": "git push origin --follow-tags",
+       "preversion": "npm test",
+       "test": "tap"
+      },
+      "version": "6.0.5"
+     },
+     "6.1.0": {
+      "_npmUser": {
+       "name": "ruyadorno"
+      },
+      "dependencies": {
+       "chownr": "^2.0.0",
+       "fs-minipass": "^2.0.0",
+       "minipass": "^3.0.0",
+       "minizlib": "^2.1.1",
+       "mkdirp": "^1.0.3",
+       "yallist": "^4.0.0"
+      },
+      "deprecated": "Old versions of tar are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting <email removed>",
+      "description": "tar for node",
+      "dist": {
+       "integrity": "sha512-DUCttfhsnLCjwoDoFcI+B2iJgYa93vBnDUATYEeRx6sntCTdN01VnqsIuTlALXla/LWooNg0yEGeB+Y8WdFxGA==",
+       "tarball": "https://registry.npmjs.org/tar/-/tar-6.1.0.tgz"
+      },
+      "license": "ISC",
+      "maintainers": [
+       {
+        "name": "gar"
+       },
+       {
+        "name": "isaacs"
+       },
+       {
+        "name": "darcyclarke"
+       }
+      ],
+      "name": "tar",
+      "scripts": {
+       "bench": "for i in benchmarks/*/*.js; do echo $i; for j in {1..5}; do node $i || break; done; done",
+       "eslint": "eslint",
+       "genparse": "node scripts/generate-parse-fixtures.js",
+       "lint": "npm run eslint -- test lib",
+       "lintfix": "npm run lint -- --fix",
+       "posttest": "npm run lint",
+       "postversion": "npm publish",
+       "prepublishOnly": "git push origin --follow-tags",
+       "preversion": "npm test",
+       "test": "tap"
+      },
+      "version": "6.1.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/tar/-/tar-6.1.0.tgz": {
+   "original_bytes": 38470,
+   "original_members": 26,
+   "original_sha256": "37c644291f8dd504b05f22feb1d9848ffe507bb564c1487fd12e10b00f1ed5dd",
+   "tarball_b64": "H4sIALNiEGsC/+1VUU/bMBDuM7/CqnjY0OI0pbQabGjS9sLTHnjbNCQ3cRvTxLZsByjQ/76znTShiLdpL9wn0bTf3X13vjsHzfINW/NUxye9tUqO/jEmgPlsFp6Aw+d0Mcm675HPsvl0PiKT0X9AYx0zkH70PvF0RMiYNa5UZnxOxleWsZz8ouQ6L6uGO27IF/FNPFpa80vyoXROn6fpslJrGsn04/iTl5Cs5l4AmhmJgtvcCO2Eki1PVsoQqQoeHe64sa1xTjM6iazhWlnhlNmCwRcHnNvqoL0WLjgB1ZjKM74eCwWBpWyWNFd1KjX8QZIEMlIfAQG7IB3rsQNdbl2sTXe6kNx1NCgR00hSCbnPy234db7/1vId28VEK0kS4tVAYjn0XImHwwTeNUm8oavE8EGHvGuoa1DngVk3y0rYchDfMj9ltW3bB062JMqItZA+naoqdQ+dWtsubM2lZsaGfvs2krZrKRi4YY4nwewrdY3hFl4YXeiSy7z0cX7OgkCGwNTMbGx6kp6A6wUpFOF5qcixuAj7cOv9njJKz3bBGHIeC/L8TJaGs40nJY+f/SgLrrksQF3wwTxB916GNb6Z0km7UcCvbFILKTSz9rXxheX00PLoJxdjMprtLZtCGB14WFx62vFbVkHDwyLczILUoOK7H28UXavCtFrTPju4JmqVWAddqFvzrE/VL+LNgmaLQVwwJLpqYMaJqLUyrj3BdNof4aVbuJUhR7a/iq+ctFG1iJsBp3tTC96nsmCmCH5nw4bCQktnE6cSZgzbtoeCU+/72ji/YSv7uuVG1IatWn7R8/7uBp0Z/dwLwd3vVEBj3rfNG160dA5B+yFVIucynvDq+nt8IXEJhxoOrOvV5VeSDQa8ElXw+h29BEz6YXA5YI/CDfABf0JArLzbAgW3Gf7/JnU8DzwGwXnJ803S+YDdmYb7zEe7oxECgUAgEAgEAoFAIBAIBAKBQCAQCAQCgUAgEIj3jr+Y1GjNACgAAA=="
+  },
+  "https://registry.npmjs.org/tar/6.1.0": {
+   "json": {
+    "_npmUser": {
+     "name": "ruyadorno"
+    },
+    "dependencies": {
+     "chownr": "^2.0.0",
+     "fs-minipass": "^2.0.0",
+     "minipass": "^3.0.0",
+     "minizlib": "^2.1.1",
+     "mkdirp": "^1.0.3",
+     "yallist": "^4.0.0"
+    },
+    "deprecated": "Old versions of tar are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting <email removed>",
+    "description": "tar for node",
+    "dist": {
+     "integrity": "sha512-DUCttfhsnLCjwoDoFcI+B2iJgYa93vBnDUATYEeRx6sntCTdN01VnqsIuTlALXla/LWooNg0yEGeB+Y8WdFxGA==",
+     "tarball": "https://registry.npmjs.org/tar/-/tar-6.1.0.tgz"
+    },
+    "license": "ISC",
+    "maintainers": [
+     {
+      "name": "gar"
+     },
+     {
+      "name": "isaacs"
+     },
+     {
+      "name": "darcyclarke"
+     }
+    ],
+    "name": "tar",
+    "scripts": {
+     "bench": "for i in benchmarks/*/*.js; do echo $i; for j in {1..5}; do node $i || break; done; done",
+     "eslint": "eslint",
+     "genparse": "node scripts/generate-parse-fixtures.js",
+     "lint": "npm run eslint -- test lib",
+     "lintfix": "npm run lint -- --fix",
+     "posttest": "npm run lint",
+     "postversion": "npm publish",
+     "prepublishOnly": "git push origin --follow-tags",
+     "preversion": "npm test",
+     "test": "tap"
+    },
+    "version": "6.1.0"
+   }
+  }
+ },
+ "spec": "tar@6.1.0"
+}

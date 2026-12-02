@@ -319,8 +319,10 @@ def test_osv_live_lookup_holds_on_a_log4shell_coordinate(monkeypatch):
     advisories.set_osv_fetcher(fetch)
     found = check_known_vulns(dict(LOG4J))
     assert seen == [{"package": {"name": "org.apache.logging.log4j:log4j-core", "ecosystem": "Maven"}, "version": "2.14.1"}]
-    assert found["decision"] == "hold" and found["live"] is True
+    # Log4Shell is critical (GHSA label and CVSS 10.0), so the live check blocks rather than holds.
+    assert found["decision"] == "block" and found["live"] is True
     assert "CVE-2021-44228" in found["reason"]
+    assert "critical" in found["reason"]
     assert found["reason"].startswith("OSV lists 8 known vulnerabilities for org.apache.logging.log4j:log4j-core@2.14.1: CVE-2021-44228")
 
 

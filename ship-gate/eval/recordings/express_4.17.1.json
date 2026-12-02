@@ -1,0 +1,349 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"express\"}, \"version\": \"4.17.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "express",
+        "purl": "pkg:npm/express"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.20.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "express",
+        "purl": "pkg:npm/express"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0-alpha.1"
+          },
+          {
+           "fixed": "5.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2024-43796"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-79"
+      ],
+      "severity": "LOW"
+     },
+     "id": "GHSA-qw6h-vgh9-j6wx",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:L",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:P/VC:N/VI:N/VA:N/SC:L/SI:L/SA:L",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "express vulnerable to XSS via response.redirect()"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "express",
+        "purl": "pkg:npm/express"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.19.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "express",
+        "purl": "pkg:npm/express"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0-alpha.1"
+          },
+          {
+           "fixed": "5.0.0-beta.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2024-29041"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1286",
+       "CWE-601"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-rv95-896h-c2vc",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Express.js Open Redirect in malformed URLs"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:40Z",
+ "registry": {
+  "https://registry.npmjs.org/express": {
+   "json": {
+    "_trimmed": "versions kept: 4.17.1, 4.17.0; full packument had 290 versions",
+    "description": "Fast, unopinionated, minimalist web framework",
+    "name": "express",
+    "time": {
+     "4.17.0": "2019-05-17T01:57:40.690Z",
+     "4.17.1": "2019-05-26T04:25:34.606Z"
+    },
+    "versions": {
+     "4.17.0": {
+      "_npmUser": {
+       "name": "dougwilson"
+      },
+      "dependencies": {
+       "accepts": "~1.3.7",
+       "array-flatten": "1.1.1",
+       "body-parser": "1.19.0",
+       "content-disposition": "0.5.3",
+       "content-type": "~1.0.4",
+       "cookie": "0.4.0",
+       "cookie-signature": "1.0.6",
+       "debug": "2.6.9",
+       "depd": "~1.1.2",
+       "encodeurl": "~1.0.2",
+       "escape-html": "~1.0.3",
+       "etag": "~1.8.1",
+       "finalhandler": "~1.1.2",
+       "fresh": "0.5.2",
+       "merge-descriptors": "1.0.1",
+       "methods": "~1.1.2",
+       "on-finished": "~2.3.0",
+       "parseurl": "~1.3.3",
+       "path-to-regexp": "0.1.7",
+       "proxy-addr": "~2.0.5",
+       "qs": "6.7.0",
+       "range-parser": "~1.2.1",
+       "safe-buffer": "5.1.2",
+       "send": "0.17.1",
+       "serve-static": "1.14.1",
+       "setprototypeof": "1.1.1",
+       "statuses": "~1.5.0",
+       "type-is": "~1.6.18",
+       "utils-merge": "1.0.1",
+       "vary": "~1.1.2"
+      },
+      "description": "Fast, unopinionated, minimalist web framework",
+      "dist": {
+       "integrity": "sha512-1Z7/t3Z5ZnBG252gKUPyItc4xdeaA0X934ca2ewckAsVsw9EG71i++ZHZPYnus8g/s5Bty8IMpSVEuRkmwwPRQ==",
+       "tarball": "https://registry.npmjs.org/express/-/express-4.17.0.tgz"
+      },
+      "license": "MIT",
+      "maintainers": [
+       {
+        "name": "dougwilson"
+       },
+       {
+        "name": "jasnell"
+       },
+       {
+        "name": "mikeal"
+       }
+      ],
+      "name": "express",
+      "scripts": {
+       "lint": "eslint .",
+       "test": "mocha --require test/support/env --reporter spec --bail --check-leaks test/ test/acceptance/",
+       "test-ci": "istanbul cover node_modules/mocha/bin/_mocha --report lcovonly -- --require test/support/env --reporter spec --check-leaks test/ test/acceptance/",
+       "test-cov": "istanbul cover node_modules/mocha/bin/_mocha -- --require test/support/env --reporter dot --check-leaks test/ test/acceptance/",
+       "test-tap": "mocha --require test/support/env --reporter tap --check-leaks test/ test/acceptance/"
+      },
+      "version": "4.17.0"
+     },
+     "4.17.1": {
+      "_npmUser": {
+       "name": "dougwilson"
+      },
+      "dependencies": {
+       "accepts": "~1.3.7",
+       "array-flatten": "1.1.1",
+       "body-parser": "1.19.0",
+       "content-disposition": "0.5.3",
+       "content-type": "~1.0.4",
+       "cookie": "0.4.0",
+       "cookie-signature": "1.0.6",
+       "debug": "2.6.9",
+       "depd": "~1.1.2",
+       "encodeurl": "~1.0.2",
+       "escape-html": "~1.0.3",
+       "etag": "~1.8.1",
+       "finalhandler": "~1.1.2",
+       "fresh": "0.5.2",
+       "merge-descriptors": "1.0.1",
+       "methods": "~1.1.2",
+       "on-finished": "~2.3.0",
+       "parseurl": "~1.3.3",
+       "path-to-regexp": "0.1.7",
+       "proxy-addr": "~2.0.5",
+       "qs": "6.7.0",
+       "range-parser": "~1.2.1",
+       "safe-buffer": "5.1.2",
+       "send": "0.17.1",
+       "serve-static": "1.14.1",
+       "setprototypeof": "1.1.1",
+       "statuses": "~1.5.0",
+       "type-is": "~1.6.18",
+       "utils-merge": "1.0.1",
+       "vary": "~1.1.2"
+      },
+      "description": "Fast, unopinionated, minimalist web framework",
+      "dist": {
+       "integrity": "sha512-mHJ9O79RqluphRrcw2X/GTh3k9tVv8YcoyY4Kkh4WDMUYKRZUq0h1o0w2rrrxBqM7VoeUVqgb27xlEMXTnYt4g==",
+       "tarball": "https://registry.npmjs.org/express/-/express-4.17.1.tgz"
+      },
+      "license": "MIT",
+      "maintainers": [
+       {
+        "name": "dougwilson"
+       },
+       {
+        "name": "jasnell"
+       },
+       {
+        "name": "mikeal"
+       }
+      ],
+      "name": "express",
+      "scripts": {
+       "lint": "eslint .",
+       "test": "mocha --require test/support/env --reporter spec --bail --check-leaks test/ test/acceptance/",
+       "test-ci": "istanbul cover node_modules/mocha/bin/_mocha --report lcovonly -- --require test/support/env --reporter spec --check-leaks test/ test/acceptance/",
+       "test-cov": "istanbul cover node_modules/mocha/bin/_mocha -- --require test/support/env --reporter dot --check-leaks test/ test/acceptance/",
+       "test-tap": "mocha --require test/support/env --reporter tap --check-leaks test/ test/acceptance/"
+      },
+      "version": "4.17.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/express/-/express-4.17.1.tgz": {
+   "original_bytes": 54717,
+   "original_members": 16,
+   "original_sha256": "2600b551c4e3f56d1bd5e28505d4ecfe3e73e58cc3a0ad5be08c0bf395aa02a9",
+   "tarball_b64": "H4sIAKRiEGsC/+1WW2/bNhTOc34FkddGsmU7TlN4QYa0WxvsAjQFhmEYCko6lmhTpMqLE6Nof/sORd2c5KEZhj1s/B4s8pCH5/bx0DXNtrSASe2/8UZLcfQPY4pYLhbNF/HwezY/S7qxlyfJcj47ItOjfwFWG6rQ/NH/E5+PCTkRtIKTV+QE7msFWp+cOmEOOlOsNkwKt/YD1eaUWCFrJlBEDeSnpMJxRTnThtxBStYKD7qTautP2IHSrfYiTs7jxIupNaVUTvrhhryVXN7RfVbaLVmZzdWOOZWogpzROKOXXiWTwiiWWiOVRsU/UIbS76mSgryFbFtRIciKunlctvMXBTOlTa+KijIeZ7LyZ6HeNaOKCnKDodqarLJmunli42tpC041uS4VhijrEhT5jXG8ImSV49qVlhWYkonCzQ5Uf7SMc1CVJO+pzUqyUu5TPGHkxiWzRH9+FQVZVXC1kaLgkIJS+4ON7yWGRW5Ls+dusNLt6EVbto1+4vTfpcVjbyiQW1aRFdqx/Kr5jSu4PMFNfzYZ5iwDoRsW/Pzug8+6glpqhjnfj8ix0ZMDmpSYgho7h9tSGlO/mkz6nc6Tid+2hT0SIx9Vb3wKTg+5gwLNMC+KdlPkVzdENTMery3vp9IaUN2M1vUwZEOwOdQgchAZA+fQ53ZLlkFtnODkaxLP4/NeVym6j9acGgMNm5M4acmMq6nM91FNlQbVrl3E027REReEiXKmm1y212Ean8Xzh3vMvobW+DReDKtyy8ArLcYHO3GkWYFZsgq86Wm87DbkkNrCSWfxMr4YpHXe2kjiWSfFTMgcrOK9+WFJZ7SGqDTVsNh7DoYWrfTlkJA1Fo4jxXLuM3Joa40VK7sc9NIKVAFR13L8LW/iSYYd2DVy/fhA7BZokekSfGQzLF2fpqYuQ2DzwfcaL11kZKSgQCZ6h5Kh5rWS9/uI5rlqD0V3u7VPjRfL+Hywgw0E/R9YgLZmg++ariFK7XrtF8/G7mtkYmv9fKQBaofVNdSwrGXVYrxq0D8jHWPk+hEjnZrV0OXqbHDTKUSsW1jGyctuxRrsa1FThkep31HfAdq8o/BLe412r5++SWvjI50iL2YjngvIDGY89y7M41FMLaEPUrh4eA0ijKp7Ug6qCRvdcT0ZqMuZMF6czEdy33gOz0pGimWq/Zs1uobY/6lILe8uYk+GiqottBVcjgnt6BpJfAMVy8GHOx0qUcmspJ4Ms7FUFbT16GLEfcsNw8yYvfdrRK063ebrGaZNa9dfveqYeqW03IvnKO8Thi8fKOMaaePZ6MrsSumlX+dNI+jLDaJgYlxmIX1gl98RZIsLrt+7ZhxGvf6nd9dvfrl905l4615TfN2qvH/bgOYVjAQMWXWP/0a7OWfpZGjgvk2MXOkq7WtO4p7wbYRNukmE3PtkmQLi5BPMQS2VmYDYNUtugi+8riHDeYpPKX4y938i4kC32mv5X/9YUJHBZGwrypgz17GFZI4AxCXqYyVzi0mZNK5MUiYmHwevnGnCcbcUfI+S57n6XB/l7m84+Y0u5dI83yND6+dWCVW+zY7j5PGX46OAgICAgICAgICAgICAgICAgICAgICAgICAgP8+/gKSnrh2ACgAAA=="
+  },
+  "https://registry.npmjs.org/express/4.17.1": {
+   "json": {
+    "_npmUser": {
+     "name": "dougwilson"
+    },
+    "dependencies": {
+     "accepts": "~1.3.7",
+     "array-flatten": "1.1.1",
+     "body-parser": "1.19.0",
+     "content-disposition": "0.5.3",
+     "content-type": "~1.0.4",
+     "cookie": "0.4.0",
+     "cookie-signature": "1.0.6",
+     "debug": "2.6.9",
+     "depd": "~1.1.2",
+     "encodeurl": "~1.0.2",
+     "escape-html": "~1.0.3",
+     "etag": "~1.8.1",
+     "finalhandler": "~1.1.2",
+     "fresh": "0.5.2",
+     "merge-descriptors": "1.0.1",
+     "methods": "~1.1.2",
+     "on-finished": "~2.3.0",
+     "parseurl": "~1.3.3",
+     "path-to-regexp": "0.1.7",
+     "proxy-addr": "~2.0.5",
+     "qs": "6.7.0",
+     "range-parser": "~1.2.1",
+     "safe-buffer": "5.1.2",
+     "send": "0.17.1",
+     "serve-static": "1.14.1",
+     "setprototypeof": "1.1.1",
+     "statuses": "~1.5.0",
+     "type-is": "~1.6.18",
+     "utils-merge": "1.0.1",
+     "vary": "~1.1.2"
+    },
+    "description": "Fast, unopinionated, minimalist web framework",
+    "dist": {
+     "integrity": "sha512-mHJ9O79RqluphRrcw2X/GTh3k9tVv8YcoyY4Kkh4WDMUYKRZUq0h1o0w2rrrxBqM7VoeUVqgb27xlEMXTnYt4g==",
+     "tarball": "https://registry.npmjs.org/express/-/express-4.17.1.tgz"
+    },
+    "license": "MIT",
+    "maintainers": [
+     {
+      "name": "dougwilson"
+     },
+     {
+      "name": "jasnell"
+     },
+     {
+      "name": "mikeal"
+     }
+    ],
+    "name": "express",
+    "scripts": {
+     "lint": "eslint .",
+     "test": "mocha --require test/support/env --reporter spec --bail --check-leaks test/ test/acceptance/",
+     "test-ci": "istanbul cover node_modules/mocha/bin/_mocha --report lcovonly -- --require test/support/env --reporter spec --check-leaks test/ test/acceptance/",
+     "test-cov": "istanbul cover node_modules/mocha/bin/_mocha -- --require test/support/env --reporter dot --check-leaks test/ test/acceptance/",
+     "test-tap": "mocha --require test/support/env --reporter tap --check-leaks test/ test/acceptance/"
+    },
+    "version": "4.17.1"
+   }
+  }
+ },
+ "spec": "express@4.17.1"
+}

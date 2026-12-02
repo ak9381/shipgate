@@ -1,0 +1,321 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"follow-redirects\"}, \"version\": \"1.14.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "follow-redirects",
+        "purl": "pkg:npm/follow-redirects"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.14.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-0155"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-359"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-74fj-2j2h-c42q",
+     "severity": [
+      {
+       "score": "CVSS:3.0/AV:N/AC:L/PR:L/UI:R/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Exposure of sensitive information in follow-redirects"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "follow-redirects",
+        "purl": "pkg:npm/follow-redirects"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.15.6"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2024-28849"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-200"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-cxjh-pqwp-8mfp",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "follow-redirects' Proxy-Authorization header kept across hosts"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "follow-redirects",
+        "purl": "pkg:npm/follow-redirects"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.15.4"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2023-26159"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-20",
+       "CWE-601"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-jchw-25xp-jwwc",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Follow Redirects improperly handles URLs in the url.parse() function"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "follow-redirects",
+        "purl": "pkg:npm/follow-redirects"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.14.8"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-0536"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-200",
+       "CWE-212"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-pw2r-vq6v-hr8c",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Exposure of Sensitive Information to an Unauthorized Actor in follow-redirects"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "follow-redirects",
+        "purl": "pkg:npm/follow-redirects"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.16.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-40895"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-200"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-r4q5-vmmm-2653",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "follow-redirects leaks Custom Authentication Headers to Cross-Domain Redirect Targets"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:45Z",
+ "registry": {
+  "https://registry.npmjs.org/follow-redirects": {
+   "json": {
+    "_trimmed": "versions kept: 1.14.0, 1.13.3; full packument had 74 versions",
+    "description": "HTTP and HTTPS modules that follow redirects.",
+    "name": "follow-redirects",
+    "time": {
+     "1.13.3": "2021-02-27T14:41:14.164Z",
+     "1.14.0": "2021-04-25T16:35:13.455Z"
+    },
+    "versions": {
+     "1.13.3": {
+      "_npmUser": {
+       "name": "rubenverborgh"
+      },
+      "description": "HTTP and HTTPS modules that follow redirects.",
+      "dist": {
+       "integrity": "sha512-DUgl6+HDzB0iEptNQEXLx/KhTmDb8tZUHSeLqpnjpknR70H0nC2t9N73BK6fN4hOvJ84pKlIQVQ4k5FFlBedKA==",
+       "tarball": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.13.3.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "rubenverborgh"
+       },
+       {
+        "name": "olalonde"
+       }
+      ],
+      "name": "follow-redirects",
+      "scripts": {
+       "lint": "eslint *.js test",
+       "mocha": "nyc mocha",
+       "test": "npm run lint && npm run mocha"
+      },
+      "version": "1.13.3"
+     },
+     "1.14.0": {
+      "_npmUser": {
+       "name": "rubenverborgh"
+      },
+      "description": "HTTP and HTTPS modules that follow redirects.",
+      "dist": {
+       "integrity": "sha512-0vRwd7RKQBTt+mgu87mtYeofLFZpTas2S9zY+jIeuLJMNvudIgF52nr19q40HOwH5RrhWIPuj9puybzSJiRrVg==",
+       "tarball": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.14.0.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "rubenverborgh"
+       },
+       {
+        "name": "olalonde"
+       }
+      ],
+      "name": "follow-redirects",
+      "scripts": {
+       "lint": "eslint *.js test",
+       "mocha": "nyc mocha",
+       "test": "npm run lint && npm run mocha"
+      },
+      "version": "1.14.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.14.0.tgz": {
+   "original_bytes": 8476,
+   "original_members": 7,
+   "original_sha256": "862605418dd3e359d352cb57579bd843035fa971815c08d46abd8a51ecf0eb32",
+   "tarball_b64": "H4sIAKpiEGsC/+2U32vbMBDH89y/QuShrGO1k9btQ+lKHvawjZWNLexlrKDYV0etLBlJThpK/vedJP8iDxuMMQa7DyT23clfnU4n1Tx/5CWkdXwmD1aryR9mhlxmWXgih8+z7OKie4/++fzyPJuw2eQv0FjHDU4/+T95PmJsqngF0ys2vddS6u2pgUIYyJ2dvvLRDRgrtPID5sk8S2bRXYDNjahdG3q7XH5iXBXMv3xhlS4aCZa5NXcs6rJeN4kKUuSgbJj59t0y+iougpxQBTxhN0bvvUAtdH9DA82XPoCv30MQVClUCD/HsNJFEL157ZNF3z6Mi+mOxjmwzo9TdcVMo5gUyrHjY9bZlc7XPCQQklVhMNgwzKfAgkAbj4O92i5vv+xnNlBrK5w2u9HkuzokWYpeojGy9Szwt25WSa6rq8NNSQ8diZfo51rrCmo8yV5p7Vxtr9J0UEt/qRYLvmrKUaHaxH5HLhXWNmCH/B5ht9WmGO2ml+1KEKYY16N97fQ6O5cCVG9JnfPQh92HTkjhdkOL8MattfFr+NysQLGvYFbalGt2bby92LR2gn837EW30BBMxsH0JNYn18oZsWpwT0cr+SjFRoBhH7jU2L/sWsv4tiixr6WvWKuO4tvtNrE7+8hlCJx0yb/Hw2jZkssKd5FdP3hz4aKZCH0zrOq+UYVQZT9/3K1Rb+EhwoSKhnd1/Ole2lori+tJQ426Ek3Dh/t+0hrAvIEacFUqF2BvwfGhUwrAzulNdOhwQXA/pzMN9GL79g7ZjLUGHawvbumpdQZ45fO9O0tm7c3DukMY/BfJ/HIUeKoNWBsimY9kQ49IeAr+82Q+fNAf2ztUSc46Nx7i4MTrDu+80L1H+6MJQRAEQRAEQRAEQRAEQRAEQRAEQRAEQRDEv8cPIWS4TAAoAAA="
+  },
+  "https://registry.npmjs.org/follow-redirects/1.14.0": {
+   "json": {
+    "_npmUser": {
+     "name": "rubenverborgh"
+    },
+    "description": "HTTP and HTTPS modules that follow redirects.",
+    "dist": {
+     "integrity": "sha512-0vRwd7RKQBTt+mgu87mtYeofLFZpTas2S9zY+jIeuLJMNvudIgF52nr19q40HOwH5RrhWIPuj9puybzSJiRrVg==",
+     "tarball": "https://registry.npmjs.org/follow-redirects/-/follow-redirects-1.14.0.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "rubenverborgh"
+     },
+     {
+      "name": "olalonde"
+     }
+    ],
+    "name": "follow-redirects",
+    "scripts": {
+     "lint": "eslint *.js test",
+     "mocha": "nyc mocha",
+     "test": "npm run lint && npm run mocha"
+    },
+    "version": "1.14.0"
+   }
+  }
+ },
+ "spec": "follow-redirects@1.14.0"
+}

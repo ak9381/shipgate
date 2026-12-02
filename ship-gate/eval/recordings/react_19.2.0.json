@@ -1,0 +1,98 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"react\"}, \"version\": \"19.2.0\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:41Z",
+ "registry": {
+  "https://registry.npmjs.org/react": {
+   "json": {
+    "_trimmed": "versions kept: 19.2.0, 19.2.0-canary-86181134-20251001; full packument had 3031 versions",
+    "description": "React is a JavaScript library for building user interfaces.",
+    "name": "react",
+    "time": {
+     "19.2.0": "2025-10-01T21:38:32.757Z",
+     "19.2.0-canary-86181134-20251001": "2025-10-01T20:49:55.998Z"
+    },
+    "versions": {
+     "19.2.0": {
+      "_npmUser": {
+       "name": "react-bot"
+      },
+      "description": "React is a JavaScript library for building user interfaces.",
+      "dist": {
+       "integrity": "sha512-tmbWg6W31tQLeB5cdIBOicJDJRR2KzXsV7uSK9iNfLWQ5bIZfxuPEHp7M8wiHyHnn0DD1i7w3Zmin0FtkrwoCQ==",
+       "tarball": "https://registry.npmjs.org/react/-/react-19.2.0.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "fb"
+       },
+       {
+        "name": "react-bot"
+       }
+      ],
+      "name": "react",
+      "version": "19.2.0"
+     },
+     "19.2.0-canary-86181134-20251001": {
+      "_npmUser": {
+       "name": "react-bot"
+      },
+      "description": "React is a JavaScript library for building user interfaces.",
+      "dist": {
+       "integrity": "sha512-s75iOxwxgs713uCgMrnxa3ZEdO2dSmatPT0z27RZu1GHt/WSYALjdKgGShdXnRpCqhypX/PS2vGJO5z25sj63Q==",
+       "tarball": "https://registry.npmjs.org/react/-/react-19.2.0-canary-86181134-20251001.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "fb"
+       },
+       {
+        "name": "react-bot"
+       }
+      ],
+      "name": "react",
+      "version": "19.2.0-canary-86181134-20251001"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/react/-/react-19.2.0.tgz": {
+   "original_bytes": 24804,
+   "original_members": 27,
+   "original_sha256": "4de5ae8fd4773b2356f95a22e58cb154a161c35376aef7c006490fb964556d66",
+   "tarball_b64": "H4sIAOJiEGsC/+2UT2/TMBTAc+6nsHLenLaUSUwCCUEPQ4zDxg1xcJLX1G1iR7ZTWk377jh2ElKrXTkgDvB+l9jvf96zXbNsywpIav+lGy1F9IeZWm4WC/e1hN/5q8Ww9vLZ7Gb+OiLT6C/QaMOUTR/9nzxNCIkFqyC+JbEClpn4qhXloDPFa8OlaDUPrYZwTRj5xHbs0elIyVPF1IGspCJpw8uci4I0GhThwoBasQw09fG2cPghVa5tsG92T/pkdv3dGexA6S7Z7A2d06n3W8sKanswW/namFrfJonzpDnsEm+TNoUe6wtu1k1KM1klbQmplFvvk3CtG9Deq+QZCO0C39999bIVL2FU4ue7D8svj0uns9uH5fuP90ta5b2Aixz29sr0+2yjk2Etq9pGU9eqEYZXMDLb6P0Fqav22jbSdiUwsb99xnmsORPAdy5UDjOoGHcDOPqvGPa1VKZty5OPQodlH7IL1vrS5HSSq94hhxVrSuNth0xO+9yVSY+eI295JBnsRk17uajL3Q1LC6YUFBg0/HLyy9M5VUAw7aCI8Iy9XMX5ExlmPmXpU0+69DZ8LTU3Uh1+nQtzqN11svevn1Cjyt+6mXTkk3MFWRc57sauk+G58PlBFFzA6FAKmbvk795O6Wxqn4/WdPIcIQiCIAiCIAiCIAiCIAiCIAiCIAiCIAiC/OP8BLCONFoAKAAA"
+  },
+  "https://registry.npmjs.org/react/19.2.0": {
+   "json": {
+    "_npmUser": {
+     "name": "react-bot"
+    },
+    "description": "React is a JavaScript library for building user interfaces.",
+    "dist": {
+     "integrity": "sha512-tmbWg6W31tQLeB5cdIBOicJDJRR2KzXsV7uSK9iNfLWQ5bIZfxuPEHp7M8wiHyHnn0DD1i7w3Zmin0FtkrwoCQ==",
+     "tarball": "https://registry.npmjs.org/react/-/react-19.2.0.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "fb"
+     },
+     {
+      "name": "react-bot"
+     }
+    ],
+    "name": "react",
+    "version": "19.2.0"
+   }
+  }
+ },
+ "spec": "react@19.2.0"
+}

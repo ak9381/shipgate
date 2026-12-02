@@ -1,0 +1,143 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"vue\"}, \"version\": \"3.5.13\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:49Z",
+ "registry": {
+  "https://registry.npmjs.org/vue": {
+   "json": {
+    "_trimmed": "versions kept: 3.5.13, 3.5.12; full packument had 605 versions",
+    "description": "The progressive JavaScript framework for building modern web UI.",
+    "name": "vue",
+    "time": {
+     "3.5.12": "2024-10-11T13:15:43.382Z",
+     "3.5.13": "2024-11-15T14:48:51.738Z"
+    },
+    "versions": {
+     "3.5.12": {
+      "_npmUser": {
+       "name": "yyx990803"
+      },
+      "dependencies": {
+       "@vue/compiler-dom": "3.5.12",
+       "@vue/compiler-sfc": "3.5.12",
+       "@vue/runtime-dom": "3.5.12",
+       "@vue/server-renderer": "3.5.12",
+       "@vue/shared": "3.5.12"
+      },
+      "description": "The progressive JavaScript framework for building modern web UI.",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-CLVZtXtn2ItBIi/zHZ0Sg1Xkb7+PU32bJJ8Bmy7ts3jxXTcbfsEfBivFYYWz1Hur+lalqGAh65Coin0r+HRUfg==",
+       "tarball": "https://registry.npmjs.org/vue/-/vue-3.5.12.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "soda"
+       },
+       {
+        "name": "yyx990803"
+       },
+       {
+        "name": "posva"
+       }
+      ],
+      "name": "vue",
+      "version": "3.5.12"
+     },
+     "3.5.13": {
+      "_npmUser": {
+       "name": "yyx990803"
+      },
+      "dependencies": {
+       "@vue/compiler-dom": "3.5.13",
+       "@vue/compiler-sfc": "3.5.13",
+       "@vue/runtime-dom": "3.5.13",
+       "@vue/server-renderer": "3.5.13",
+       "@vue/shared": "3.5.13"
+      },
+      "description": "The progressive JavaScript framework for building modern web UI.",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-wmeiSMxkZCSc+PM2w2VRsOYAZC8GdipNFRTsLSfodVqI9mbejKeXEGr8SckuLnrQPGe3oJN5c3K0vpoU9q/wCQ==",
+       "tarball": "https://registry.npmjs.org/vue/-/vue-3.5.13.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "soda"
+       },
+       {
+        "name": "yyx990803"
+       },
+       {
+        "name": "posva"
+       }
+      ],
+      "name": "vue",
+      "version": "3.5.13"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/vue/-/vue-3.5.13.tgz": {
+   "original_bytes": 629738,
+   "original_members": 37,
+   "original_sha256": "d28cf28245139a84ab37fa3aee023be0857d235ad5887af5d856ccbe57a0e1df",
+   "tarball_b64": "H4sIAOpiEGsC/+1Wz2/TMBTuuX9FVG6DJhvdhrQTBzgMaeLAQJrQDm7y2rpN4vBsd5um/u/YTuI4aVK2CSEE/i6J3w/783v2ey5IvCFLiIryG645y0e/GccK56en5qvQ/Z7N3r2t/0v5ycn57GwUHI/+ACQXBNXyo/8Tj+MgmOQkg8lFMNlKmLzRgi0gpyzXsll4Fp7MSnECPEZaiEp1vYKgQLZE4JxuIfhEtuSLMQgWqKa8Y7gJFgyDuaRpQvNlkLEEMA/uYB58vQzLSTNCzWw0T+Benb9KyhKZGlIJ5SJSzEKUuaAZhMCz6VzmSQpozcVDAbxlnYSi0sm82CxbumXK5iS1zmueQEq3eMhmQVOzwHc1CDpk7ThrBHqe+j9mWaHcccoXcS3jgCrIUwTliIC1eM3vp9U+HVG5GTW8NVzgvmAoNJvH0iS0v5pKprWOxA1PGDkBykRN1xjlKjmlTXc35Y5gQWQqOrMMJKVy29X+E4QfkiI8hVYvq8ZLydShS2RcH0PHOV7zUCvDFnVDfgspKzLIRY/LvrWzVZtqa7EbikrXdDd2zJW+m/SnZ63jWa20l8IWm36f7CXZGVr+2asPx6Z1SZ4eGNdtKCpzZHfchLvfodIfPPA9bi+KZC/fl9F9HtvhyLs1xwm8Q9qx6OPc5KjX1g2rE59e25plm526vX83Q2vsLltXmSOn4hw1OvfFVVq0JONqiYlpnp9N03VKft2yv0nbKFSnzYhompTuFE1VbjboCDu9RvcqNxRlD+yO953MjNWp7RNaD6O7tVtDKBinguFDszGdVL2xJbX9U2JaSV6vhCj4RRSp/5Wch+qc6yK+5urEo+rZysdOvoEH9QBJnKatnze2iRIpVsxcso9bkgc3TJaNPqUx5NxQuLq8nlQpWDqhr+gcpBJRziXwhs2KZVCo5P7aUyBApB9F9XngWvsKgSRVzNVdL3RZzWMKDq/3yiziK4KQdB5utdKWhYRlAyZVpg5Y7Dexg0uV5bw2sfEoAPBD7zbMrTavSO13NOxyBYIMuNkSwcy9ITphAiWM6/q3G+9GHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh7/HH4C+ULqPQAoAAA="
+  },
+  "https://registry.npmjs.org/vue/3.5.13": {
+   "json": {
+    "_npmUser": {
+     "name": "yyx990803"
+    },
+    "dependencies": {
+     "@vue/compiler-dom": "3.5.13",
+     "@vue/compiler-sfc": "3.5.13",
+     "@vue/runtime-dom": "3.5.13",
+     "@vue/server-renderer": "3.5.13",
+     "@vue/shared": "3.5.13"
+    },
+    "description": "The progressive JavaScript framework for building modern web UI.",
+    "dist": {
+     "attestations": {
+      "provenance": {
+       "predicateType": "https://slsa.dev/provenance/v1"
+      }
+     },
+     "integrity": "sha512-wmeiSMxkZCSc+PM2w2VRsOYAZC8GdipNFRTsLSfodVqI9mbejKeXEGr8SckuLnrQPGe3oJN5c3K0vpoU9q/wCQ==",
+     "tarball": "https://registry.npmjs.org/vue/-/vue-3.5.13.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "soda"
+     },
+     {
+      "name": "yyx990803"
+     },
+     {
+      "name": "posva"
+     }
+    ],
+    "name": "vue",
+    "version": "3.5.13"
+   }
+  }
+ },
+ "spec": "vue@3.5.13"
+}

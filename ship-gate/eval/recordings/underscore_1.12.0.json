@@ -1,0 +1,249 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"underscore\"}, \"version\": \"1.12.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "underscore",
+        "purl": "pkg:npm/underscore"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.3.2"
+          },
+          {
+           "fixed": "1.12.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-23358"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-94"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-cf4h-3jhx-xvhq",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Arbitrary Code Execution in underscore"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "underscore",
+        "purl": "pkg:npm/underscore"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.13.8"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-27601"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-674",
+       "CWE-770"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-qpx9-hpmf-5gmw",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Underscore has unlimited recursion in _.flatten and _.isEqual, potential for DoS attack"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:50Z",
+ "registry": {
+  "https://registry.npmjs.org/underscore": {
+   "json": {
+    "_trimmed": "versions kept: 1.12.0, 1.11.0; full packument had 55 versions",
+    "description": "JavaScript's functional programming helper library.",
+    "name": "underscore",
+    "time": {
+     "1.11.0": "2020-08-28T19:59:41.352Z",
+     "1.12.0": "2020-11-24T01:01:38.593Z"
+    },
+    "versions": {
+     "1.11.0": {
+      "_npmUser": {
+       "name": "jashkenas"
+      },
+      "description": "JavaScript's functional programming helper library.",
+      "dist": {
+       "integrity": "sha512-xY96SsN3NA461qIRKZ/+qox37YXPtSBswMGfiNptr+wrt6ds4HaMw23TP612fEyGekRE6LNRiLYr/aqbHXNedw==",
+       "tarball": "https://registry.npmjs.org/underscore/-/underscore-1.11.0.tgz"
+      },
+      "license": "MIT",
+      "main": "underscore.js",
+      "maintainers": [
+       {
+        "name": "jashkenas"
+       },
+       {
+        "name": "jridgewell"
+       }
+      ],
+      "name": "underscore",
+      "scripts": {
+       "build": "npm run bundle && npm run build-umd && npm run build-esm",
+       "build-esm": "npm run minify-esm -- --source-map content=underscore-esm.js.map --source-map-url \" \" -o underscore-esm-min.js",
+       "build-umd": "npm run minify-umd -- --source-map content=underscore.js.map --source-map-url \" \" -o underscore-min.js",
+       "bundle": "rollup --config && eslint underscore.js",
+       "bundle-treeshake": "cd test-treeshake && rollup --config",
+       "coverage": "nyc npm run test-node && nyc report",
+       "coveralls": "nyc npm run test-node && nyc report --reporter=text-lcov | coveralls",
+       "doc": "docco underscore-esm.js && docco modules/*.js -c docco.css -t docs/linked-esm.jst",
+       "lint": "eslint modules/*.js test/*.js",
+       "minify-esm": "terser underscore-esm.js -c \"evaluate=false\" --comments \"/    .*/\" -m",
+       "minify-umd": "terser underscore.js -c \"evaluate=false\" --comments \"/    .*/\" -m",
+       "prepare-tests": "npm run bundle && npm run bundle-treeshake",
+       "prepublishOnly": "npm run build && npm run doc",
+       "test": "npm run lint && npm run test-node",
+       "test-browser": "npm run prepare-tests && npm i karma-phantomjs-launcher && karma start",
+       "test-node": "npm run prepare-tests && qunit-cli test/*.js",
+       "weight": "npm run bundle && npm run minify-umd | gzip-size | pretty-bytes"
+      },
+      "version": "1.11.0"
+     },
+     "1.12.0": {
+      "_npmUser": {
+       "name": "jgonggrijp"
+      },
+      "description": "JavaScript's functional programming helper library.",
+      "dist": {
+       "integrity": "sha512-21rQzss/XPMjolTiIezSu3JAjgagXKROtNrYFEOWK109qY1Uv2tVjPTZ1ci2HgvQDA16gHYSthQIJfB+XId/rQ==",
+       "tarball": "https://registry.npmjs.org/underscore/-/underscore-1.12.0.tgz"
+      },
+      "license": "MIT",
+      "main": "underscore.js",
+      "maintainers": [
+       {
+        "name": "jashkenas"
+       },
+       {
+        "name": "jridgewell"
+       },
+       {
+        "name": "jgonggrijp"
+       }
+      ],
+      "name": "underscore",
+      "scripts": {
+       "build": "npm run bundle && npm run build-umd && npm run build-esm",
+       "build-esm": "npm run minify-esm -- --source-map content=underscore-esm.js.map --source-map-url \" \" -o underscore-esm-min.js",
+       "build-umd": "npm run minify-umd -- --source-map content=underscore.js.map --source-map-url \" \" -o underscore-min.js",
+       "bundle": "rollup --config && eslint underscore.js",
+       "bundle-treeshake": "cd test-treeshake && rollup --config",
+       "coverage": "nyc npm run test-node && nyc report",
+       "coveralls": "nyc npm run test-node && nyc report --reporter=text-lcov | coveralls",
+       "doc": "docco underscore-esm.js && docco modules/*.js -c docco.css -t docs/linked-esm.jst",
+       "lint": "eslint modules/*.js test/*.js",
+       "minify-esm": "terser underscore-esm.js -c \"evaluate=false\" --comments \"/    .*/\" -m",
+       "minify-umd": "terser underscore.js -c \"evaluate=false\" --comments \"/    .*/\" -m",
+       "prepare-tests": "npm run bundle && npm run bundle-treeshake",
+       "prepublishOnly": "npm run build && npm run doc",
+       "test": "npm run lint && npm run test-node",
+       "test-browser": "npm run prepare-tests && npm i karma-phantomjs-launcher && karma start",
+       "test-node": "npm run prepare-tests && qunit test/",
+       "weight": "npm run bundle && npm run minify-umd | gzip-size | pretty-bytes"
+      },
+      "version": "1.12.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/underscore/-/underscore-1.12.0.tgz": {
+   "original_bytes": 156051,
+   "original_members": 493,
+   "original_sha256": "fdc1af76850481aaa5ad1c4cb92ffe9cb0c8d6547698bcdf46b6f069f547d861",
+   "tarball_b64": "H4sIAK9iEGsC/+1W3Y/jNBDv8/4VVh8O6UTSplu66MQikHgBCfEAbxxIbjJt3Dp28Mfu5e6Wv52xna827bISJx7AP1VtPOP5zYxnxmlN8yPdw6IOv+lBSzH7xFgiNuu1/0Wc/35xe3fXPQd5lm3WqxlZzv4FWG2oQvez/yc+3BAyF7SC+Rsyt6IApXOpYP65kxegc8Vqw6Rw6h/oA/3ZCz7TZGdF7hSUk1rJvaJVxcSelMBrUISzraKqSQNPKSuosbscSWlMrd8sFoOvg06l2oedR2gepSo07vwV1yixhnGvw+fBZyfRoB5AdaucMxCmW22VfET9HFe/eXJqTSmVzwQUVA35VpdHEFSTrw5e8E0hc1shRc6lLVxUX4ewFNRSMyNVg9YfAr1pap/QnvUereKtBBPE79Ju01xWiwNtHY2yTp0dmj15BxVl4rQCOInBdyULy72n8KQXDDe9Syjn/R48A90WKUuzVbrs6vfwHdSA20XOQA+x5xItkMCJ5r+v0ixLV10SeAa59PJl+mXLhGLQnOHZOvlmKk9qbvdMJKyqpTIt62qZZt22PZdbL75Ls3TTS9+zOtHsPSRYOq/O0uXAXVp9bLx4na7S2058pKqibYTZLX5OFMkfVjAfwp94EEMEQampzSHhFDupBNW6XA0uRZN3ZzI4rBUY0yTbxoC+HGnv0xmO5Epybut2/+1qiMZgxVr/63Tjcuh7IczcqFro1XOLuiLKCuIOnLx6Rbq10ydCFtDPgS9vmDdMaLrRW6PC9bUyp2ZtV7zAjiRJeAB1b+CdSTgykI9k4GmJu84JvUK6Pn6N/eu5/dNwMl02o5SxAjVVkDildlH4Aw/GJ4bd0D9n6xSMhH6oSyqMrA667wm3w+uIezMMtwmOZhjDUFNMPpdix/Zuf5vYdHp7w8QoAF3So6fIi3CmvdCRnPGOmm8If5xXIB43wsRVS4E3M9s1ia0KZx9a7zRYkuTk7RweKLfUwP2Ocg1v5z6Wyl2IGrULx5W+Xjh5dUYNurpI7RT/hH5rGS+6wLs0h3SQAT9aWoVDXdEaW08Y5Ls/SS51mvG2BC9q9Og+iRxHi8wnlXPO29TOnKP0Bc7b9F8eAO6/FMTflb09pKnQBT/c647GX+8XKoSmQXUynVg3L01zjQvjFnqBvX6EojXsB+QR2L40z0c6qtxH0l/++Dy+YceNb7ec6fInwZtTYsxtzOty6+9PznIQ2s/Zj9//Et6EO8Zh/Kfi0qBOemaqOKvNRHHFKpzUVcV1q+v+BuXYuqtdt6ZV0T/nB5T3/4W6V2v7iimlPA5vnHD4fjjZlYrivxdCi+LsFpmO3bTRnkvfOZZ4Lw6enR8FGswn8+QdPbluuXm6mUVERERERERERERERERERERERERERERERERE/JfwF0LecZsAKAAA"
+  },
+  "https://registry.npmjs.org/underscore/1.12.0": {
+   "json": {
+    "_npmUser": {
+     "name": "jgonggrijp"
+    },
+    "description": "JavaScript's functional programming helper library.",
+    "dist": {
+     "integrity": "sha512-21rQzss/XPMjolTiIezSu3JAjgagXKROtNrYFEOWK109qY1Uv2tVjPTZ1ci2HgvQDA16gHYSthQIJfB+XId/rQ==",
+     "tarball": "https://registry.npmjs.org/underscore/-/underscore-1.12.0.tgz"
+    },
+    "license": "MIT",
+    "main": "underscore.js",
+    "maintainers": [
+     {
+      "name": "jashkenas"
+     },
+     {
+      "name": "jridgewell"
+     },
+     {
+      "name": "jgonggrijp"
+     }
+    ],
+    "name": "underscore",
+    "scripts": {
+     "build": "npm run bundle && npm run build-umd && npm run build-esm",
+     "build-esm": "npm run minify-esm -- --source-map content=underscore-esm.js.map --source-map-url \" \" -o underscore-esm-min.js",
+     "build-umd": "npm run minify-umd -- --source-map content=underscore.js.map --source-map-url \" \" -o underscore-min.js",
+     "bundle": "rollup --config && eslint underscore.js",
+     "bundle-treeshake": "cd test-treeshake && rollup --config",
+     "coverage": "nyc npm run test-node && nyc report",
+     "coveralls": "nyc npm run test-node && nyc report --reporter=text-lcov | coveralls",
+     "doc": "docco underscore-esm.js && docco modules/*.js -c docco.css -t docs/linked-esm.jst",
+     "lint": "eslint modules/*.js test/*.js",
+     "minify-esm": "terser underscore-esm.js -c \"evaluate=false\" --comments \"/    .*/\" -m",
+     "minify-umd": "terser underscore.js -c \"evaluate=false\" --comments \"/    .*/\" -m",
+     "prepare-tests": "npm run bundle && npm run bundle-treeshake",
+     "prepublishOnly": "npm run build && npm run doc",
+     "test": "npm run lint && npm run test-node",
+     "test-browser": "npm run prepare-tests && npm i karma-phantomjs-launcher && karma start",
+     "test-node": "npm run prepare-tests && qunit test/",
+     "weight": "npm run bundle && npm run minify-umd | gzip-size | pretty-bytes"
+    },
+    "version": "1.12.0"
+   }
+  }
+ },
+ "spec": "underscore@1.12.0"
+}

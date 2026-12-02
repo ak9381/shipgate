@@ -1,0 +1,98 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"core-js\"}, \"version\": \"3.39.0\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:39Z",
+ "registry": {
+  "https://registry.npmjs.org/core-js": {
+   "json": {
+    "_trimmed": "versions kept: 3.39.0, 3.38.1; full packument had 290 versions",
+    "description": "Standard library",
+    "name": "core-js",
+    "time": {
+     "3.38.1": "2024-08-20T11:38:43.960Z",
+     "3.39.0": "2024-10-31T00:21:21.539Z"
+    },
+    "versions": {
+     "3.38.1": {
+      "_npmUser": {
+       "name": "zloirock"
+      },
+      "description": "Standard library",
+      "dist": {
+       "integrity": "sha512-OP35aUorbU3Zvlx7pjsFdu1rGNnD4pgw/CWoYzRY3t2EzoVT7shKHY1dlAy3f41cGIO7ZDPQimhGFTlEYkG/Hw==",
+       "tarball": "https://registry.npmjs.org/core-js/-/core-js-3.38.1.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "zloirock"
+       }
+      ],
+      "name": "core-js",
+      "scripts": {
+       "postinstall": "node -e \"try{require('./postinstall')}catch(e){}\""
+      },
+      "version": "3.38.1"
+     },
+     "3.39.0": {
+      "_npmUser": {
+       "name": "zloirock"
+      },
+      "description": "Standard library",
+      "dist": {
+       "integrity": "sha512-raM0ew0/jJUqkJ0E6e8UDtl+y/7ktFivgWvqw8dNSQeNWoSDLvQ1H/RN3aPXB9tBd4/FhyR4RDPGhsNIMsAn7g==",
+       "tarball": "https://registry.npmjs.org/core-js/-/core-js-3.39.0.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "zloirock"
+       }
+      ],
+      "name": "core-js",
+      "scripts": {
+       "postinstall": "node -e \"try{require('./postinstall')}catch(e){}\""
+      },
+      "version": "3.39.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/core-js/-/core-js-3.39.0.tgz": {
+   "original_bytes": 293876,
+   "original_members": 3557,
+   "original_sha256": "62b38ac8c1c70adfa235081c49b0a2b13424206174925a303400e0869e729ef4",
+   "tarball_b64": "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"
+  },
+  "https://registry.npmjs.org/core-js/3.39.0": {
+   "json": {
+    "_npmUser": {
+     "name": "zloirock"
+    },
+    "description": "Standard library",
+    "dist": {
+     "integrity": "sha512-raM0ew0/jJUqkJ0E6e8UDtl+y/7ktFivgWvqw8dNSQeNWoSDLvQ1H/RN3aPXB9tBd4/FhyR4RDPGhsNIMsAn7g==",
+     "tarball": "https://registry.npmjs.org/core-js/-/core-js-3.39.0.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "zloirock"
+     }
+    ],
+    "name": "core-js",
+    "scripts": {
+     "postinstall": "node -e \"try{require('./postinstall')}catch(e){}\""
+    },
+    "version": "3.39.0"
+   }
+  }
+ },
+ "spec": "core-js@3.39.0"
+}

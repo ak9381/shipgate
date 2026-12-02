@@ -63,7 +63,7 @@ export type Gate = {
 export type Replay = { id: string; kind: string; text: string; intent?: string; accepted?: boolean; at?: string };
 
 export type Flap = "HELD" | "BOUND" | "REFUSED" | "CANARY" | "SHIPPED";
-export type Tone = "held" | "bound" | "refused";
+export type Tone = "held" | "bound" | "refused" | "plain";
 
 const REFUSED_STATUS = new Set(["rejected", "blocked", "rolled_back"]);
 const BOUND_STATUS = new Set(["rolling_out", "clear", "allow_once_granted", "allowed_once"]);
@@ -113,6 +113,24 @@ export function digestsDiffer(gate: Gate): boolean {
   return Boolean(gate.recomputed_sha256) && gate.recomputed_sha256 !== gate.artefact_sha256;
 }
 
+/* The last spoken decision the check refused, if nothing was accepted after it. */
+function lastRefusedDecision(gate: Gate): AuditEvent | undefined {
+  const last = [...events(gate)].reverse().find((event) => event.kind === "voice.decision");
+  return last && payload(last).accepted !== true ? last : undefined;
+}
+
+/* A person said block (install gates). That is a decision, not a check. */
+function personBlocked(gate: Gate): boolean {
+  return events(gate).some((event) => event.kind === "voice.decision" && payload(event).accepted === true && String(payload(event).intent).startsWith("block"));
+}
+
+/* What blocked a gate before any person could answer. Blocked means nothing can talk it through. */
+function blockedLine(gate: Gate): string {
+  if (gate.change_kind === "config") return "Shape check failed. Not sent.";
+  if (gate.change_kind === "content") return "Field check failed. Not sent.";
+  return "Blocked by a check. Not sent.";
+}
+
 /* One sentence per state. Never a rule id, never a raw HTTP code. */
 export function stateLine(gate: Gate): string {
   const flap = flapFor(gate);
@@ -122,15 +140,22 @@ export function stateLine(gate: Gate): string {
     const reason = String(refusal ? payload(refusal).reason ?? "" : "");
     if (reason.includes("hash") || digestsDiffer(gate)) return "Build changed after your yes.";
     if (gate.status === "rolled_back") return "Rolled back.";
-    if (gate.status === "blocked" && !refusal) return "Blocked. Waiting on the phone.";
+    if (gate.status === "blocked" && !refusal) return personBlocked(gate) ? "Blocked by the approver." : blockedLine(gate);
     return "Kept out.";
   }
-  if (gate.status === "stopped") return "Stopped. Phone asked why.";
-  if (gate.status === "paused") return "Paused. Phone asked why.";
+  if (gate.status === "stopped") return "Stopped. Approver asked why.";
+  if (gate.status === "paused") return "Paused. Approver asked why.";
   if (gate.status === "rolling_out") return `Rolling out at ${gate.rollout?.percent ?? 0}%.`;
-  if (flap.tone === "bound") return `Yes bound to ${gate.artefact_sha256.slice(0, 8)}.`;
+  if (flap.tone === "bound") return `Yes bound to ${gate.artefact_sha256.replace(/^sha256:/, "").slice(0, 8)}.`;
   if (digestsDiffer(gate)) return "Build changed. Still held.";
-  return "Waiting on the phone.";
+  const verdict = lastReviewerVerdict(gate);
+  const refusedGo = lastRefusedDecision(gate);
+  if (verdict === "pass") return "Reason passed. Say go.";
+  if (refusedGo && verdict !== "pass") return "Bare go refused. Give a reason.";
+  if (verdict === "escalate") return "Escalated. Second approver needed.";
+  if (verdict) return "Reason not enough. Asked again.";
+  if (events(gate).some((event) => event.kind === "voice.alerted" || event.kind === "page.pushed")) return "Waiting on the phone.";
+  return "Checks ran. Paging the phone.";
 }
 
 export function refusalCode(gate: Gate): string | null {
@@ -210,7 +235,8 @@ export function routeFor(gate: Gate): StepState[] {
   ];
   const refused = [
     false,
-    gate.status === "blocked" && !kinds.has("voice.alerted"),
+    /* Blocked by an automatic check: nothing can talk it through, so the route stops at the checklist. */
+    gate.status === "blocked" && !lastRefusal(gate) && !personBlocked(gate),
     false,
     verdict === "escalate" || kinds.has("reviewer.silence"),
     false,
@@ -269,6 +295,18 @@ export function plainWhy(gate: Gate): string {
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
+/* A caption as a sentence: capital first letter, end stop. Rule ids are dropped (Details keeps them). */
+export function sentence(text: unknown): string {
+  const clean = String(text ?? "")
+    .replace(/\s*\(?\b(?:preinstall|rule)-[\w-]+\)?,?/gi, "")
+    .replace(/\s+/g, " ")
+    .replace(/\s*\b[A-Za-z]+:\s*\.?$/, "")
+    .trim();
+  if (!clean) return "";
+  const first = clean.charAt(0).toUpperCase() + clean.slice(1);
+  return /[.!?”"]$/.test(first) ? first : `${first}.`;
+}
+
 function short(hex: unknown): string {
   return String(hex ?? "").replace(/^sha256:/, "").slice(0, 8);
 }
@@ -276,14 +314,15 @@ function short(hex: unknown): string {
 function checkRefusal(reason: string): string {
   if (/hash|digest|changed/i.test(reason)) return "refused: build changed after your yes";
   if (/reviewer has not passed/i.test(reason)) return "refused: reviewer has not passed";
-  return reason ? `refused: ${reason}` : "refused";
+  const plain = sentence(reason).replace(/\.$/, "");
+  return plain ? `refused: ${plain.charAt(0).toLowerCase()}${plain.slice(1)}` : "refused";
 }
 
 export function conversation(gate: Gate, replays: Replay[]): Line[] {
   const lines: Line[] = [];
   const voice: Actor = liveRan(gate) ? "Gemini" : "Phone voice";
   const voiceNote = liveRan(gate) ? undefined : "browser speech";
-  const why = plainWhy(gate) || findingChips(gate).join(", ");
+  const why = plainWhy(gate) || sentence(findingChips(gate).join(", "));
   let sawDecision = false;
   let sawReviewer = false;
   for (const event of events(gate)) {
@@ -291,7 +330,7 @@ export function conversation(gate: Gate, replays: Replay[]): Line[] {
     const id = event.hash;
     switch (event.kind) {
       case "change.auto_allowed":
-        lines.push({ id, who: "Ship Gate check", act: "allowed to the canary ring", text: String(body.reason ?? ""), tag: "auto", tone: "bound" });
+        lines.push({ id, who: "Ship Gate check", act: "allowed to the canary ring", text: sentence(body.reason) || undefined, tag: "auto", tone: "bound" });
         lines.push({ id: `${id}-n`, who: "Ship Gate check", act: "no phone page, no model asked", tone: "neutral" });
         break;
       case "voice.alerted":
@@ -342,14 +381,14 @@ export function conversation(gate: Gate, replays: Replay[]): Line[] {
         const verdict = String(body.verdict ?? "");
         const transcript = String(body.transcript ?? "").trim();
         const note = reviewerNote(body.label);
-        if (transcript) lines.push({ id: `${id}-you`, who: "You", act: "gave a reason", text: transcript, tone: "neutral" });
+        if (transcript) lines.push({ id: `${id}-you`, who: "You", act: "gave a reason", text: sentence(transcript), tone: "neutral" });
         if (verdict === "pass") lines.push({ id, who: "Reviewer", whoNote: note, act: "passed", text: "Reason matches the change.", tag: "passed", tone: "bound" });
         else if (verdict === "escalate") lines.push({ id, who: "Reviewer", whoNote: note, act: "escalated to a second approver", tag: "held", tone: "held" });
-        else lines.push({ id, who: "Reviewer", whoNote: note, act: "asks again", text: String(body.question ?? "Say what this change does."), tag: "held", tone: "held" });
+        else lines.push({ id, who: "Reviewer", whoNote: note, act: "asks again", text: sentence(body.question ?? "Say what this change does."), tag: "held", tone: "held" });
         break;
       }
       case "voice.why":
-        lines.push({ id, who: "You", act: "said why", text: String(body.text ?? ""), tone: "neutral" });
+        lines.push({ id, who: "You", act: "said why", text: sentence(body.text) || undefined, tone: "neutral" });
         break;
       case "voice.silence":
       case "reviewer.silence":
@@ -395,7 +434,7 @@ export function conversation(gate: Gate, replays: Replay[]): Line[] {
         id: replay.id,
         who: "You",
         act: `“${replay.intent || "decision"}”`,
-        text: replay.text || undefined,
+        text: sentence(replay.text) || undefined,
         tag: replay.accepted ? "bound" : "refused",
         tone: replay.accepted ? "bound" : "refused",
       });
@@ -409,7 +448,7 @@ export function conversation(gate: Gate, replays: Replay[]): Line[] {
       who: "Reviewer",
       whoNote: reviewerNote(fallback.label),
       act: pass ? "passed" : "asks again",
-      text: pass ? "Reason matches the change." : fallback.question || "Say what this change does.",
+      text: pass ? "Reason matches the change." : sentence(fallback.question || "Say what this change does."),
       tag: pass ? "passed" : "held",
       tone: pass ? "bound" : "held",
     });
@@ -419,15 +458,21 @@ export function conversation(gate: Gate, replays: Replay[]): Line[] {
 
 /* The label bar. Derived from data only. REAL RUN needs live data and Gemini Live on this gate. */
 export type RunMode = "REAL RUN" | "TEST RUN" | "REPLAY" | "REPLICA" | "NO GATE";
-export type HealthLike = { provider_label?: string; live_gemini?: boolean; live_model?: string; llm?: string } | null;
+export type HealthLike = { provider_label?: string; live_gemini?: boolean; live_model?: string; llm?: string; reviewer_label?: string } | null;
 
+/* One provider truth line. A failure wins over any configured label, so the screen never shows
+   "gemini-failed" next to "gemini-reviewer". The reviewer is named only when it differs from the model. */
 export function modelTruth(gate: Gate | null, health: HealthLike): { text: string; live: boolean } {
   if (gate && isAuto(gate)) return { text: "no model · automatic path", live: false };
   if (gate && liveRan(gate) && health?.live_gemini === true) return { text: `Gemini Live · ${health.live_model || "model unknown"}`, live: true };
   if (gate && liveFailed(gate)) return { text: "Gemini Live failed · held", live: false };
   const label = gate?.provider_label || health?.provider_label || "fake-LLM";
-  if (/fake/i.test(label)) return { text: "fake-LLM · not Gemini", live: false };
-  return { text: `${label} · not Live`, live: false };
+  if (/fail/i.test(label)) return { text: "Gemini call failed · held", live: false };
+  if (label === "unavailable" || label === "unknown") return { text: "model unavailable · held", live: false };
+  const reviewer = String(gate?.review_record?.reviewer?.label ?? gate?.reviewer?.label ?? health?.reviewer_label ?? "");
+  const fakeReviewer = !reviewer || /fake|not gemini/i.test(reviewer);
+  if (/fake/i.test(label)) return { text: fakeReviewer ? "fake-LLM · fake reviewer · not Gemini" : "fake-LLM · Gemini reviewer", live: false };
+  return { text: fakeReviewer ? `${label} · fake reviewer · not Live` : `${label} · not Live`, live: false };
 }
 
 export function runMode(gate: Gate | null, replica: boolean): { mode: RunMode; note: string } {

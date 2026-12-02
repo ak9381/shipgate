@@ -1,0 +1,133 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"bcrypt\"}, \"version\": \"6.0.0\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:33Z",
+ "registry": {
+  "https://registry.npmjs.org/bcrypt": {
+   "json": {
+    "_trimmed": "versions kept: 6.0.0, 5.1.1; full packument had 55 versions",
+    "description": "A bcrypt library for NodeJS.",
+    "name": "bcrypt",
+    "time": {
+     "5.1.1": "2023-08-16T03:48:51.540Z",
+     "6.0.0": "2025-05-11T18:06:24.247Z"
+    },
+    "versions": {
+     "5.1.1": {
+      "_npmUser": {
+       "name": "amitosh"
+      },
+      "dependencies": {
+       "@mapbox/node-pre-gyp": "^1.0.11",
+       "node-addon-api": "^5.0.0"
+      },
+      "description": "A bcrypt library for NodeJS.",
+      "dist": {
+       "integrity": "sha512-AGBHOG5hPYZ5Xl9KXzU5iKq9516yEmvCKDg3ecP5kX2aB6UqTeXZxk2ELnDgDm6BQSMlLt9rDB4LoSMx0rYwww==",
+       "tarball": "https://registry.npmjs.org/bcrypt/-/bcrypt-5.1.1.tgz"
+      },
+      "license": "MIT",
+      "main": "./bcrypt",
+      "maintainers": [
+       {
+        "name": "jfirebaugh"
+       },
+       {
+        "name": "tootallnate"
+       },
+       {
+        "name": "ncb000gt"
+       }
+      ],
+      "name": "bcrypt",
+      "scripts": {
+       "install": "node-pre-gyp install --fallback-to-build",
+       "test": "npm ci --build-from-source && jest"
+      },
+      "version": "5.1.1"
+     },
+     "6.0.0": {
+      "_npmUser": {
+       "name": "amitosh"
+      },
+      "dependencies": {
+       "node-addon-api": "^8.3.0",
+       "node-gyp-build": "^4.8.4"
+      },
+      "description": "A bcrypt library for NodeJS.",
+      "dist": {
+       "integrity": "sha512-cU8v/EGSrnH+HnxV2z0J7/blxH8gq7Xh2JFT6Aroax7UohdmiJJlxApMxtKfuI7z68NvvVcmR78k2LbT6efhRg==",
+       "tarball": "https://registry.npmjs.org/bcrypt/-/bcrypt-6.0.0.tgz"
+      },
+      "license": "MIT",
+      "main": "./bcrypt",
+      "maintainers": [
+       {
+        "name": "jfirebaugh"
+       },
+       {
+        "name": "tootallnate"
+       },
+       {
+        "name": "ncb000gt"
+       }
+      ],
+      "name": "bcrypt",
+      "scripts": {
+       "build": "prebuildify --napi --tag-libc --strip",
+       "install": "node-gyp-build",
+       "test": "jest"
+      },
+      "version": "6.0.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/bcrypt/-/bcrypt-6.0.0.tgz": {
+   "original_bytes": 483460,
+   "original_members": 38,
+   "original_sha256": "3b2478cda06f066c744e06cd0b68f55e14cc546c19ee2b80be600dfc65b5ae20",
+   "tarball_b64": "H4sIANpiEGsC/+1W0W7bNhT1c76C8NMKzHScGFlWeEW8BM06LB4QB9vDsBaUeC3RpkiBpOypRT+o7/2D/tguJVtSshhCgWEv43kR7+XhuZfkJamcxRuWwDivv3RttRr8yzhFXEyn1Rfx9Ds9O58c2rV/Mrk4uxiQ08F/gMI6ZjD84P+JDyeEDBXLYPiSDKPYlLkbfut9HGxsRO6EVr5rTupOIkVkmCnJShuy0Bx+XtJ6wAbKnTbcIvsPtMkjObRyZq0nHGxWuLTbBuVEzKp4ey+oSqDjeSRYGXqIxp9VAhkTVap03J3HFozdz+GCntLT2usDauOdCxFvyDXL8gikJN+kzuX25XicCJcWEY11NlZxhFWZuBf1UFCJUOCn+aHOQ+EqeKVXP5DJpU/nY8UzkGsrnDZlS3VlXlFR/TCLwkjveSbuBiRsnNiOfQBazwnPJ/WDmyhSxKBsJXr35qHOMCqSTnpfHWAsrC1wgk2MuhA6kg6s85pr/93PQyg8SLIK5eVGSZmPokLIZr9rA7tzA1VbrEoyGimWC/w4loywtGJsWofh2ugcclAca0E8XfQR41yrEQp42beX9Hy/veQfOfj+Kb2k067u9uZZ6fV+dm/PvqfftYqdtKteX02TVi7WCvOOCtzwzhGYK6eV0GTJJHvPDBaa4fq9JjPLtsBXzLpYa3mVYO1Kvyevnq3AZcq43q0EJvvikM5vTJFFUpSgyAwPD020pLBaQez61JCN5JrbyN2wreDkwcAak+PeuOLOW8d16v5G4UfM5FbqHZklEhTF1lUu/gKZYOu4SENpdBawe/PwmpkMjGeQ2fMDFeyEW1W0Zuhcrgxw8jtuIJgtSE5mrHLtGk/f4jzlt+stFJ40R66/fHZfPo3udUlm29oXmz7VhtjI/SJ1yclPQjIBksykN6/S2jyuU9EajXudYREsU1dK35jZfasvmwOvU0tcZOTWsEiXFrdfZFs2Oe+dlB+VPNr/hcYLvhD22KZFyhNSZLTbzRyQe7bGiywlM8VcihNwWvvLBC2gCtyROm5JjdoScCHu4rlBlsEVQZNm2l9NvXvkuXtqI/eaKQHkV22RVVp/1FbeQ3Xj6VPdATNQtBWa4YtgU7Lc4WNF7ljKcuYMwzqtO6j1HX2i8wSXadsp/GttItS7NoWLUwlYmnHVjLXpFWuZ7Z6IWEtGbrAyb3UU4Y2gKg/Ho+rtPkn/pi6YxbuheZwxPdZ9CTPNCwnvHv95vMMXoLpRTz6eDAICAgICAgICAgICAgICAgICAgICAgICAgICAgICvgZ/A1aWtucAKAAA"
+  },
+  "https://registry.npmjs.org/bcrypt/6.0.0": {
+   "json": {
+    "_npmUser": {
+     "name": "amitosh"
+    },
+    "dependencies": {
+     "node-addon-api": "^8.3.0",
+     "node-gyp-build": "^4.8.4"
+    },
+    "description": "A bcrypt library for NodeJS.",
+    "dist": {
+     "integrity": "sha512-cU8v/EGSrnH+HnxV2z0J7/blxH8gq7Xh2JFT6Aroax7UohdmiJJlxApMxtKfuI7z68NvvVcmR78k2LbT6efhRg==",
+     "tarball": "https://registry.npmjs.org/bcrypt/-/bcrypt-6.0.0.tgz"
+    },
+    "license": "MIT",
+    "main": "./bcrypt",
+    "maintainers": [
+     {
+      "name": "jfirebaugh"
+     },
+     {
+      "name": "tootallnate"
+     },
+     {
+      "name": "ncb000gt"
+     }
+    ],
+    "name": "bcrypt",
+    "scripts": {
+     "build": "prebuildify --napi --tag-libc --strip",
+     "install": "node-gyp-build",
+     "test": "jest"
+    },
+    "version": "6.0.0"
+   }
+  }
+ },
+ "spec": "bcrypt@6.0.0"
+}

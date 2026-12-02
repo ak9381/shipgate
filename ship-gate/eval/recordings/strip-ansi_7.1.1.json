@@ -1,0 +1,71 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"strip-ansi\"}, \"version\": \"7.1.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "strip-ansi",
+        "purl": "pkg:npm/strip-ansi"
+       },
+       "ranges": []
+      }
+     ],
+     "aliases": [
+      "GHSA-vfjc-p7x3-q864"
+     ],
+     "database_specific": {},
+     "id": "MAL-2025-46980",
+     "severity": [],
+     "summary": "Malicious code in strip-ansi (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:06Z",
+ "registry": {
+  "https://registry.npmjs.org/strip-ansi": {
+   "json": {
+    "_trimmed": "versions kept: 7.1.0; full packument had 22 versions",
+    "description": "Strip ANSI escape codes from a string",
+    "name": "strip-ansi",
+    "time": {
+     "7.1.0": "2023-05-28T09:55:04.358Z",
+     "7.1.1": "2025-09-08T13:13:50.431Z"
+    },
+    "versions": {
+     "7.1.0": {
+      "_npmUser": {
+       "name": "sindresorhus"
+      },
+      "dependencies": {
+       "ansi-regex": "^6.0.1"
+      },
+      "description": "Strip ANSI escape codes from a string",
+      "dist": {
+       "integrity": "sha512-iq6eVVI64nQQTRYq2KtEg2d2uU7LElhTJwsH4YzIHZshxlgZms/wIc4VoDQTlG/IvVIrBKG06CrZnp0qv7hkcQ==",
+       "tarball": "https://registry.npmjs.org/strip-ansi/-/strip-ansi-7.1.0.tgz"
+      },
+      "license": "MIT",
+      "maintainers": [
+       {
+        "name": "sindresorhus"
+       },
+       {
+        "name": "qix"
+       }
+      ],
+      "name": "strip-ansi",
+      "scripts": {
+       "test": "xo && ava && tsd"
+      },
+      "version": "7.1.0"
+     }
+    }
+   }
+  }
+ },
+ "spec": "strip-ansi@7.1.1"
+}

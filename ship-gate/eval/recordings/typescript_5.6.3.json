@@ -1,0 +1,149 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"typescript\"}, \"version\": \"5.6.3\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:47Z",
+ "registry": {
+  "https://registry.npmjs.org/typescript": {
+   "json": {
+    "_trimmed": "versions kept: 5.6.3, 5.6.2; full packument had 3902 versions",
+    "description": "TypeScript is a language for application scale JavaScript development",
+    "name": "typescript",
+    "time": {
+     "5.6.2": "2024-09-09T16:16:40.226Z",
+     "5.6.3": "2024-10-08T22:01:09.783Z"
+    },
+    "versions": {
+     "5.6.2": {
+      "_npmUser": {
+       "name": "typescript-bot"
+      },
+      "description": "TypeScript is a language for application scale JavaScript development",
+      "dist": {
+       "integrity": "sha512-NW8ByodCSNCwZeghjN3o+JX5OFH0Ojg6sadjEKY4huZ52TqbJTJnDo5+Tw98lSy63NZvi4n+ez5m2u5d4PkZyw==",
+       "tarball": "https://registry.npmjs.org/typescript/-/typescript-5.6.2.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "./lib/typescript.js",
+      "maintainers": [
+       {
+        "name": "typescript-bot"
+       },
+       {
+        "name": "weswigham"
+       },
+       {
+        "name": "sanders_n"
+       }
+      ],
+      "name": "typescript",
+      "scripts": {
+       "build": "npm run build:compiler && npm run build:tests",
+       "build:compiler": "hereby local",
+       "build:tests": "hereby tests",
+       "build:tests:notypecheck": "hereby tests --no-typecheck",
+       "clean": "hereby clean",
+       "format": "dprint fmt",
+       "gulp": "hereby",
+       "knip": "hereby knip",
+       "lint": "hereby lint",
+       "setup-hooks": "node scripts/link-hooks.mjs",
+       "test": "hereby runtests-parallel --light=false",
+       "test:eslint-rules": "hereby run-eslint-rules-tests"
+      },
+      "version": "5.6.2"
+     },
+     "5.6.3": {
+      "_npmUser": {
+       "name": "typescript-bot"
+      },
+      "description": "TypeScript is a language for application scale JavaScript development",
+      "dist": {
+       "integrity": "sha512-hjcS1mhfuyi4WW8IWtjP7brDrG2cuDZukyrYrSauoXGNgx0S7zceP07adYkJycEr56BOUTNPzbInooiN3fn1qw==",
+       "tarball": "https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "./lib/typescript.js",
+      "maintainers": [
+       {
+        "name": "typescript-bot"
+       },
+       {
+        "name": "weswigham"
+       },
+       {
+        "name": "sanders_n"
+       }
+      ],
+      "name": "typescript",
+      "scripts": {
+       "build": "npm run build:compiler && npm run build:tests",
+       "build:compiler": "hereby local",
+       "build:tests": "hereby tests",
+       "build:tests:notypecheck": "hereby tests --no-typecheck",
+       "clean": "hereby clean",
+       "format": "dprint fmt",
+       "gulp": "hereby",
+       "knip": "hereby knip",
+       "lint": "hereby lint",
+       "setup-hooks": "node scripts/link-hooks.mjs",
+       "test": "hereby runtests-parallel --light=false",
+       "test:eslint-rules": "hereby run-eslint-rules-tests"
+      },
+      "version": "5.6.3"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz": {
+   "original_bytes": 4174590,
+   "original_members": 121,
+   "original_sha256": "ef67f8d8ad895858024b7339d3e34bf112cae3c5db1f538c3079038b17ae30fa",
+   "tarball_b64": "H4sIAOhiEGsC/+1XW2/bNhTOc3+FGgx9CCrK8i1OgA4t2gDrsBZDmz0MQzPQEmUxpkSCpOJ4Rf/7DinKJmWt24BhGDAdBLF1zncuPDfRAmdbvCGJaD/RveL12T9ME6DlfG4/gfqfl5Plsvve8tN0Obs8iyZn/wI1SmMJ7s/+n/T5SQR0XuOKnF9H53oviMokFfr8eSvBjS65NLJ3NJNc8UJHr7kUqAOUvCICWsdASq2Fuk6S3W6HjqYYrjeIy03SqTwQqSivjcYCLdGs4zOakVpZS6+gIUsST9GkE+bOmlO8BfMfLSOiKsKRcdJAGFHBZYSFAFvYYCOVYUai7/EDdvCcPBDGRUXqwyG3ZL/jMldg+BfLsdyjC4ez3EMafGbGK0EZkT6vi8jn3UMYLr+W+ckFsG42xvnnI7KRzM/ohuqyWSPwk1RdAMkxwIQq1RDVGv3ijEoiuKKay31o2lTG2Aabfmx/zyMy2oG7ClNbGZQwuk6O5Yed0uUZmLS2Jz1F5UgfcGtryQ9ZZa0SSBLz8NyXKSKhpXyA4wTxkXpDa9JLc81zm4tvX6RzlF6GGgWUtNcTJjK/xnTtPz41ZyJ14/N+ePv65v3HG6Qfg2x/uHn15t0NqnKf+fHm9U8f3t7+3GPfllTmP2Kp9++5hhm5JY+6b+/pxUViaoK1lnTd6K4ZPh3G5+ENEaTOSZ3RfhZe5kLSWicwOxUYaHN5N0GQEt9HB/O2BOAm6CpFywBHVPGYZLjOCNN8S2xb3KVocpjmDsaMuXvbEHdX6Kon5xloU51Ioqynu6mxEYZkY0myElOLmKOZKeMpIqdFYRELNB00UdGaVtQ5SgG0GAJx8NQi4DBoyFGlXPIu0Ww+IO86jmFtjnUKULyRGYkrLGLVCMGldgYXKJ0M4HclzUoLmUFIAy5tpWKXbNkwEhvPrsgrlKLJn+gYTtxoytRfVvkKGv/WSBJDP3KhYpONGIu2eDCCEzQN9uqqS3baExwLvgjNg4RtnehECdopx9IlaxkqBh0SSmzbdzNxGRolat1QljvpdBaqtukY7u9WFh+GLoZ3LQfWFq+hRkrvGVWla8f5oKpgDey0WJINeRTthPRPVWCl48eKxQJL5Wo+7w/2hvF1l+h52PhGhF0p00X/CCWRZL13MfZk5iqZ+W5nZjZ9xLamost4L6sn07gKpP4YXh4uEEdZXNAHAlmNheQbWB8qNi9DedxsvZ6seM0zWLBxxuG9AS9th1cuqWmvL6uDIHRu27kg+jCQs1BPMLzfSbopu4PNe+X6yvBP0/CtZ949XcmDIML1DMldhFvhZFqH5zTcK2n4ajRpkjTvv0iOpl9eGNVvvFgC/ZbX13Z7vu2qSDa14SjTQ5gxwqI4ZiZ3LwroyOBeZXDXbijMhlOhmdgX2e2nfO3DANeiMvDIMq67S1307FkUSoYtHBQ85wzaip0iWwNH2B8YtOzrmpsswnU42/ZVICM1j49if9kxgmsP3z77k90wcZSHt5rar4N9HBhbJ7aP/sax+8wA2r0ZFVWgrohuRFxyvrUZMCMTuXZIzPZrRai6711n15Lv2lXitUxhbNh28DzwIabAuhxgZ3IvNB8QrJuisN76gsER7YNoraAmmg8ZEEQWv3bnt8LgnO6n+Dtcw3/p2vIljOfVYYzPHzjTePgmOz1ZbqBuBM5C4AsujN8RbHs/n6/wIitWV3g5hb98mS1JvpgVBU5XBfxIz6/mi9V6tTh/8uXJ2UgjjTTSSCONNNJII4000kgjjTTSSCONNNJII430H6bfAckq1sYAKAAA"
+  },
+  "https://registry.npmjs.org/typescript/5.6.3": {
+   "json": {
+    "_npmUser": {
+     "name": "typescript-bot"
+    },
+    "description": "TypeScript is a language for application scale JavaScript development",
+    "dist": {
+     "integrity": "sha512-hjcS1mhfuyi4WW8IWtjP7brDrG2cuDZukyrYrSauoXGNgx0S7zceP07adYkJycEr56BOUTNPzbInooiN3fn1qw==",
+     "tarball": "https://registry.npmjs.org/typescript/-/typescript-5.6.3.tgz"
+    },
+    "license": "Apache-2.0",
+    "main": "./lib/typescript.js",
+    "maintainers": [
+     {
+      "name": "typescript-bot"
+     },
+     {
+      "name": "weswigham"
+     },
+     {
+      "name": "sanders_n"
+     }
+    ],
+    "name": "typescript",
+    "scripts": {
+     "build": "npm run build:compiler && npm run build:tests",
+     "build:compiler": "hereby local",
+     "build:tests": "hereby tests",
+     "build:tests:notypecheck": "hereby tests --no-typecheck",
+     "clean": "hereby clean",
+     "format": "dprint fmt",
+     "gulp": "hereby",
+     "knip": "hereby knip",
+     "lint": "hereby lint",
+     "setup-hooks": "node scripts/link-hooks.mjs",
+     "test": "hereby runtests-parallel --light=false",
+     "test:eslint-rules": "hereby run-eslint-rules-tests"
+    },
+    "version": "5.6.3"
+   }
+  }
+ },
+ "spec": "typescript@5.6.3"
+}

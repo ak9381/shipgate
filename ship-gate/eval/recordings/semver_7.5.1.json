@@ -1,0 +1,235 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"semver\"}, \"version\": \"7.5.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "semver",
+        "purl": "pkg:npm/semver"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "7.0.0"
+          },
+          {
+           "fixed": "7.5.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "semver",
+        "purl": "pkg:npm/semver"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.3.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "semver",
+        "purl": "pkg:npm/semver"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0-alpha"
+          },
+          {
+           "fixed": "5.7.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-25883"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1333"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-c2qf-rxjj-qqgw",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "semver vulnerable to Regular Expression Denial of Service"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:43Z",
+ "registry": {
+  "https://registry.npmjs.org/semver": {
+   "json": {
+    "_trimmed": "versions kept: 7.5.1, 7.5.0; full packument had 122 versions",
+    "description": "The semantic version parser used by npm.",
+    "name": "semver",
+    "time": {
+     "7.5.0": "2023-04-17T17:22:56.540Z",
+     "7.5.1": "2023-05-12T16:39:41.720Z"
+    },
+    "versions": {
+     "7.5.0": {
+      "_npmUser": {
+       "name": "npm-cli-ops"
+      },
+      "dependencies": {
+       "lru-cache": "^6.0.0"
+      },
+      "description": "The semantic version parser used by npm.",
+      "dist": {
+       "integrity": "sha512-+XC0AD/R7Q2mPSRuy2Id0+CGTZ98+8f+KvwirxOKIEyid+XSx6HbC63p+O4IndTHuX5Z+JxQ0TghCkO5Cg/2HA==",
+       "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.0.tgz"
+      },
+      "license": "ISC",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "npm-cli-ops"
+       },
+       {
+        "name": "saquibkhan"
+       },
+       {
+        "name": "fritzy"
+       }
+      ],
+      "name": "semver",
+      "scripts": {
+       "lint": "eslint \"**/*.js\"",
+       "lintfix": "npm run lint -- --fix",
+       "postlint": "template-oss-check",
+       "posttest": "npm run lint",
+       "snap": "tap",
+       "template-oss-apply": "template-oss-apply --force",
+       "test": "tap"
+      },
+      "version": "7.5.0"
+     },
+     "7.5.1": {
+      "_npmUser": {
+       "name": "npm-cli-ops"
+      },
+      "dependencies": {
+       "lru-cache": "^6.0.0"
+      },
+      "description": "The semantic version parser used by npm.",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v0.2"
+        }
+       },
+       "integrity": "sha512-Wvss5ivl8TMRZXXESstBA4uR5iXgEN/VC5/sOcuXdVLzcdkz4HWetIoRfG5gb5X+ij/G9rw9YoGn3QoQ8OCSpw==",
+       "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.1.tgz"
+      },
+      "license": "ISC",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "npm-cli-ops"
+       },
+       {
+        "name": "saquibkhan"
+       },
+       {
+        "name": "fritzy"
+       }
+      ],
+      "name": "semver",
+      "scripts": {
+       "lint": "eslint \"**/*.js\"",
+       "lintfix": "npm run lint -- --fix",
+       "postlint": "template-oss-check",
+       "posttest": "npm run lint",
+       "snap": "tap",
+       "template-oss-apply": "template-oss-apply --force",
+       "test": "tap"
+      },
+      "version": "7.5.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/semver/-/semver-7.5.1.tgz": {
+   "original_bytes": 26100,
+   "original_members": 51,
+   "original_sha256": "7466d0ee934d67f66045210449c0c38176c237aa6ddef92d72ad8536579e19c7",
+   "tarball_b64": "H4sIAKhiEGsC/+1UUW/bIBDOc38F8mM0m6TNsqrSpknbtPVpk1LtZe0kjEnMamMEuE009b/3ANshifs27aV8soQ57o6Puw8kofdkw7D0Y/ZHN2LyjzEDLBcLNwKOx4uL82HN2+fz5cVsgmaT/4BWG6Jg+8nrxN8zhBJBapZcoUSz+oGp5I21wY/mjbDmd9nbbO6tBdNUcWm6lZuSIQgiwnCKuggkidJMoVazAuU7JGSd+eCacBfFRcG2oDRv9Qk1LFguYDBMG+tmiHQe1kfA/6Gp4sJ5MW3/0G0yneIpJL1Neg/ZaNN7GVbLihiWNlqntGT0Psyz5lvrBEyRagVyCdMUPrsQZOuZhY79+sEORMpqd7Kvs9qsjaIsgbCnrqYPn5lkUBRBOQsK8RH2oRXH/ogpbcSab2zW34tsls36nXu3cC/rtcjmi65vyJfOhs6XLnbYveKUCe3af7365FuiGJyWm0btgq7spHPa8OHIraqspTRG6iuMYaVs84w2NQZGWDQFS72iMhs07Jg7FXRpO8ldOTPu3EEag/eaV64mv7y/9dq3Lh/+aUW0ZnqYr1tBrUr3FighU4JUg0ERsWHheqBK23DFqoYUgcUFZLlYW3Z3jp2vancWpytoExwBnlKwG9Wynl9nTWvfBxiCzGJHU6I2wzHBlKZsS6u2YJ2P3yy1N0GXjdF4Ok3cwt1QKiY2XIQCsi2wm314P5+FehsTW6XalBI4glPJkUhIa8rGdekrN9/aHF0L2l3qXnXfV6t9MoxfEuVNyTWyPUUwwkthOKngUsATAsVx78VYZIa+FNxocNuhnCFby0fF4T6KrC9h8F4dCn9fFV+HviH8p4/QYdXns+Bm+fk2mJ0fzBYHs+XB7BJmvj19i2W9koxaGpc9h4Jr84OY8oDCkZLHtDyi5hM9nyp6TNPHqt7zhbY0jyfk8Ck7PEYPj/DDJwTxKUM8RhG/wFG2ecV16R5auGpOr2dPZ5OIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIhXhmdcSo2nACgAAA=="
+  },
+  "https://registry.npmjs.org/semver/7.5.1": {
+   "json": {
+    "_npmUser": {
+     "name": "npm-cli-ops"
+    },
+    "dependencies": {
+     "lru-cache": "^6.0.0"
+    },
+    "description": "The semantic version parser used by npm.",
+    "dist": {
+     "attestations": {
+      "provenance": {
+       "predicateType": "https://slsa.dev/provenance/v0.2"
+      }
+     },
+     "integrity": "sha512-Wvss5ivl8TMRZXXESstBA4uR5iXgEN/VC5/sOcuXdVLzcdkz4HWetIoRfG5gb5X+ij/G9rw9YoGn3QoQ8OCSpw==",
+     "tarball": "https://registry.npmjs.org/semver/-/semver-7.5.1.tgz"
+    },
+    "license": "ISC",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "npm-cli-ops"
+     },
+     {
+      "name": "saquibkhan"
+     },
+     {
+      "name": "fritzy"
+     }
+    ],
+    "name": "semver",
+    "scripts": {
+     "lint": "eslint \"**/*.js\"",
+     "lintfix": "npm run lint -- --fix",
+     "postlint": "template-oss-check",
+     "posttest": "npm run lint",
+     "snap": "tap",
+     "template-oss-apply": "template-oss-apply --force",
+     "test": "tap"
+    },
+    "version": "7.5.1"
+   }
+  }
+ },
+ "spec": "semver@7.5.1"
+}

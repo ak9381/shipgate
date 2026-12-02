@@ -63,145 +63,53 @@ function secs(value: number | null | undefined): string {
   return typeof value === "number" ? `${value.toFixed(1)} s` : "–";
 }
 
-function pct(rate: Rate): string {
-  return rate.n > 0 && typeof rate.value === "number" ? `${Math.round(rate.value * 100)}%` : "–";
-}
-
-function Spark({ values }: { values: (number | null)[] }) {
-  const points = values.map((value, index) => ({ value, index })).filter((item): item is { value: number; index: number } => typeof item.value === "number");
-  if (points.length < 2) return <span className="spark-empty mono">{points.length === 1 ? "1 point" : "no points"}</span>;
-  const width = 96;
-  const height = 24;
-  const max = Math.max(...points.map((item) => item.value));
-  const min = Math.min(...points.map((item) => item.value));
-  const span = max - min || 1;
-  const last = values.length - 1 || 1;
-  const xy = points.map((item) => [2 + (item.index / last) * (width - 4), height - 3 - ((item.value - min) / span) * (height - 6)]);
-  const end = xy[xy.length - 1];
-  return (
-    <svg className="spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Response time over ${points.length} decisions, ${min.toFixed(1)} to ${max.toFixed(1)} s`}>
-      <polyline points={xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx={end[0]} cy={end[1]} r="2.5" fill="currentColor" />
-    </svg>
-  );
-}
-
-function ApproverCard({ row }: { row: Summary }) {
-  const bands: Band[] = ["low", "medium", "high"];
-  return (
-    <article className="approver">
-      <header className="approver-head">
-        <span className="approver-name mono">{row.approver}</span>
-        <span className="quiet mono">n={row.decisions.n}</span>
-      </header>
-      <dl className="approver-kv">
-        <div>
-          <dt>Response</dt>
-          <dd className="mono">
-            {secs(row.response_s.median)} <span className="quiet">median · n={row.response_s.n}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Trend</dt>
-          <dd className="spark-cell">
-            <Spark values={row.series.map((item) => item.response_s)} />
-          </dd>
-        </div>
-        <div>
-          <dt>Follow-ups</dt>
-          <dd className="mono">
-            {pct(row.followup_rate)} <span className="quiet">n={row.followup_rate.n}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Hedged</dt>
-          <dd className="mono">
-            {pct(row.hedge_rate)} <span className="quiet">n={row.hedge_rate.n}</span>
-          </dd>
-        </div>
-        <div>
-          <dt>Certainty</dt>
-          <dd className="mono">
-            {bands.map((band) => (
-              <span key={band} className={`band-count band-${band}`}>
-                {band} {row.certainty[band] ?? 0}
-              </span>
-            ))}
-          </dd>
-        </div>
-        <div>
-          <dt>Outcomes</dt>
-          <dd className="mono">
-            go {row.outcomes.go} · hold {row.outcomes.hold} · stop {row.outcomes.stop}
-          </dd>
-        </div>
-        <div>
-          <dt>Hour UTC</dt>
-          <dd className="mono">
-            {Object.entries(row.time_of_day_utc).map(([bucket, count]) => (
-              <span key={bucket} className="hour">
-                {bucket} {count}
-              </span>
-            ))}
-          </dd>
-        </div>
-      </dl>
-    </article>
-  );
-}
-
-/* The 4-second staged shot: who decided, how sure, how fast, what they hedged. */
+/* Who decided and how sure, as a sentence. No big-number tiles. Hedges are quoted words. */
 function Decided({ row }: { row: GateSignals }) {
   const band = row.certainty?.band ?? "unknown";
   const hedges = row.wording?.hedges ?? [];
   const decision = row.decision ?? "pending";
+  const response = row.response?.first_words_s;
   return (
     <section className="decided" aria-label="Who decided">
-      <header className="decided-head">
-        <span className="decided-who">{row.approver ?? "approver"}</span>
+      <h2 className="decided-line">
+        <span className="decided-who">{row.approver ?? "Approver"}</span> said{" "}
         <span className={`decided-word decision-${decision}`}>{decision}</span>
-        <span className="decided-what mono">
-          {row.service} · {row.change}
-          {row.digest_bound ? ` · bound ${row.digest_bound.replace(/^sha256:/, "").slice(0, 8)}` : ""}
-        </span>
-      </header>
-      <dl className="facts">
-        <div className="fact" style={{ animationDelay: "0ms" }}>
-          <dt>Certainty</dt>
-          <dd>
-            <span className={`cchip cchip-big band-${band}`}>{band === "unknown" ? "no reason yet" : band}</span>
-            <span className="fact-sub mono">fixed rule · n={row.certainty?.n ?? 0}</span>
-          </dd>
-        </div>
-        <div className="fact" style={{ animationDelay: "220ms" }}>
-          <dt>Response</dt>
-          <dd>
-            <span className={typeof row.response?.first_words_s === "number" ? "fact-num mono" : "fact-quote quiet"}>
-              {typeof row.response?.first_words_s === "number" ? secs(row.response.first_words_s) : "not measured"}
-            </span>
-            <span className="fact-sub mono">
-              {src(row.response?.source)} · n={row.response?.n ?? 0}
-            </span>
-          </dd>
-        </div>
-        <div className="fact" style={{ animationDelay: "440ms" }}>
-          <dt>Follow-ups</dt>
-          <dd>
-            <span className="fact-num mono">{row.followups ?? 0}</span>
-            <span className="fact-sub mono">from the audit log</span>
-          </dd>
-        </div>
-        <div className="fact" style={{ animationDelay: "660ms" }}>
-          <dt>Hedges</dt>
-          <dd>
-            <span className="fact-quote">{hedges.length ? hedges.map((phrase) => `“${phrase}”`).join(" ") : "none"}</span>
-            <span className="fact-sub mono">words · n={row.wording?.n ?? 0}</span>
-          </dd>
-        </div>
-      </dl>
+        {band === "unknown" ? (
+          <span className="decided-sure"> with no reason heard yet.</span>
+        ) : (
+          <span className="decided-sure">
+            , <span className={`cchip cchip-big band-${band}`}>certainty {band}</span>
+          </span>
+        )}
+      </h2>
+      <p className="decided-what mono">
+        {row.service} · {row.change}
+        {row.digest_bound ? ` · bound ${row.digest_bound.replace(/^sha256:/, "").slice(0, 8)}` : ""}
+      </p>
+      <p className="decided-hedges">
+        {hedges.length ? (
+          <>
+            Hedged: {hedges.map((phrase) => <q key={phrase}>{phrase}</q>)}
+          </>
+        ) : (
+          "No hedges in the reason."
+        )}
+      </p>
+      <p className="decided-facts mono">
+        answered in {typeof response === "number" ? secs(response) : "not measured"} ({src(row.response?.source)}) · {row.followups ?? 0} follow-ups · rule n=
+        {row.certainty?.n ?? 0}
+      </p>
       <p className="decided-rule">Timing and wording only. Not identity, not emotion. It can only add a question. It never approves.</p>
     </section>
   );
+}
+
+/* Below three decisions there is nothing to compare. Say so in one line. */
+const MIN_DECISIONS = 3;
+
+function fewDecisionsLine(n: number): string {
+  if (n === 0) return "No decisions yet. Signals fill in as people answer.";
+  return `${n} decision${n === 1 ? "" : "s"} so far. Signals fill in as people answer.`;
 }
 
 export function ApproversView({ focusGateId }: { focusGateId?: string | null }) {
@@ -234,22 +142,15 @@ export function ApproversView({ focusGateId }: { focusGateId?: string | null }) 
 
   return (
     <section className="signals" aria-label="Approvers">
-      {data.n === 0 ? (
-        <>
-          <p className="signals-note">Measured speech facts. Not identity, not emotion. Can only add a question.</p>
-          <p className="empty">No voice decisions yet.</p>
-        </>
+      <h1 className="signals-title">Approvers</h1>
+      {data.n < MIN_DECISIONS ? (
+        <p className="signals-few">{fewDecisionsLine(data.n)}</p>
       ) : (
         <>
           {(() => {
             const focus = data.decisions.find((row) => row.gate_id === focusGateId) ?? data.decisions[0];
             return focus ? <Decided key={`${focus.gate_id}-${focus.decision_at ?? ""}`} row={focus} /> : null;
           })()}
-          <div className="approvers">
-            {data.approvers.map((row) => (
-              <ApproverCard key={row.approver} row={row} />
-            ))}
-          </div>
 
           <div className="ledger-wrap">
             <table className="ledger">

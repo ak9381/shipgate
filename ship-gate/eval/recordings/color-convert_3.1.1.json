@@ -1,0 +1,113 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"color-convert\"}, \"version\": \"3.1.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "color-convert",
+        "purl": "pkg:npm/color-convert"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.1.1"
+          },
+          {
+           "fixed": "3.1.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-59162",
+      "GHSA-ch7m-m9rf-8gvv",
+      "MAL-2025-46971"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-pxx3-g568-hxr4",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:H/VA:N/SC:N/SI:N/SA:N/E:A/U:Red",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "color-convert@3.1.1 contains malware after npm account takeover"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "color-convert",
+        "purl": "pkg:npm/color-convert"
+       },
+       "ranges": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-59162",
+      "GHSA-ch7m-m9rf-8gvv",
+      "GHSA-pxx3-g568-hxr4"
+     ],
+     "database_specific": {},
+     "id": "MAL-2025-46971",
+     "severity": [],
+     "summary": "Malicious code in color-convert (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:08Z",
+ "registry": {
+  "https://registry.npmjs.org/color-convert": {
+   "json": {
+    "_trimmed": "versions kept: 3.1.0; full packument had 40 versions",
+    "description": "Plain color conversion functions",
+    "name": "color-convert",
+    "time": {
+     "3.1.0": "2025-05-13T10:03:14.540Z",
+     "3.1.1": "2025-09-08T13:14:53.099Z"
+    },
+    "versions": {
+     "3.1.0": {
+      "_npmUser": {
+       "name": "qix"
+      },
+      "dependencies": {
+       "color-name": "^2.0.0"
+      },
+      "description": "Plain color conversion functions",
+      "dist": {
+       "integrity": "sha512-TVoqAq8ZDIpK5lsQY874DDnu65CSsc9vzq0wLpNQ6UMBq81GSZocVazPiBbYGzngzBOIRahpkTzCLVe2at4MfA==",
+       "tarball": "https://registry.npmjs.org/color-convert/-/color-convert-3.1.0.tgz"
+      },
+      "license": "MIT",
+      "maintainers": [
+       {
+        "name": "qix"
+       }
+      ],
+      "name": "color-convert",
+      "scripts": {
+       "test": "xo && tsd && node test/basic.js"
+      },
+      "version": "3.1.0"
+     }
+    }
+   }
+  }
+ },
+ "spec": "color-convert@3.1.1"
+}

@@ -1,0 +1,188 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"@swc/core\"}, \"version\": \"1.15.3\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:29Z",
+ "registry": {
+  "https://registry.npmjs.org/@swc%2Fcore": {
+   "json": {
+    "_trimmed": "versions kept: 1.15.3, 1.15.3-nightly-20251120.1; full packument had 934 versions",
+    "description": "Super-fast alternative for babel",
+    "name": "@swc/core",
+    "time": {
+     "1.15.3": "2025-11-20T22:04:10.716Z",
+     "1.15.3-nightly-20251120.1": "2025-11-20T20:44:11.980Z"
+    },
+    "versions": {
+     "1.15.3": {
+      "_npmUser": {
+       "name": "GitHub Actions"
+      },
+      "dependencies": {
+       "@swc/counter": "^0.1.3",
+       "@swc/types": "^0.1.25"
+      },
+      "description": "Super-fast alternative for babel",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-Qd8eBPkUFL4eAONgGjycZXj1jFCBW8Fd+xF0PzdTlBCWQIV1xnUT7B93wUANtW3KGjl3TRcOyxwSx/u/jyKw/Q==",
+       "tarball": "https://registry.npmjs.org/@swc/core/-/core-1.15.3.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "./index.js",
+      "maintainers": [
+       {
+        "name": "kdy1"
+       }
+      ],
+      "name": "@swc/core",
+      "optionalDependencies": {
+       "@swc/core-darwin-arm64": "1.15.3",
+       "@swc/core-darwin-x64": "1.15.3",
+       "@swc/core-linux-arm-gnueabihf": "1.15.3",
+       "@swc/core-linux-arm64-gnu": "1.15.3",
+       "@swc/core-linux-arm64-musl": "1.15.3",
+       "@swc/core-linux-x64-gnu": "1.15.3",
+       "@swc/core-linux-x64-musl": "1.15.3",
+       "@swc/core-win32-arm64-msvc": "1.15.3",
+       "@swc/core-win32-ia32-msvc": "1.15.3",
+       "@swc/core-win32-x64-msvc": "1.15.3"
+      },
+      "scripts": {
+       "artifacts": "napi artifacts --npm-dir scripts/npm",
+       "build": "tsc -d && napi build --manifest-path ../../Cargo.toml --platform -p binding_core_node --js ./binding.js --dts ./binding.d.ts --release -o .",
+       "build:dev": "tsc -d && napi build --manifest-path ../../Cargo.toml --platform -p binding_core_node --js ./binding.js --dts ./binding.d.ts -o .",
+       "build:ts": "tsc -d",
+       "build:wasm": "npm-run-all \"pack -- build ../../bindings/binding_core_wasm --scope swc {1} -t {2} --features plugin\" --",
+       "pack": "wasm-pack",
+       "postinstall": "node postinstall.js",
+       "prepack": "tsc -d && napi prepublish -p scripts/npm --tag-style npm --skip-optional-publish && node scripts/copy-readme.js",
+       "test": "cross-env NODE_OPTIONS='--experimental-vm-modules ${NODE_OPTIONS}' jest --config ./jest.config.js",
+       "version": "napi version --npm-dir scripts/npm"
+      },
+      "version": "1.15.3"
+     },
+     "1.15.3-nightly-20251120.1": {
+      "_npmUser": {
+       "name": "GitHub Actions"
+      },
+      "dependencies": {
+       "@swc/counter": "^0.1.3",
+       "@swc/types": "^0.1.25"
+      },
+      "description": "Super-fast alternative for babel",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-t5rxu1dnHFekCOaSkG4ciYBSfGZQZAM/oW+/yJW+ZTiUVVolgZfjHwEO0RotAotyaEZHdFkvyOtqFo7ZvJQdEA==",
+       "tarball": "https://registry.npmjs.org/@swc/core/-/core-1.15.3-nightly-20251120.1.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "./index.js",
+      "maintainers": [
+       {
+        "name": "kdy1"
+       }
+      ],
+      "name": "@swc/core",
+      "optionalDependencies": {
+       "@swc/core-darwin-arm64": "1.15.3-nightly-20251120.1",
+       "@swc/core-darwin-x64": "1.15.3-nightly-20251120.1",
+       "@swc/core-linux-arm-gnueabihf": "1.15.3-nightly-20251120.1",
+       "@swc/core-linux-arm64-gnu": "1.15.3-nightly-20251120.1",
+       "@swc/core-linux-arm64-musl": "1.15.3-nightly-20251120.1",
+       "@swc/core-linux-x64-gnu": "1.15.3-nightly-20251120.1",
+       "@swc/core-linux-x64-musl": "1.15.3-nightly-20251120.1",
+       "@swc/core-win32-arm64-msvc": "1.15.3-nightly-20251120.1",
+       "@swc/core-win32-ia32-msvc": "1.15.3-nightly-20251120.1",
+       "@swc/core-win32-x64-msvc": "1.15.3-nightly-20251120.1"
+      },
+      "scripts": {
+       "artifacts": "napi artifacts --npm-dir scripts/npm",
+       "build": "tsc -d && napi build --manifest-path ../../Cargo.toml --platform -p binding_core_node --js ./binding.js --dts ./binding.d.ts --release -o .",
+       "build:dev": "tsc -d && napi build --manifest-path ../../Cargo.toml --platform -p binding_core_node --js ./binding.js --dts ./binding.d.ts -o .",
+       "build:ts": "tsc -d",
+       "build:wasm": "npm-run-all \"pack -- build ../../bindings/binding_core_wasm --scope swc {1} -t {2} --features plugin\" --",
+       "pack": "wasm-pack",
+       "postinstall": "node postinstall.js",
+       "prepack": "tsc -d && napi prepublish -p scripts/npm --tag-style npm --skip-optional-publish && node scripts/copy-readme.js",
+       "test": "cross-env NODE_OPTIONS='--experimental-vm-modules ${NODE_OPTIONS}' jest --config ./jest.config.js",
+       "version": "napi version --npm-dir scripts/npm"
+      },
+      "version": "1.15.3-nightly-20251120.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/@swc%2Fcore/1.15.3": {
+   "json": {
+    "_npmUser": {
+     "name": "GitHub Actions"
+    },
+    "dependencies": {
+     "@swc/counter": "^0.1.3",
+     "@swc/types": "^0.1.25"
+    },
+    "description": "Super-fast alternative for babel",
+    "dist": {
+     "attestations": {
+      "provenance": {
+       "predicateType": "https://slsa.dev/provenance/v1"
+      }
+     },
+     "integrity": "sha512-Qd8eBPkUFL4eAONgGjycZXj1jFCBW8Fd+xF0PzdTlBCWQIV1xnUT7B93wUANtW3KGjl3TRcOyxwSx/u/jyKw/Q==",
+     "tarball": "https://registry.npmjs.org/@swc/core/-/core-1.15.3.tgz"
+    },
+    "license": "Apache-2.0",
+    "main": "./index.js",
+    "maintainers": [
+     {
+      "name": "kdy1"
+     }
+    ],
+    "name": "@swc/core",
+    "optionalDependencies": {
+     "@swc/core-darwin-arm64": "1.15.3",
+     "@swc/core-darwin-x64": "1.15.3",
+     "@swc/core-linux-arm-gnueabihf": "1.15.3",
+     "@swc/core-linux-arm64-gnu": "1.15.3",
+     "@swc/core-linux-arm64-musl": "1.15.3",
+     "@swc/core-linux-x64-gnu": "1.15.3",
+     "@swc/core-linux-x64-musl": "1.15.3",
+     "@swc/core-win32-arm64-msvc": "1.15.3",
+     "@swc/core-win32-ia32-msvc": "1.15.3",
+     "@swc/core-win32-x64-msvc": "1.15.3"
+    },
+    "scripts": {
+     "artifacts": "napi artifacts --npm-dir scripts/npm",
+     "build": "tsc -d && napi build --manifest-path ../../Cargo.toml --platform -p binding_core_node --js ./binding.js --dts ./binding.d.ts --release -o .",
+     "build:dev": "tsc -d && napi build --manifest-path ../../Cargo.toml --platform -p binding_core_node --js ./binding.js --dts ./binding.d.ts -o .",
+     "build:ts": "tsc -d",
+     "build:wasm": "npm-run-all \"pack -- build ../../bindings/binding_core_wasm --scope swc {1} -t {2} --features plugin\" --",
+     "pack": "wasm-pack",
+     "postinstall": "node postinstall.js",
+     "prepack": "tsc -d && napi prepublish -p scripts/npm --tag-style npm --skip-optional-publish && node scripts/copy-readme.js",
+     "test": "cross-env NODE_OPTIONS='--experimental-vm-modules ${NODE_OPTIONS}' jest --config ./jest.config.js",
+     "version": "napi version --npm-dir scripts/npm"
+    },
+    "version": "1.15.3"
+   }
+  },
+  "https://registry.npmjs.org/@swc/core/-/core-1.15.3.tgz": {
+   "original_bytes": 21000,
+   "original_members": 13,
+   "original_sha256": "b12c118e25bbde6997e90304fe8ffef6c78c3fd19345978d45b4b4f8ed53e075",
+   "tarball_b64": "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"
+  }
+ },
+ "spec": "@swc/core@1.15.3"
+}

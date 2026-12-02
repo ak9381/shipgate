@@ -79,6 +79,8 @@ REGISTRY_HOSTS = {
 LONG_LINE = 1000
 ENTROPY_MIN_LEN = 100
 ENTROPY_BITS = 5.0
+# A string where at least 1 in 20 characters is a space reads as prose, not a packed payload.
+PROSE_SPACE_RATIO = 1 / 20
 BASE64_RUN = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
 HEX_IDENT = re.compile(r"\b_0x[0-9a-fA-F]{3,}\b")
 HEX_ESCAPE = re.compile(r"\\x[0-9a-fA-F]{2}")
@@ -364,6 +366,8 @@ def analyse_install_code(text: str, path: str = "") -> dict:
     for start, run in strings:
         body = text[start : start + len(run)].strip("'\"`")
         if len(body) >= ENTROPY_MIN_LEN:
+            if body.count(" ") / len(body) >= PROSE_SPACE_RATIO:
+                continue  # prose (a banner, a message) has spaces; packed payloads do not
             bits = _entropy(body)
             if bits >= ENTROPY_BITS and (best is None or bits > best[0]):
                 best = (bits, len(body), start)

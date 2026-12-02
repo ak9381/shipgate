@@ -1,0 +1,107 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"prettier\"}, \"version\": \"3.4.2\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:51Z",
+ "registry": {
+  "https://registry.npmjs.org/prettier": {
+   "json": {
+    "_trimmed": "versions kept: 3.4.2, 3.4.1; full packument had 201 versions",
+    "description": "Prettier is an opinionated code formatter",
+    "name": "prettier",
+    "time": {
+     "3.4.1": "2024-11-26T13:04:40.296Z",
+     "3.4.2": "2024-12-04T07:04:07.630Z"
+    },
+    "versions": {
+     "3.4.1": {
+      "_npmUser": {
+       "name": "prettier-bot"
+      },
+      "description": "Prettier is an opinionated code formatter",
+      "dist": {
+       "integrity": "sha512-G+YdqtITVZmOJje6QkXQWzl3fSfMxFwm1tjTyo9exhkmWSqC4Yhd1+lug++IlR2mvRVAxEDDWYkQdeSztajqgg==",
+       "tarball": "https://registry.npmjs.org/prettier/-/prettier-3.4.1.tgz"
+      },
+      "license": "MIT",
+      "main": "./index.cjs",
+      "maintainers": [
+       {
+        "name": "jlongster"
+       },
+       {
+        "name": "lydell"
+       },
+       {
+        "name": "thorn0"
+       }
+      ],
+      "name": "prettier",
+      "version": "3.4.1"
+     },
+     "3.4.2": {
+      "_npmUser": {
+       "name": "prettier-bot"
+      },
+      "description": "Prettier is an opinionated code formatter",
+      "dist": {
+       "integrity": "sha512-e9MewbtFo+Fevyuxn/4rrcDAaq0IYxPGLvObpQjiZBMAzB9IGmzlnG9RZy3FFas+eBMu2vA0CszMeduow5dIuQ==",
+       "tarball": "https://registry.npmjs.org/prettier/-/prettier-3.4.2.tgz"
+      },
+      "license": "MIT",
+      "main": "./index.cjs",
+      "maintainers": [
+       {
+        "name": "jlongster"
+       },
+       {
+        "name": "lydell"
+       },
+       {
+        "name": "thorn0"
+       }
+      ],
+      "name": "prettier",
+      "version": "3.4.2"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/prettier/-/prettier-3.4.2.tgz": {
+   "original_bytes": 2020270,
+   "original_members": 53,
+   "original_sha256": "dbf7e35264a81347c9aa91989042201dd6371fb20465bcc7d138de635a828403",
+   "tarball_b64": "H4sIAOtiEGsC/+2YTY/bNhCG99xfIfAYtPI6cXMIkBZFu4cUSVH041T0QEu0rV2JVEiqm0Wx/z0UKVmUyBnqUBQoqrnY5rwjPqIpvhRbWjzQM9u17jO/V4Lf/MNxa+L14WA/TSw+94fbr1+Oba59v3/96vYmu735F6JTmkrT/c3/M/7+IssIpw0jbzLSSqZ1xST5sm/9i0lVCd4nXuWH/KVrLZkqZNXqIfPzUJJVKqM8E23FTYZqVmaFKFl2ErKhWo/XPFa2Kt+ZL7uxu7y4Vy4tWStUpYV88nF2c65Tx8uKn3vFRetWvdntzpW+dMe8EM0uKPpWtYIrId/uXflFNKw1U92vv5JUwolopy9C9pIfzdio7L0wHdpMXRWMK1v94d1vrq2h421VvGSfpvs5SvGomHQ5M9F4SWvB+6fM5TvePpzBLPvUCqmVyff/kmnIr1/ND/3UMuX3WubaFdq0ZB+7SrIYls1PaOMVTWPV9D0GQI1XaKfAiXa1jnEPoudrNzOtw2hG3aAyiRcu/4JcW0pRADdrMtit9mn/PmcAfTLS/XQPQJ/eTSJdh38hOlwRkLbuzhVXO6a0ZBDMXIQBLZQg1EKHgB3pkdUJLqtZg+WESSonQ6BOtXhMMPWSNUhWlySyKgTIAthVMoE1CdfAeeokoqdFQGkhJE8wWs0aPCdMkjkZAtUwWT3RSwJrUK0BG6VJtFGIjRg/dzWVqTFzqlWjNkjT4zYIEThjnrpQKgE3qNbAjdIk3ChE4M6StpePqcVjUK2BG6VJuFGIzTkqH0rxmHoWRtmqWTdq09NuVGKjV1dNw1LzblCtGr1Bmh69QYjAXXST+l97yRosq0syWRUC9ESTQL1kDZDVJYGsKgLEVLO0fHhz1V+PSrMp+2q0WdgsF9r8XqXkPcqspInXxHgGhwWNcq4MYAKxx3L10rjDLq8/s9aEN8aqAjag0CNcWClms8t+mWrdPg62yaU4AAz1HttQ08SLYkiTu2IOGegDrFiJB+ZbKeixy74mc8UMMtCHQxYp8dh8JwUtdtnX5K2YPwb6gC1W4rH5Rgo67LKvyVoxewz0AVusxGPzfRQ02GD+TM6KmmNYEU65WJE/53wfhR02GI2rtWL2GOjD0YuU+KPn+ShosMu+BmcFDXKuDJACscdz9dC4sy6vP1gq6IxzZUASiD2Sq3mClvrszkO4STDvPISL0i6u37zdHybZqaqt6A8nev/u+7uffr0be/7l7rsfPtzlTTk2RE+iep+fnzOQ2cECGU8Shp/LAxYSHMmALbOraCY5rXdFXfnt/uHstQ16PSOQcYDegLy1EHhJRRZN8CSAQNsTcAsCH3YQ6HSDRI4zFpnlcQABdirQdgTZbxN4OUAeeOT1h8CrM7L+QvtuAiwN0POPvfkQZGHGVl7kFZ7A2wtkA4G82RLYdxFnxc9nCLp3xLeG0OsHARbKYDUc2uMnkiR2BEnCM8c/7UJpVr0Tk7/zvo8zK82SqWXHbKqH71fWQjSN4H3R880WW2yxxRZbbLHFFltsscUW/+H4DBzvXtcAKAAA"
+  },
+  "https://registry.npmjs.org/prettier/3.4.2": {
+   "json": {
+    "_npmUser": {
+     "name": "prettier-bot"
+    },
+    "description": "Prettier is an opinionated code formatter",
+    "dist": {
+     "integrity": "sha512-e9MewbtFo+Fevyuxn/4rrcDAaq0IYxPGLvObpQjiZBMAzB9IGmzlnG9RZy3FFas+eBMu2vA0CszMeduow5dIuQ==",
+     "tarball": "https://registry.npmjs.org/prettier/-/prettier-3.4.2.tgz"
+    },
+    "license": "MIT",
+    "main": "./index.cjs",
+    "maintainers": [
+     {
+      "name": "jlongster"
+     },
+     {
+      "name": "lydell"
+     },
+     {
+      "name": "thorn0"
+     }
+    ],
+    "name": "prettier",
+    "version": "3.4.2"
+   }
+  }
+ },
+ "spec": "prettier@3.4.2"
+}

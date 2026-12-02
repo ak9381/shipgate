@@ -1,0 +1,105 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"crossenv\"}, \"version\": \"1.0.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "crossenv",
+        "purl": "pkg:npm/crossenv"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "1.0.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2017-16074"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-c2m4-w5hm-vqjw",
+     "severity": [
+      {
+       "score": "CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "crossenv is malware"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:19Z",
+ "registry": {
+  "https://registry.npmjs.org/crossenv": {
+   "json": {
+    "_trimmed": "versions kept: 1.0.0, 0.0.2-security; full packument had 4 versions",
+    "description": "security holding package",
+    "name": "crossenv",
+    "time": {
+     "0.0.2-security": "2017-08-02T17:51:51.323Z",
+     "1.0.0": "2017-08-01T23:02:20.143Z"
+    },
+    "versions": {
+     "0.0.2-security": {
+      "_npmUser": {
+       "name": "npm"
+      },
+      "description": "security holding package",
+      "dist": {
+       "integrity": "sha512-Zet/ldwzo70I+vUnjM9yHCWo2iqK/RM2s2VnZDNPE/fN062UXYXGqu9Hd7HlhNVhnYGclPcjNoySWhug5lctHw==",
+       "tarball": "https://registry.npmjs.org/crossenv/-/crossenv-0.0.2-security.tgz"
+      },
+      "maintainers": [
+       {
+        "name": "npm"
+       }
+      ],
+      "name": "crossenv",
+      "version": "0.0.2-security"
+     },
+     "1.0.0": {
+      "_npmUser": {
+       "name": "pjbr"
+      },
+      "description": "",
+      "dist": {
+       "integrity": "sha512-2KoGYi2Ey89RdqQRe17DZFudtSS+Zha/jDwlEzQNJMGm9+molzW64yzuaPec48xjJqLpSNYJmGYETfzz9FyhmQ==",
+       "tarball": "https://registry.npmjs.org/crossenv/-/crossenv-1.0.0.tgz"
+      },
+      "license": "ISC",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "npm-support"
+       }
+      ],
+      "name": "crossenv",
+      "scripts": {
+       "test": "echo \"Error: no test specified\" && exit 1"
+      },
+      "version": "1.0.0"
+     }
+    }
+   }
+  }
+ },
+ "spec": "crossenv@1.0.0"
+}

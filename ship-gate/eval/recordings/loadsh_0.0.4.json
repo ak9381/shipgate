@@ -1,0 +1,106 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"loadsh\"}, \"version\": \"0.0.4\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:23Z",
+ "registry": {
+  "https://registry.npmjs.org/loadsh": {
+   "json": {
+    "_trimmed": "versions kept: 0.0.4, 0.0.3; full packument had 4 versions",
+    "description": "Lodash modular utilities.",
+    "name": "loadsh",
+    "time": {
+     "0.0.3": "2018-09-20T11:21:31.388Z",
+     "0.0.4": "2019-03-12T07:00:06.691Z"
+    },
+    "versions": {
+     "0.0.3": {
+      "_npmUser": {
+       "name": "atool"
+      },
+      "deprecated": "This is a typosquat on the popular Lodash package. This is not maintained nor is the original Lodash package.",
+      "description": "You don't need 70 Kb lodash.",
+      "dist": {
+       "integrity": "sha512-+mkjtSSxIGBQFjoZuTyr1QZdnsylJXl0JnoKQXCB0Q/JnrpbByX5k9LKCSzVyhR1sOCkEuwf6Dn3AWRNw1sWQA==",
+       "tarball": "https://registry.npmjs.org/loadsh/-/loadsh-0.0.3.tgz"
+      },
+      "license": "ISC",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "atool"
+       }
+      ],
+      "name": "loadsh",
+      "scripts": {
+       "build": "npm run test && npm run build:lib && npm run build:umd && size-limit",
+       "build:lib": "rimraf ./lib && cross-env NODE_ENV=babel babel src -d lib",
+       "build:umd": "rimraf ./dist && cross-env NODE_ENV=rollup rollup -c",
+       "coveralls": "cat ./coverage/lcov.info | coveralls",
+       "deploy": "gh-pages -d page",
+       "test": "NODE_ENV=babel jest"
+      },
+      "version": "0.0.3"
+     },
+     "0.0.4": {
+      "_npmUser": {
+       "name": "atool"
+      },
+      "deprecated": "This is a typosquat on the popular Lodash package. This is not maintained nor is the original Lodash package.",
+      "description": "Lodash modular utilities.",
+      "dist": {
+       "integrity": "sha512-U+wLL8InpfRalWrr+0SuhWgGt10M4OyAk6G8xCYo2rwpiHtxZkWiFpjei0vO463ghW8LPCdhqQxXlMy2qicAEw==",
+       "tarball": "https://registry.npmjs.org/loadsh/-/loadsh-0.0.4.tgz"
+      },
+      "license": "MIT",
+      "main": "lodash.js",
+      "maintainers": [
+       {
+        "name": "atool"
+       }
+      ],
+      "name": "loadsh",
+      "scripts": {
+       "test": "echo \"See https://travis-ci.org/lodash-archive/lodash-cli for testing details.\""
+      },
+      "version": "0.0.4"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/loadsh/-/loadsh-0.0.4.tgz": {
+   "original_bytes": 305706,
+   "original_members": 1049,
+   "original_sha256": "08eb21dc0d02a1389b91ccc0165db9058c3d8993c6fb10cc326dd0860b869add",
+   "tarball_b64": "H4sIANBiEGsC/+2UwWobMRCG95ynELq2XttgHMgpFF9a2lN7a3rQSpNdOVppK2kdTMm7dyR5bScYmkIplM53WFnSr380o8GDkA+ihflQxnobnK3+MAtkvVrlEXk5Lq+v19Pvsr5crlfLii2qv8AYovAYvvo/+XHFGBdj7JznNyzNcG5FDzjjH1xnZxux04pthInO8rdFAL3QJim2qKhVUuA3KW7btFVL10/a0WdlF+NwM58LY/ZulMIagJhkc46yp6TlzdiG0yXOzgU82OrYjU0+YZwSoZsGHcII4dzFKgMbGMAqsFJD8rwXJkDels5Gr5sxOp82vuZgJeQrMv+93F+Z/eHmF67xScROi8De7S3YcOEOfRHcftePum7gYtxUvYOuyT4onOLi91sui4LBgxQR1LNqKQjS6yFqrADafcwlZ71ToxGejVEbHbHCdQ7MO9fDgP8i55HLK5Vcs0jL4nVBkLbqsGuL8AH2j86r0yvxHBemOvAQldHNsc/wMvyYj9ESMy1FfP+lGGLRcuRDxG0xOhbbOKFCV9Y8DC5o7JH9qSHjfsg67MQXvY0rb37Vp3U6dmzSUtWzbo8QYrIC2Tl2xz8DsMkxeuyxMJO6dr49uM2El53ewTSVRrN751my0bZlCiJ2SKjv+CnmDnw4vOOiXtQrfvVUEQRBEARBEARBEARBEARBEARBEARBEARBEP84PwG/wCPmACgAAA=="
+  },
+  "https://registry.npmjs.org/loadsh/0.0.4": {
+   "json": {
+    "_npmUser": {
+     "name": "atool"
+    },
+    "deprecated": "This is a typosquat on the popular Lodash package. This is not maintained nor is the original Lodash package.",
+    "description": "Lodash modular utilities.",
+    "dist": {
+     "integrity": "sha512-U+wLL8InpfRalWrr+0SuhWgGt10M4OyAk6G8xCYo2rwpiHtxZkWiFpjei0vO463ghW8LPCdhqQxXlMy2qicAEw==",
+     "tarball": "https://registry.npmjs.org/loadsh/-/loadsh-0.0.4.tgz"
+    },
+    "license": "MIT",
+    "main": "lodash.js",
+    "maintainers": [
+     {
+      "name": "atool"
+     }
+    ],
+    "name": "loadsh",
+    "scripts": {
+     "test": "echo \"See https://travis-ci.org/lodash-archive/lodash-cli for testing details.\""
+    },
+    "version": "0.0.4"
+   }
+  }
+ },
+ "spec": "loadsh@0.0.4"
+}

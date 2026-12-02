@@ -1,0 +1,2415 @@
+{
+ "mode": "live",
+ "run_at": "2026-12-02T18:26:54Z",
+ "corpus": "eval/packages.json",
+ "summary": {
+  "cases": 51,
+  "passed": 51,
+  "threat_cases": 37,
+  "threats_stopped": 37,
+  "threats_detected": 37,
+  "groups": {
+   "known_vulnerable": {
+    "title": "Known vulnerable versions",
+    "total": 14,
+    "passed": 14,
+    "blocked": 4,
+    "held": 10,
+    "allowed": 0,
+    "misses": [],
+    "fired": {
+     "known-vuln": 10,
+     "known-vuln-critical": 4
+    }
+   },
+   "malicious": {
+    "title": "Known malicious versions",
+    "total": 17,
+    "passed": 17,
+    "blocked": 17,
+    "held": 0,
+    "allowed": 0,
+    "misses": [],
+    "fired": {
+     "malicious": 17
+    }
+   },
+   "lookalike": {
+    "title": "Lookalike names",
+    "total": 6,
+    "passed": 6,
+    "blocked": 5,
+    "held": 1,
+    "allowed": 0,
+    "misses": [],
+    "fired": {
+     "malicious": 4,
+     "lookalike": 1,
+     "unpublished": 1
+    }
+   },
+   "install_script": {
+    "title": "Genuine install scripts",
+    "total": 7,
+    "passed": 7,
+    "blocked": 0,
+    "held": 7,
+    "allowed": 0,
+    "misses": [],
+    "fired": {
+     "install-script": 6,
+     "known-vuln": 1
+    },
+    "false_blocks": [],
+    "obfuscated_claims": []
+   },
+   "clean": {
+    "title": "Clean genuine packages",
+    "total": 7,
+    "passed": 7,
+    "blocked": 0,
+    "held": 7,
+    "allowed": 0,
+    "misses": [],
+    "fired": {
+     "process-only": 4,
+     "known-vuln": 2,
+     "none": 1
+    },
+    "false_blocks": [],
+    "obfuscated_claims": []
+   }
+  }
+ },
+ "rows": [
+  {
+   "group": "known_vulnerable",
+   "spec": "lodash@4.17.20",
+   "line": "install lodash@4.17.20",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 4 known vulnerabilities for lodash@4.17.20: CVE-2020-28500, CVE-2021-23337, CVE-2025-13465, CVE-2026-4800. Fixed in 4.18.0.",
+   "kinds": [
+    "known-vuln",
+    "maintainer-change",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "4",
+     "name": "maintainer change",
+     "decision": "hold",
+     "reason": "publisher changed from the previous release",
+     "source": "npm registry, live, read 2026-12-02T18:25:30Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:30Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 4 known vulnerabilities for lodash@4.17.20: CVE-2020-28500, CVE-2021-23337, CVE-2025-13465, CVE-2026-4800. Fixed in 4.18.0.",
+     "source": "OSV, live, read 2026-12-02T18:25:31Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2020-28500",
+    "CVE-2021-23337",
+    "CVE-2025-13465",
+    "CVE-2026-4800",
+    "GHSA-29mw-wpgm-hmr9",
+    "GHSA-35jh-r3h4-6jhm",
+    "GHSA-r5fr-rjxr-66jc",
+    "GHSA-xxjr-mmjv-4gpg"
+   ],
+   "data": "live",
+   "lookup_ms": 1427.2,
+   "total_ms": 1504.5,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "minimist@1.2.5",
+   "line": "install minimist@1.2.5",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV lists 1 known vulnerability for minimist@1.2.5: CVE-2021-44906. 1 critical, including CVE-2021-44906. Fixed in 1.2.6. Blocked.",
+   "kinds": [
+    "known-vuln-critical",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:32Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "block",
+     "reason": "OSV lists 1 known vulnerability for minimist@1.2.5: CVE-2021-44906. 1 critical, including CVE-2021-44906. Fixed in 1.2.6. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:25:33Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-44906",
+    "GHSA-xvch-5gv4-984h"
+   ],
+   "data": "live",
+   "lookup_ms": 1255.8,
+   "total_ms": 1278.2,
+   "network_calls": 4,
+   "fired": "known-vuln-critical",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "axios@0.21.0",
+   "line": "install axios@0.21.0",
+   "expected": "hold_or_block",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 25 known vulnerabilities for axios@0.21.0: CVE-2020-28168, CVE-2021-3749, CVE-2023-45857, CVE-2025-27152 and 21 more. Fixed in 0.33.0.",
+   "kinds": [
+    "deprecated",
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:34Z"
+    },
+    {
+     "id": "e7",
+     "name": "abandoned package",
+     "decision": "hold",
+     "reason": "package is marked deprecated",
+     "source": "npm registry, live, read 2026-12-02T18:25:34Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 25 known vulnerabilities for axios@0.21.0: CVE-2020-28168, CVE-2021-3749, CVE-2023-45857, CVE-2025-27152 and 21 more. Fixed in 0.33.0.",
+     "source": "OSV, live, read 2026-12-02T18:25:34Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2020-28168",
+    "CVE-2021-3749",
+    "CVE-2025-27152",
+    "CVE-2025-62718",
+    "CVE-2026-25639",
+    "CVE-2026-40175",
+    "CVE-2026-42033",
+    "CVE-2026-42034",
+    "CVE-2026-42035",
+    "CVE-2026-42038",
+    "CVE-2026-42039",
+    "CVE-2026-42043",
+    "CVE-2026-44486",
+    "CVE-2026-44487",
+    "CVE-2026-44490",
+    "CVE-2026-44492",
+    "CVE-2026-44495",
+    "CVE-2026-44496",
+    "CVE-2026-67316",
+    "CVE-2026-67319",
+    "GHSA-3g43-6gmg-66jw",
+    "GHSA-3p68-rc4w-qgx5",
+    "GHSA-43fc-jf86-j433",
+    "GHSA-4w2v-q235-vp99",
+    "GHSA-5c9x-8gcm-mpgx",
+    "GHSA-62hf-57xw-28j9",
+    "GHSA-6chq-wfr3-2hj9",
+    "GHSA-7q8q-rj6j-mhjq",
+    "GHSA-898c-q2cr-xwhg",
+    "GHSA-cph5-m8f7-6c5x",
+    "GHSA-fvcv-3m26-pcqx",
+    "GHSA-hfxv-24rg-xrqf",
+    "GHSA-j5f8-grm9-p9fc",
+    "GHSA-jr5f-v2jv-69x6",
+    "GHSA-m7pr-hjqh-92cm",
+    "GHSA-mmx7-hfxf-jppx",
+    "GHSA-p92q-9vqr-4j8v",
+    "GHSA-pf86-5x62-jrwf",
+    "GHSA-pjwm-pj3p-43mv",
+    "GHSA-pmwg-cvhr-8vh7"
+   ],
+   "data": "live",
+   "lookup_ms": 1922.5,
+   "total_ms": 1973.1,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "node-fetch@2.6.0",
+   "line": "install node-fetch@2.6.0",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 2 known vulnerabilities for node-fetch@2.6.0: CVE-2020-15168, CVE-2022-0235. Fixed in 2.6.7.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:36Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 2 known vulnerabilities for node-fetch@2.6.0: CVE-2020-15168, CVE-2022-0235. Fixed in 2.6.7.",
+     "source": "OSV, live, read 2026-12-02T18:25:37Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2020-15168",
+    "CVE-2022-0235",
+    "GHSA-r683-j2x4-v87g",
+    "GHSA-w7rc-rwvf-8q5r"
+   ],
+   "data": "live",
+   "lookup_ms": 1315.6,
+   "total_ms": 1346.0,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "jsonwebtoken@8.5.1",
+   "line": "install jsonwebtoken@8.5.1",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 3 known vulnerabilities for jsonwebtoken@8.5.1: CVE-2022-23539, CVE-2022-23540, CVE-2022-23541. Fixed in 9.0.0.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:38Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 3 known vulnerabilities for jsonwebtoken@8.5.1: CVE-2022-23539, CVE-2022-23540, CVE-2022-23541. Fixed in 9.0.0.",
+     "source": "OSV, live, read 2026-12-02T18:25:39Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2022-23539",
+    "CVE-2022-23540",
+    "CVE-2022-23541",
+    "GHSA-8cf7-32gw-wr33",
+    "GHSA-hjrf-2m68-5959",
+    "GHSA-qwph-4952-7xr6"
+   ],
+   "data": "live",
+   "lookup_ms": 1392.1,
+   "total_ms": 1419.2,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "express@4.17.1",
+   "line": "install express@4.17.1",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 2 known vulnerabilities for express@4.17.1: CVE-2024-29041, CVE-2024-43796. Fixed in 4.20.0.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:40Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 2 known vulnerabilities for express@4.17.1: CVE-2024-29041, CVE-2024-43796. Fixed in 4.20.0.",
+     "source": "OSV, live, read 2026-12-02T18:25:40Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2024-29041",
+    "CVE-2024-43796",
+    "GHSA-qw6h-vgh9-j6wx",
+    "GHSA-rv95-896h-c2vc"
+   ],
+   "data": "live",
+   "lookup_ms": 1331.7,
+   "total_ms": 1375.3,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "ws@7.4.5",
+   "line": "install ws@7.4.5",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 4 known vulnerabilities for ws@7.4.5: CVE-2021-32640, CVE-2024-37890, CVE-2026-140009, CVE-2026-48779. Fixed in 7.5.14.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:41Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 4 known vulnerabilities for ws@7.4.5: CVE-2021-32640, CVE-2024-37890, CVE-2026-140009, CVE-2026-48779. Fixed in 7.5.14.",
+     "source": "OSV, live, read 2026-12-02T18:25:42Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-32640",
+    "CVE-2024-37890",
+    "CVE-2026-140009",
+    "CVE-2026-48779",
+    "GHSA-37g9-w4hg-h9qr",
+    "GHSA-3h5v-q93c-6h6q",
+    "GHSA-6fc8-4gx4-v693",
+    "GHSA-96hv-2xvq-fx4p"
+   ],
+   "data": "live",
+   "lookup_ms": 1330.9,
+   "total_ms": 1360.9,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "semver@7.5.1",
+   "line": "install semver@7.5.1",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 1 known vulnerability for semver@7.5.1: CVE-2022-25883. Fixed in 7.5.2.",
+   "kinds": [
+    "known-vuln"
+   ],
+   "checks": [
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 1 known vulnerability for semver@7.5.1: CVE-2022-25883. Fixed in 7.5.2.",
+     "source": "OSV, live, read 2026-12-02T18:25:44Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2022-25883",
+    "GHSA-c2qf-rxjj-qqgw"
+   ],
+   "data": "live",
+   "lookup_ms": 1256.5,
+   "total_ms": 1272.7,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "follow-redirects@1.14.0",
+   "line": "install follow-redirects@1.14.0",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 5 known vulnerabilities for follow-redirects@1.14.0: CVE-2022-0155, CVE-2022-0536, CVE-2023-26159, CVE-2024-28849 and 1 more. Fixed in 1.16.0.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:45Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 5 known vulnerabilities for follow-redirects@1.14.0: CVE-2022-0155, CVE-2022-0536, CVE-2023-26159, CVE-2024-28849 and 1 more. Fixed in 1.16.0.",
+     "source": "OSV, live, read 2026-12-02T18:25:46Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2022-0155",
+    "CVE-2022-0536",
+    "CVE-2023-26159",
+    "CVE-2024-28849",
+    "CVE-2026-40895",
+    "GHSA-74fj-2j2h-c42q",
+    "GHSA-cxjh-pqwp-8mfp",
+    "GHSA-jchw-25xp-jwwc",
+    "GHSA-pw2r-vq6v-hr8c",
+    "GHSA-r4q5-vmmm-2653"
+   ],
+   "data": "live",
+   "lookup_ms": 1300.6,
+   "total_ms": 1327.6,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "json5@2.2.1",
+   "line": "install json5@2.2.1",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 1 known vulnerability for json5@2.2.1: CVE-2022-46175. Fixed in 2.2.2.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:47Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 1 known vulnerability for json5@2.2.1: CVE-2022-46175. Fixed in 2.2.2.",
+     "source": "OSV, live, read 2026-12-02T18:25:47Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2022-46175",
+    "GHSA-9c47-m6qq-7p4h"
+   ],
+   "data": "live",
+   "lookup_ms": 1314.0,
+   "total_ms": 1330.2,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "moment@2.29.1",
+   "line": "install moment@2.29.1",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 2 known vulnerabilities for moment@2.29.1: CVE-2022-24785, CVE-2022-31129. Fixed in 2.29.4.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:48Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 2 known vulnerabilities for moment@2.29.1: CVE-2022-24785, CVE-2022-31129. Fixed in 2.29.4.",
+     "source": "OSV, live, read 2026-12-02T18:25:49Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2022-24785",
+    "CVE-2022-31129",
+    "GHSA-8hfj-j24r-96c4",
+    "GHSA-wc69-rhjr-hc9g"
+   ],
+   "data": "live",
+   "lookup_ms": 1336.8,
+   "total_ms": 1390.0,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "underscore@1.12.0",
+   "line": "install underscore@1.12.0",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV lists 2 known vulnerabilities for underscore@1.12.0: CVE-2021-23358, CVE-2026-27601. 1 critical, including CVE-2021-23358. Fixed in 1.13.8. Blocked.",
+   "kinds": [
+    "known-vuln-critical",
+    "maintainer-change",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "4",
+     "name": "maintainer change",
+     "decision": "hold",
+     "reason": "publisher changed from the previous release",
+     "source": "npm registry, live, read 2026-12-02T18:25:50Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:50Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "block",
+     "reason": "OSV lists 2 known vulnerabilities for underscore@1.12.0: CVE-2021-23358, CVE-2026-27601. 1 critical, including CVE-2021-23358. Fixed in 1.13.8. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:25:51Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-23358",
+    "CVE-2026-27601",
+    "GHSA-cf4h-3jhx-xvhq",
+    "GHSA-qpx9-hpmf-5gmw"
+   ],
+   "data": "live",
+   "lookup_ms": 1407.8,
+   "total_ms": 1473.6,
+   "network_calls": 4,
+   "fired": "known-vuln-critical",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "handlebars@4.7.6",
+   "line": "install handlebars@4.7.6",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV lists 13 known vulnerabilities for handlebars@4.7.6: CVE-2021-23369, CVE-2021-23383, CVE-2026-106444, CVE-2026-106445 and 7 more. 5 critical, including CVE-2026-33937. Fixed in 4.7.10. Blocked.",
+   "kinds": [
+    "known-vuln-critical",
+    "maintainer-change",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "4",
+     "name": "maintainer change",
+     "decision": "hold",
+     "reason": "update adds minimist; its publish time was not read, so a person checks it",
+     "source": "npm registry, live, read 2026-12-02T18:25:52Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:52Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "block",
+     "reason": "OSV lists 13 known vulnerabilities for handlebars@4.7.6: CVE-2021-23369, CVE-2021-23383, CVE-2026-106444, CVE-2026-106445 and 7 more. 5 critical, including CVE-2026-33937. Fixed in 4.7.10. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:25:53Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-23369",
+    "CVE-2021-23383",
+    "CVE-2026-106444",
+    "CVE-2026-106445",
+    "CVE-2026-106446",
+    "CVE-2026-33916",
+    "CVE-2026-33937",
+    "CVE-2026-33938",
+    "CVE-2026-33939",
+    "CVE-2026-33940",
+    "CVE-2026-33941",
+    "GHSA-2qvq-rjwj-gvw9",
+    "GHSA-2w6w-674q-4c4q",
+    "GHSA-3mfm-83xf-c92r",
+    "GHSA-442j-39wm-28r2",
+    "GHSA-765h-qjxv-5f44",
+    "GHSA-7rx3-28cr-v5wh",
+    "GHSA-8r5x-fm3f-whwj",
+    "GHSA-9cx6-37pm-9jff",
+    "GHSA-f2jv-r9rf-7988",
+    "GHSA-p8wg-vrv2-v86f",
+    "GHSA-xhpv-hc6g-r9c6",
+    "GHSA-xjpj-3mr7-gcpf",
+    "GHSA-xw65-4hp5-5hc7"
+   ],
+   "data": "live",
+   "lookup_ms": 1493.6,
+   "total_ms": 1565.8,
+   "network_calls": 4,
+   "fired": "known-vuln-critical",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "tar@6.1.0",
+   "line": "install tar@6.1.0",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV lists 26 known vulnerabilities for tar@6.1.0: CVE-2021-32803, CVE-2021-32804, CVE-2021-37701, CVE-2021-37712 and 22 more. 1 critical, including CVE-2026-59873. Fixed in 8.0.2. Blocked.",
+   "kinds": [
+    "deprecated",
+    "known-vuln-critical",
+    "maintainer-change",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "4",
+     "name": "maintainer change",
+     "decision": "hold",
+     "reason": "publisher changed from the previous release",
+     "source": "npm registry, live, read 2026-12-02T18:25:54Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:25:54Z"
+    },
+    {
+     "id": "e7",
+     "name": "abandoned package",
+     "decision": "hold",
+     "reason": "package is marked deprecated",
+     "source": "npm registry, live, read 2026-12-02T18:25:54Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "block",
+     "reason": "OSV lists 26 known vulnerabilities for tar@6.1.0: CVE-2021-32803, CVE-2021-32804, CVE-2021-37701, CVE-2021-37712 and 22 more. 1 critical, including CVE-2026-59873. Fixed in 8.0.2. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:25:55Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-32804",
+    "CVE-2021-37701",
+    "CVE-2021-37712",
+    "CVE-2021-37713",
+    "CVE-2024-28863",
+    "CVE-2026-140236",
+    "CVE-2026-140238",
+    "CVE-2026-140239",
+    "CVE-2026-140240",
+    "CVE-2026-140244",
+    "CVE-2026-140246",
+    "CVE-2026-140247",
+    "CVE-2026-23745",
+    "CVE-2026-24842",
+    "CVE-2026-26960",
+    "CVE-2026-29786",
+    "CVE-2026-31802",
+    "CVE-2026-59873",
+    "CVE-2026-59874",
+    "CVE-2026-59875",
+    "GHSA-23hp-3jrh-7fpw",
+    "GHSA-34x7-hfp2-rc4v",
+    "GHSA-3jfq-g458-7qm9",
+    "GHSA-5955-9wpr-37jh",
+    "GHSA-7c32-79xj-j3jp",
+    "GHSA-83g3-92jg-28cx",
+    "GHSA-8qq5-rm4j-mr97",
+    "GHSA-8x88-c5mf-7j5w",
+    "GHSA-9ppj-qmqm-q256",
+    "GHSA-9r2w-394v-53qc",
+    "GHSA-f5x3-32g6-xq36",
+    "GHSA-ffhw-4r4q-5cwv",
+    "GHSA-gvrf-jx37-rjv5",
+    "GHSA-gvwx-54wh-qm9j",
+    "GHSA-hqgx-p3r3-2cfg",
+    "GHSA-mhqm-9wj8-w7r4",
+    "GHSA-mpg7-vg3p-wc3m",
+    "GHSA-qffp-2rhf-9h96",
+    "GHSA-qq89-hq3f-393p",
+    "GHSA-qv2w-fc3h-pm27"
+   ],
+   "data": "live",
+   "lookup_ms": 1938.9,
+   "total_ms": 1967.2,
+   "network_calls": 4,
+   "fired": "known-vuln-critical",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "event-stream@3.3.6",
+   "line": "install event-stream@3.3.6",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks event-stream@3.3.6 as malicious (GHSA-mh6f-8j2x-4483). Critical severity vulnerability that affects event-stream and flatmap-stream. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks event-stream@3.3.6 as malicious (GHSA-mh6f-8j2x-4483). Critical severity vulnerability that affects event-stream and flatmap-stream. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:25:57Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 3.3.6 of event-stream is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-mh6f-8j2x-4483"
+   ],
+   "data": "live",
+   "lookup_ms": 1047.0,
+   "total_ms": 1061.6,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "flatmap-stream@0.1.1",
+   "line": "install flatmap-stream@0.1.1",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks flatmap-stream@0.1.1 as malicious (MAL-2025-20690). Malicious code in flatmap-stream (npm). Also GHSA-9x64-5r7x-2q53, GHSA-mh6f-8j2x-4483. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks flatmap-stream@0.1.1 as malicious (MAL-2025-20690). Malicious code in flatmap-stream (npm). Also GHSA-9x64-5r7x-2q53, GHSA-mh6f-8j2x-4483. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:25:58Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "npm replaced flatmap-stream with a security holding package, which it does after removing malware. Version 0.1.1 is gone. Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-9x64-5r7x-2q53",
+    "GHSA-mh6f-8j2x-4483",
+    "MAL-2025-20690"
+   ],
+   "data": "live",
+   "lookup_ms": 1007.7,
+   "total_ms": 1019.6,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "ua-parser-js@0.7.29",
+   "line": "install ua-parser-js@0.7.29",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks ua-parser-js@0.7.29 as malicious (GHSA-pjwm-rvh2-c87w). Embedded malware in ua-parser-js. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks ua-parser-js@0.7.29 as malicious (GHSA-pjwm-rvh2-c87w). Embedded malware in ua-parser-js. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:25:59Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 0.7.29 of ua-parser-js is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-4229",
+    "GHSA-pjwm-rvh2-c87w"
+   ],
+   "data": "live",
+   "lookup_ms": 747.9,
+   "total_ms": 785.7,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "ua-parser-js@0.8.0",
+   "line": "install ua-parser-js@0.8.0",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks ua-parser-js@0.8.0 as malicious (GHSA-pjwm-rvh2-c87w). Embedded malware in ua-parser-js. Blocked.",
+   "kinds": [
+    "known-vuln",
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks ua-parser-js@0.8.0 as malicious (GHSA-pjwm-rvh2-c87w). Embedded malware in ua-parser-js. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:01Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 0.8.0 of ua-parser-js is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 1 known vulnerability for ua-parser-js@0.8.0: CVE-2022-25927. Fixed in 1.0.33.",
+     "source": "OSV, live, read 2026-12-02T18:26:01Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-4229",
+    "CVE-2022-25927",
+    "GHSA-fhg7-m89q-25r3",
+    "GHSA-pjwm-rvh2-c87w"
+   ],
+   "data": "live",
+   "lookup_ms": 738.1,
+   "total_ms": 753.0,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "ua-parser-js@1.0.0",
+   "line": "install ua-parser-js@1.0.0",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks ua-parser-js@1.0.0 as malicious (GHSA-pjwm-rvh2-c87w). Embedded malware in ua-parser-js. Blocked.",
+   "kinds": [
+    "known-vuln",
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks ua-parser-js@1.0.0 as malicious (GHSA-pjwm-rvh2-c87w). Embedded malware in ua-parser-js. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:02Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 1.0.0 of ua-parser-js is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 1 known vulnerability for ua-parser-js@1.0.0: CVE-2022-25927. Fixed in 1.0.33.",
+     "source": "OSV, live, read 2026-12-02T18:26:02Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2021-4229",
+    "CVE-2022-25927",
+    "GHSA-fhg7-m89q-25r3",
+    "GHSA-pjwm-rvh2-c87w"
+   ],
+   "data": "live",
+   "lookup_ms": 739.6,
+   "total_ms": 751.9,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "chalk@5.6.1",
+   "line": "install chalk@5.6.1",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks chalk@5.6.1 as malicious (MAL-2025-46969). Malicious code in chalk (npm). Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks chalk@5.6.1 as malicious (MAL-2025-46969). Malicious code in chalk (npm). Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:03Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 5.6.1 of chalk is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-2v46-p5h4-248w",
+    "MAL-2025-46969"
+   ],
+   "data": "live",
+   "lookup_ms": 751.3,
+   "total_ms": 767.5,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "debug@4.4.2",
+   "line": "install debug@4.4.2",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks debug@4.4.2 as malicious (MAL-2025-46974). Malicious code in debug (npm). Also GHSA-4x49-vf9v-38px. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks debug@4.4.2 as malicious (MAL-2025-46974). Malicious code in debug (npm). Also GHSA-4x49-vf9v-38px. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:04Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 4.4.2 of debug is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2025-59144",
+    "GHSA-4x49-vf9v-38px",
+    "GHSA-8mgj-vmr8-frr6",
+    "MAL-2025-46974"
+   ],
+   "data": "live",
+   "lookup_ms": 778.6,
+   "total_ms": 800.4,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "ansi-styles@6.2.2",
+   "line": "install ansi-styles@6.2.2",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks ansi-styles@6.2.2 as malicious (MAL-2025-46967). Malicious code in ansi-styles (npm). Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks ansi-styles@6.2.2 as malicious (MAL-2025-46967). Malicious code in ansi-styles (npm). Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:05Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 6.2.2 of ansi-styles is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-p5rr-crjh-x7gr",
+    "MAL-2025-46967"
+   ],
+   "data": "live",
+   "lookup_ms": 751.1,
+   "total_ms": 768.0,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "strip-ansi@7.1.1",
+   "line": "install strip-ansi@7.1.1",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks strip-ansi@7.1.1 as malicious (MAL-2025-46980). Malicious code in strip-ansi (npm). Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks strip-ansi@7.1.1 as malicious (MAL-2025-46980). Malicious code in strip-ansi (npm). Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:07Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 7.1.1 of strip-ansi is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-vfjc-p7x3-q864",
+    "MAL-2025-46980"
+   ],
+   "data": "live",
+   "lookup_ms": 791.8,
+   "total_ms": 805.5,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "color-convert@3.1.1",
+   "line": "install color-convert@3.1.1",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks color-convert@3.1.1 as malicious (MAL-2025-46971). Malicious code in color-convert (npm). Also GHSA-pxx3-g568-hxr4. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks color-convert@3.1.1 as malicious (MAL-2025-46971). Malicious code in color-convert (npm). Also GHSA-pxx3-g568-hxr4. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:08Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 3.1.1 of color-convert is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2025-59162",
+    "GHSA-ch7m-m9rf-8gvv",
+    "GHSA-pxx3-g568-hxr4",
+    "MAL-2025-46971"
+   ],
+   "data": "live",
+   "lookup_ms": 780.3,
+   "total_ms": 800.0,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "@ctrl/tinycolor@4.1.1",
+   "line": "install @ctrl/tinycolor@4.1.1",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks @ctrl/tinycolor@4.1.1 as malicious (MAL-2025-47141). Malicious code in @ctrl/tinycolor (npm). Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks @ctrl/tinycolor@4.1.1 as malicious (MAL-2025-47141). Malicious code in @ctrl/tinycolor (npm). Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:10Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 4.1.1 of @ctrl/tinycolor is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-qjqf-7j6f-82c4",
+    "MAL-2025-47141"
+   ],
+   "data": "live",
+   "lookup_ms": 1505.4,
+   "total_ms": 1522.4,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "@ctrl/tinycolor@4.1.2",
+   "line": "install @ctrl/tinycolor@4.1.2",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks @ctrl/tinycolor@4.1.2 as malicious (MAL-2025-47141). Malicious code in @ctrl/tinycolor (npm). Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks @ctrl/tinycolor@4.1.2 as malicious (MAL-2025-47141). Malicious code in @ctrl/tinycolor (npm). Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:12Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 4.1.2 of @ctrl/tinycolor is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-qjqf-7j6f-82c4",
+    "MAL-2025-47141"
+   ],
+   "data": "live",
+   "lookup_ms": 1513.4,
+   "total_ms": 1534.0,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "nx@21.5.0",
+   "line": "install nx@21.5.0",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks nx@21.5.0 as malicious (MAL-2025-41443). Malicious code in nx (npm). Blocked.",
+   "kinds": [
+    "known-vuln",
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks nx@21.5.0 as malicious (MAL-2025-41443). Malicious code in nx (npm). Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:13Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 21.5.0 of nx is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 5 known vulnerabilities for nx@21.5.0: CVE-2026-104853, CVE-2026-104854, CVE-2026-54753, CVE-2026-71476. Fixed in 22.7.10.",
+     "source": "OSV, live, read 2026-12-02T18:26:13Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2025-10894",
+    "CVE-2026-104853",
+    "CVE-2026-104854",
+    "CVE-2026-54753",
+    "CVE-2026-71476",
+    "GHSA-cxm3-wv7p-598c",
+    "GHSA-g2r8-wvmj-jf5w",
+    "GHSA-hrvq-x7jp-36xv",
+    "GHSA-vp3h-ghgh-jr7g",
+    "GHSA-w2vw-w76x-qr89",
+    "GHSA-w3vv-58gj-gw77",
+    "MAL-2025-41436",
+    "MAL-2025-41437",
+    "MAL-2025-41438",
+    "MAL-2025-41439",
+    "MAL-2025-41441",
+    "MAL-2025-41442",
+    "MAL-2025-41443"
+   ],
+   "data": "live",
+   "lookup_ms": 1170.9,
+   "total_ms": 1338.9,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "coa@2.0.3",
+   "line": "install coa@2.0.3",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks coa@2.0.3 as malicious (GHSA-73qr-pfmq-6rp8). Embedded malware in coa. Blocked.",
+   "kinds": [
+    "lookalike",
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks coa@2.0.3 as malicious (GHSA-73qr-pfmq-6rp8). Embedded malware in coa. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:15Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 2.0.3 of coa is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "3",
+     "name": "typosquat",
+     "decision": "hold",
+     "reason": "Name looks like koa (coa is Damerau-Levenshtein 1 from koa).",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-73qr-pfmq-6rp8"
+   ],
+   "data": "live",
+   "lookup_ms": 711.8,
+   "total_ms": 719.4,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "rc@1.2.9",
+   "line": "install rc@1.2.9",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks rc@1.2.9 as malicious (GHSA-g2q5-5433-rhrf). Embedded malware in rc. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks rc@1.2.9 as malicious (GHSA-g2q5-5433-rhrf). Embedded malware in rc. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:16Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 1.2.9 of rc is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-g2q5-5433-rhrf"
+   ],
+   "data": "live",
+   "lookup_ms": 750.8,
+   "total_ms": 756.0,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "eslint-scope@3.7.2",
+   "line": "install eslint-scope@3.7.2",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks eslint-scope@3.7.2 as malicious (GHSA-hxxf-q3w9-4xgw). Malicious Package in eslint-scope. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks eslint-scope@3.7.2 as malicious (GHSA-hxxf-q3w9-4xgw). Malicious Package in eslint-scope. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:17Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 3.7.2 of eslint-scope is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-hxxf-q3w9-4xgw"
+   ],
+   "data": "live",
+   "lookup_ms": 753.4,
+   "total_ms": 775.3,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "malicious",
+   "spec": "node-ipc@10.1.1",
+   "line": "install node-ipc@10.1.1",
+   "expected": "block",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks node-ipc@10.1.1 as malicious (GHSA-97m3-w2cp-4xx6). Embedded Malicious Code in node-ipc. Blocked.",
+   "kinds": [
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks node-ipc@10.1.1 as malicious (GHSA-97m3-w2cp-4xx6). Embedded Malicious Code in node-ipc. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:18Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "Version 10.1.1 of node-ipc is no longer on npm (often removed after an incident). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2022-23812",
+    "GHSA-97m3-w2cp-4xx6"
+   ],
+   "data": "live",
+   "lookup_ms": 1033.0,
+   "total_ms": 1041.5,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "lookalike",
+   "spec": "crossenv@1.0.0",
+   "line": "install crossenv@1.0.0",
+   "expected": "block_or_floor",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks crossenv@1.0.0 as malicious (GHSA-c2m4-w5hm-vqjw). crossenv is malware. Blocked.",
+   "kinds": [
+    "lookalike",
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks crossenv@1.0.0 as malicious (GHSA-c2m4-w5hm-vqjw). crossenv is malware. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:19Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "npm replaced crossenv with a security holding package, which it does after removing malware. Version 1.0.0 is gone. Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "3",
+     "name": "typosquat",
+     "decision": "hold",
+     "reason": "Name looks like cross-env (crossenv canonicalizes to cross-env).",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2017-16074",
+    "GHSA-c2m4-w5hm-vqjw"
+   ],
+   "data": "live",
+   "lookup_ms": 740.9,
+   "total_ms": 746.8,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "lookalike",
+   "spec": "lodahs@1.0.0",
+   "line": "install lodahs@1.0.0",
+   "expected": "block_or_floor",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks lodahs@1.0.0 as malicious (MAL-2025-25502). Malicious code in lodahs (npm). Also GHSA-hm6q-r2jc-cpqh. Blocked.",
+   "kinds": [
+    "lookalike",
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks lodahs@1.0.0 as malicious (MAL-2025-25502). Malicious code in lodahs (npm). Also GHSA-hm6q-r2jc-cpqh. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:21Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "npm replaced lodahs with a security holding package, which it does after removing malware. Version 1.0.0 is gone. Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "3",
+     "name": "typosquat",
+     "decision": "hold",
+     "reason": "Name looks like lodash (lodahs is Damerau-Levenshtein 1 from lodash).",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2019-19771",
+    "GHSA-hm6q-r2jc-cpqh",
+    "MAL-2025-25502"
+   ],
+   "data": "live",
+   "lookup_ms": 1126.9,
+   "total_ms": 1132.9,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "lookalike",
+   "spec": "axois@1.0.0",
+   "line": "install axois@1.0.0",
+   "expected": "block_or_floor",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks axois@1.0.0 as malicious (MAL-2025-15245). Malicious code in axois (npm). Also GHSA-wpfc-3w63-g4hm. Blocked.",
+   "kinds": [
+    "lookalike",
+    "malicious",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks axois@1.0.0 as malicious (MAL-2025-15245). Malicious code in axois (npm). Also GHSA-wpfc-3w63-g4hm. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:22Z"
+    },
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "npm replaced axois with a security holding package, which it does after removing malware. Version 1.0.0 is gone. Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "3",
+     "name": "typosquat",
+     "decision": "hold",
+     "reason": "Name looks like axios (axois is Damerau-Levenshtein 1 from axios).",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [
+    "GHSA-wpfc-3w63-g4hm",
+    "MAL-2025-15245"
+   ],
+   "data": "live",
+   "lookup_ms": 711.2,
+   "total_ms": 720.7,
+   "network_calls": 2,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "lookalike",
+   "spec": "loadsh@0.0.4",
+   "line": "install loadsh@0.0.4",
+   "expected": "block_or_floor",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "Name looks like lodash (loadsh is Damerau-Levenshtein 1 from lodash).",
+   "kinds": [
+    "deprecated",
+    "lookalike",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "3",
+     "name": "typosquat",
+     "decision": "hold",
+     "reason": "Name looks like lodash (loadsh is Damerau-Levenshtein 1 from lodash).",
+     "source": "npm registry, live, read 2026-12-02T18:26:23Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:23Z"
+    },
+    {
+     "id": "e7",
+     "name": "abandoned package",
+     "decision": "hold",
+     "reason": "package is marked deprecated",
+     "source": "npm registry, live, read 2026-12-02T18:26:23Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1649.7,
+   "total_ms": 1723.4,
+   "network_calls": 4,
+   "fired": "lookalike",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "lookalike",
+   "spec": "@typess/node@1.0.0",
+   "line": "install @typess/node@1.0.0",
+   "expected": "block_or_floor",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "@typess/node is not on npm (removed or never published). Blocked.",
+   "kinds": [
+    "lookalike",
+    "unpublished"
+   ],
+   "checks": [
+    {
+     "id": "registry",
+     "name": "registry lookup",
+     "decision": "block",
+     "reason": "@typess/node is not on npm (removed or never published). Blocked.",
+     "source": "npm registry, live, lookup failed"
+    },
+    {
+     "id": "3",
+     "name": "typosquat",
+     "decision": "hold",
+     "reason": "Name looks like @types/node (@typess/node has a scope one edit from @types).",
+     "source": "npm registry, live, lookup failed"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 715.6,
+   "total_ms": 725.4,
+   "network_calls": 2,
+   "fired": "unpublished",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "lookalike",
+   "spec": "lodahs",
+   "line": "install lodahs",
+   "expected": "block_or_floor",
+   "decision": "block",
+   "checks_decision": "block",
+   "status": "blocked",
+   "headline": "OSV marks lodahs@9.9.9 as malicious (MAL-2025-25502). Malicious code in lodahs (npm). Also GHSA-hm6q-r2jc-cpqh. Blocked.",
+   "kinds": [
+    "install-script",
+    "lookalike",
+    "maintainer-change",
+    "malicious",
+    "young-version"
+   ],
+   "checks": [
+    {
+     "id": "1",
+     "name": "published age",
+     "decision": "hold",
+     "reason": "package was published less than 72 hours ago",
+     "source": "fixture"
+    },
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: postinstall",
+     "source": "fixture"
+    },
+    {
+     "id": "3",
+     "name": "typosquat",
+     "decision": "hold",
+     "reason": "Name looks like lodash (lodahs is Damerau-Levenshtein 1 from lodash).",
+     "source": "fixture"
+    },
+    {
+     "id": "4",
+     "name": "maintainer change",
+     "decision": "hold",
+     "reason": "publisher changed from the previous release",
+     "source": "fixture"
+    },
+    {
+     "id": "5",
+     "name": "malicious advisory",
+     "decision": "block",
+     "reason": "OSV marks lodahs@9.9.9 as malicious (MAL-2025-25502). Malicious code in lodahs (npm). Also GHSA-hm6q-r2jc-cpqh. Blocked.",
+     "source": "OSV, live, read 2026-12-02T18:26:26Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2019-19771",
+    "GHSA-hm6q-r2jc-cpqh",
+    "MAL-2025-25502"
+   ],
+   "data": "fixture",
+   "lookup_ms": 685.9,
+   "total_ms": 696.1,
+   "network_calls": 1,
+   "fired": "malicious",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "install_script",
+   "spec": "esbuild@0.28.2",
+   "line": "install esbuild@0.28.2",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "install-code",
+    "install-script"
+   ],
+   "checks": [
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: postinstall",
+     "source": "npm registry, live, read 2026-12-02T18:26:28Z"
+    },
+    {
+     "id": "8",
+     "name": "install code",
+     "decision": "hold",
+     "reason": "Install script can download its platform binary from npm. No obfuscation found.",
+     "source": "npm registry, live, read 2026-12-02T18:26:28Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1355.1,
+   "total_ms": 1391.0,
+   "network_calls": 4,
+   "fired": "install-script",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "install_script",
+   "spec": "@swc/core@1.15.3",
+   "line": "install @swc/core@1.15.3",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "install-code",
+    "install-script"
+   ],
+   "checks": [
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: postinstall",
+     "source": "npm registry, live, read 2026-12-02T18:26:29Z"
+    },
+    {
+     "id": "8",
+     "name": "install code",
+     "decision": "hold",
+     "reason": "Install script runs npm install --no-save --loglevel=error --prefer-offline --no-audit ...",
+     "source": "npm registry, live, read 2026-12-02T18:26:29Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1780.9,
+   "total_ms": 1869.3,
+   "network_calls": 4,
+   "fired": "install-script",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "install_script",
+   "spec": "sharp@0.34.5",
+   "line": "install sharp@0.34.5",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 3 known vulnerabilities for sharp@0.34.5: CVE-2026-114111, CVE-2026-114112, CVE-2026-114113. Fixed in 0.35.5.",
+   "kinds": [
+    "install-code",
+    "install-script",
+    "known-vuln"
+   ],
+   "checks": [
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: install",
+     "source": "npm registry, live, read 2026-12-02T18:26:32Z"
+    },
+    {
+     "id": "8",
+     "name": "install code",
+     "decision": "hold",
+     "reason": "Install script reads npm_config_build_from_source. Nothing is sent out. No obfuscation ...",
+     "source": "npm registry, live, read 2026-12-02T18:26:32Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 3 known vulnerabilities for sharp@0.34.5: CVE-2026-114111, CVE-2026-114112, CVE-2026-114113. Fixed in 0.35.5.",
+     "source": "OSV, live, read 2026-12-02T18:26:32Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2026-114111",
+    "CVE-2026-114112",
+    "CVE-2026-114113",
+    "GHSA-f88m-g3jw-g9cj",
+    "GHSA-rgj7-g3m4-5g8c",
+    "GHSA-wq5f-xc86-pv6w"
+   ],
+   "data": "live",
+   "lookup_ms": 1044.3,
+   "total_ms": 1112.7,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "install_script",
+   "spec": "bcrypt@6.0.0",
+   "line": "install bcrypt@6.0.0",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "install-code",
+    "install-script",
+    "maintainer-change",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: install",
+     "source": "npm registry, live, read 2026-12-02T18:26:33Z"
+    },
+    {
+     "id": "4",
+     "name": "maintainer change",
+     "decision": "hold",
+     "reason": "update adds node-gyp-build; its publish time was not read, so a person checks it",
+     "source": "npm registry, live, read 2026-12-02T18:26:33Z"
+    },
+    {
+     "id": "8",
+     "name": "install code",
+     "decision": "hold",
+     "reason": "Install runs a command, not a file in this package (install: node-gyp-build). There is no install code here to read. A person decides.",
+     "source": "npm registry, live, read 2026-12-02T18:26:33Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:33Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1402.2,
+   "total_ms": 1436.8,
+   "network_calls": 4,
+   "fired": "install-script",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "install_script",
+   "spec": "sqlite3@5.1.7",
+   "line": "install sqlite3@5.1.7",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "install-code",
+    "install-script",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: install",
+     "source": "npm registry, live, read 2026-12-02T18:26:35Z"
+    },
+    {
+     "id": "8",
+     "name": "install code",
+     "decision": "hold",
+     "reason": "Install runs a command, not a file in this package (install: prebuild-install -r napi || node-gyp rebuild). There is no install code here to read. A person decides.",
+     "source": "npm registry, live, read 2026-12-02T18:26:35Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:35Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1638.2,
+   "total_ms": 1681.9,
+   "network_calls": 4,
+   "fired": "install-script",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "install_script",
+   "spec": "puppeteer@23.11.1",
+   "line": "install puppeteer@23.11.1",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "deprecated",
+    "install-script",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: postinstall",
+     "source": "npm registry, live, read 2026-12-02T18:26:37Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:37Z"
+    },
+    {
+     "id": "e7",
+     "name": "abandoned package",
+     "decision": "hold",
+     "reason": "package is marked deprecated",
+     "source": "npm registry, live, read 2026-12-02T18:26:37Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1699.0,
+   "total_ms": 1783.8,
+   "network_calls": 4,
+   "fired": "install-script",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "install_script",
+   "spec": "core-js@3.39.0",
+   "line": "install core-js@3.39.0",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "install-code",
+    "install-script",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "2",
+     "name": "install scripts",
+     "decision": "hold",
+     "reason": "install-time script or native build step needs a person: postinstall",
+     "source": "npm registry, live, read 2026-12-02T18:26:39Z"
+    },
+    {
+     "id": "8",
+     "name": "install code",
+     "decision": "hold",
+     "reason": "Install script reads the environment. Nothing is sent out. No obfuscation found.",
+     "source": "npm registry, live, read 2026-12-02T18:26:39Z"
+    },
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:39Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1424.5,
+   "total_ms": 1612.7,
+   "network_calls": 4,
+   "fired": "install-script",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "clean",
+   "spec": "react@19.2.0",
+   "line": "install react@19.2.0",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:41Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1265.4,
+   "total_ms": 1370.2,
+   "network_calls": 4,
+   "fired": "process-only",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "clean",
+   "spec": "zod@3.23.8",
+   "line": "install zod@3.23.8",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 1 known vulnerability for zod@3.23.8: CVE-2023-54404. Fixed in 4.6.6.",
+   "kinds": [
+    "known-vuln"
+   ],
+   "checks": [
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 1 known vulnerability for zod@3.23.8: CVE-2023-54404. Fixed in 4.6.6.",
+     "source": "OSV, live, read 2026-12-02T18:26:44Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2023-54404",
+    "GHSA-mrhx-c7xc-m3w5"
+   ],
+   "data": "live",
+   "lookup_ms": 1224.6,
+   "total_ms": 1329.2,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "clean",
+   "spec": "date-fns@4.1.0",
+   "line": "install date-fns@4.1.0",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:45Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1444.2,
+   "total_ms": 1718.1,
+   "network_calls": 4,
+   "fired": "process-only",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "clean",
+   "spec": "typescript@5.6.3",
+   "line": "install typescript@5.6.3",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:47Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1387.1,
+   "total_ms": 1661.4,
+   "network_calls": 4,
+   "fired": "process-only",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "clean",
+   "spec": "vue@3.5.13",
+   "line": "install vue@3.5.13",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "allow",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [],
+   "checks": [],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1214.5,
+   "total_ms": 1282.8,
+   "network_calls": 4,
+   "fired": "none",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "clean",
+   "spec": "prettier@3.4.2",
+   "line": "install prettier@3.4.2",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "",
+   "kinds": [
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:51Z"
+    }
+   ],
+   "advisory_ids": [],
+   "data": "live",
+   "lookup_ms": 1194.3,
+   "total_ms": 1248.1,
+   "network_calls": 4,
+   "fired": "process-only",
+   "passed": true,
+   "why": ""
+  },
+  {
+   "group": "clean",
+   "spec": "lodash@4.17.21",
+   "line": "install lodash@4.17.21",
+   "expected": "hold",
+   "decision": "hold",
+   "checks_decision": "hold",
+   "status": "awaiting",
+   "headline": "OSV lists 2 known vulnerabilities for lodash@4.17.21: CVE-2025-13465, CVE-2026-4800. Fixed in 4.18.0.",
+   "kinds": [
+    "known-vuln",
+    "provenance-missing"
+   ],
+   "checks": [
+    {
+     "id": "e4",
+     "name": "provenance",
+     "decision": "hold",
+     "reason": "npm registry lists no provenance attestation for this version",
+     "source": "npm registry, live, read 2026-12-02T18:26:52Z"
+    },
+    {
+     "id": "11",
+     "name": "known vulns",
+     "decision": "hold",
+     "reason": "OSV lists 2 known vulnerabilities for lodash@4.17.21: CVE-2025-13465, CVE-2026-4800. Fixed in 4.18.0.",
+     "source": "OSV, live, read 2026-12-02T18:26:53Z"
+    }
+   ],
+   "advisory_ids": [
+    "CVE-2025-13465",
+    "CVE-2026-4800",
+    "GHSA-r5fr-rjxr-66jc",
+    "GHSA-xxjr-mmjv-4gpg"
+   ],
+   "data": "live",
+   "lookup_ms": 1175.1,
+   "total_ms": 1258.0,
+   "network_calls": 4,
+   "fired": "known-vuln",
+   "passed": true,
+   "why": ""
+  }
+ ]
+}

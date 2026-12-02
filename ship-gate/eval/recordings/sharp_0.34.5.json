@@ -1,0 +1,373 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"sharp\"}, \"version\": \"0.34.5\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "sharp",
+        "purl": "pkg:npm/sharp"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.35.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-114113"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1395"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-f88m-g3jw-g9cj",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:L/VI:H/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "sharp inherited vulnerabilities in libvips: CVE-2026-33327, CVE-2026-33328, CVE-2026-35590, CVE-2026-35591"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "sharp",
+        "purl": "pkg:npm/sharp"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.35.4"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-114112"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-122"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-rgj7-g3m4-5g8c",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "sharp: Vulnerabilities in libheif: GHSA-g89c-p67h-r497 and GHSA-2jg2-4ch7-h545"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "sharp",
+        "purl": "pkg:npm/sharp"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.35.5"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-114111"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1395",
+       "CWE-416"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-wq5f-xc86-pv6w",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "sharp : Vulnerability in librsvg dependency CVE-2026-96889"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:32Z",
+ "registry": {
+  "https://registry.npmjs.org/sharp": {
+   "json": {
+    "_trimmed": "versions kept: 0.34.5, 0.34.5-rc.1; full packument had 196 versions",
+    "description": "High performance Node.js image processing, the fastest module to resize JPEG, PNG, WebP, GIF, AVIF and TIFF images",
+    "name": "sharp",
+    "time": {
+     "0.34.5": "2025-11-06T14:19:40.989Z",
+     "0.34.5-rc.1": "2025-11-06T11:47:29.564Z"
+    },
+    "versions": {
+     "0.34.5": {
+      "_npmUser": {
+       "name": "GitHub Actions"
+      },
+      "dependencies": {
+       "@img/colour": "^1.0.0",
+       "detect-libc": "^2.1.2",
+       "semver": "^7.7.3"
+      },
+      "description": "High performance Node.js image processing, the fastest module to resize JPEG, PNG, WebP, GIF, AVIF and TIFF images",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-Ou9I5Ft9WNcCbXrU9cMgPBcCK8LiwLqcbywW3t4oDV37n1pzpuNLsYiAV8eODnjbtQlSDwZ2cUEeQz4E54Hltg==",
+       "tarball": "https://registry.npmjs.org/sharp/-/sharp-0.34.5.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "lovell"
+       }
+      ],
+      "name": "sharp",
+      "optionalDependencies": {
+       "@img/sharp-darwin-arm64": "0.34.5",
+       "@img/sharp-darwin-x64": "0.34.5",
+       "@img/sharp-libvips-darwin-arm64": "1.2.4",
+       "@img/sharp-libvips-darwin-x64": "1.2.4",
+       "@img/sharp-libvips-linux-arm": "1.2.4",
+       "@img/sharp-libvips-linux-arm64": "1.2.4",
+       "@img/sharp-libvips-linux-ppc64": "1.2.4",
+       "@img/sharp-libvips-linux-riscv64": "1.2.4",
+       "@img/sharp-libvips-linux-s390x": "1.2.4",
+       "@img/sharp-libvips-linux-x64": "1.2.4",
+       "@img/sharp-libvips-linuxmusl-arm64": "1.2.4",
+       "@img/sharp-libvips-linuxmusl-x64": "1.2.4",
+       "@img/sharp-linux-arm": "0.34.5",
+       "@img/sharp-linux-arm64": "0.34.5",
+       "@img/sharp-linux-ppc64": "0.34.5",
+       "@img/sharp-linux-riscv64": "0.34.5",
+       "@img/sharp-linux-s390x": "0.34.5",
+       "@img/sharp-linux-x64": "0.34.5",
+       "@img/sharp-linuxmusl-arm64": "0.34.5",
+       "@img/sharp-linuxmusl-x64": "0.34.5",
+       "@img/sharp-wasm32": "0.34.5",
+       "@img/sharp-win32-arm64": "0.34.5",
+       "@img/sharp-win32-ia32": "0.34.5",
+       "@img/sharp-win32-x64": "0.34.5"
+      },
+      "scripts": {
+       "build": "node install/build.js",
+       "clean": "rm -rf src/build/ .nyc_output/ coverage/ test/fixtures/output.*",
+       "docs-build": "node docs/build.mjs",
+       "docs-publish": "cd docs && npm run build && npx firebase-tools deploy --project pixelplumbing --only hosting:pixelplumbing-sharp",
+       "docs-serve": "cd docs && npm start",
+       "install": "node install/check.js || npm run build",
+       "lint": "npm run lint-cpp && npm run lint-js && npm run lint-types",
+       "lint-cpp": "cpplint --quiet src/*.h src/*.cc",
+       "lint-js": "biome lint",
+       "lint-types": "tsd --files ./test/types/sharp.test-d.ts",
+       "package-from-local-build": "node npm/from-local-build.js",
+       "package-release-notes": "node npm/release-notes.js",
+       "test": "npm run lint && npm run test-unit",
+       "test-leak": "./test/leak/leak.sh",
+       "test-unit": "node --experimental-test-coverage test/unit.mjs"
+      },
+      "version": "0.34.5"
+     },
+     "0.34.5-rc.1": {
+      "_npmUser": {
+       "name": "GitHub Actions"
+      },
+      "dependencies": {
+       "@img/colour": "^1.0.0",
+       "detect-libc": "^2.1.2",
+       "semver": "^7.7.3"
+      },
+      "description": "High performance Node.js image processing, the fastest module to resize JPEG, PNG, WebP, GIF, AVIF and TIFF images",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-KMVE2MvuPVEMvYgFFVBnLLmAKszK/b/Xb5EOouKJ7/PHUG6l8xYYnoesasXFYWWrspGLY0vWFMPbMboQ4gQuDg==",
+       "tarball": "https://registry.npmjs.org/sharp/-/sharp-0.34.5-rc.1.tgz"
+      },
+      "license": "Apache-2.0",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "lovell"
+       }
+      ],
+      "name": "sharp",
+      "optionalDependencies": {
+       "@img/sharp-darwin-arm64": "0.34.5-rc.1",
+       "@img/sharp-darwin-x64": "0.34.5-rc.1",
+       "@img/sharp-libvips-darwin-arm64": "1.2.4",
+       "@img/sharp-libvips-darwin-x64": "1.2.4",
+       "@img/sharp-libvips-linux-arm": "1.2.4",
+       "@img/sharp-libvips-linux-arm64": "1.2.4",
+       "@img/sharp-libvips-linux-ppc64": "1.2.4",
+       "@img/sharp-libvips-linux-riscv64": "1.2.4",
+       "@img/sharp-libvips-linux-s390x": "1.2.4",
+       "@img/sharp-libvips-linux-x64": "1.2.4",
+       "@img/sharp-libvips-linuxmusl-arm64": "1.2.4",
+       "@img/sharp-libvips-linuxmusl-x64": "1.2.4",
+       "@img/sharp-linux-arm": "0.34.5-rc.1",
+       "@img/sharp-linux-arm64": "0.34.5-rc.1",
+       "@img/sharp-linux-ppc64": "0.34.5-rc.1",
+       "@img/sharp-linux-riscv64": "0.34.5-rc.1",
+       "@img/sharp-linux-s390x": "0.34.5-rc.1",
+       "@img/sharp-linux-x64": "0.34.5-rc.1",
+       "@img/sharp-linuxmusl-arm64": "0.34.5-rc.1",
+       "@img/sharp-linuxmusl-x64": "0.34.5-rc.1",
+       "@img/sharp-wasm32": "0.34.5-rc.1",
+       "@img/sharp-win32-arm64": "0.34.5-rc.1",
+       "@img/sharp-win32-ia32": "0.34.5-rc.1",
+       "@img/sharp-win32-x64": "0.34.5-rc.1"
+      },
+      "scripts": {
+       "build": "node install/build.js",
+       "clean": "rm -rf src/build/ .nyc_output/ coverage/ test/fixtures/output.*",
+       "docs-build": "node docs/build.mjs",
+       "docs-publish": "cd docs && npm run build && npx firebase-tools deploy --project pixelplumbing --only hosting:pixelplumbing-sharp",
+       "docs-serve": "cd docs && npm start",
+       "install": "node install/check.js || npm run build",
+       "lint": "npm run lint-cpp && npm run lint-js && npm run lint-types",
+       "lint-cpp": "cpplint --quiet src/*.h src/*.cc",
+       "lint-js": "biome lint",
+       "lint-types": "tsd --files ./test/types/sharp.test-d.ts",
+       "package-from-local-build": "node npm/from-local-build.js",
+       "package-release-notes": "node npm/release-notes.js",
+       "test": "npm run lint && npm run test-unit",
+       "test-leak": "./test/leak/leak.sh",
+       "test-unit": "node --experimental-test-coverage test/unit.mjs"
+      },
+      "version": "0.34.5-rc.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/sharp/-/sharp-0.34.5.tgz": {
+   "original_bytes": 119719,
+   "original_members": 33,
+   "original_sha256": "460712506f9df808cf25bc2ba15be828bfa9179bd31b6ca47a9db624980026c3",
+   "tarball_b64": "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"
+  },
+  "https://registry.npmjs.org/sharp/0.34.5": {
+   "json": {
+    "_npmUser": {
+     "name": "GitHub Actions"
+    },
+    "dependencies": {
+     "@img/colour": "^1.0.0",
+     "detect-libc": "^2.1.2",
+     "semver": "^7.7.3"
+    },
+    "description": "High performance Node.js image processing, the fastest module to resize JPEG, PNG, WebP, GIF, AVIF and TIFF images",
+    "dist": {
+     "attestations": {
+      "provenance": {
+       "predicateType": "https://slsa.dev/provenance/v1"
+      }
+     },
+     "integrity": "sha512-Ou9I5Ft9WNcCbXrU9cMgPBcCK8LiwLqcbywW3t4oDV37n1pzpuNLsYiAV8eODnjbtQlSDwZ2cUEeQz4E54Hltg==",
+     "tarball": "https://registry.npmjs.org/sharp/-/sharp-0.34.5.tgz"
+    },
+    "license": "Apache-2.0",
+    "main": "lib/index.js",
+    "maintainers": [
+     {
+      "name": "lovell"
+     }
+    ],
+    "name": "sharp",
+    "optionalDependencies": {
+     "@img/sharp-darwin-arm64": "0.34.5",
+     "@img/sharp-darwin-x64": "0.34.5",
+     "@img/sharp-libvips-darwin-arm64": "1.2.4",
+     "@img/sharp-libvips-darwin-x64": "1.2.4",
+     "@img/sharp-libvips-linux-arm": "1.2.4",
+     "@img/sharp-libvips-linux-arm64": "1.2.4",
+     "@img/sharp-libvips-linux-ppc64": "1.2.4",
+     "@img/sharp-libvips-linux-riscv64": "1.2.4",
+     "@img/sharp-libvips-linux-s390x": "1.2.4",
+     "@img/sharp-libvips-linux-x64": "1.2.4",
+     "@img/sharp-libvips-linuxmusl-arm64": "1.2.4",
+     "@img/sharp-libvips-linuxmusl-x64": "1.2.4",
+     "@img/sharp-linux-arm": "0.34.5",
+     "@img/sharp-linux-arm64": "0.34.5",
+     "@img/sharp-linux-ppc64": "0.34.5",
+     "@img/sharp-linux-riscv64": "0.34.5",
+     "@img/sharp-linux-s390x": "0.34.5",
+     "@img/sharp-linux-x64": "0.34.5",
+     "@img/sharp-linuxmusl-arm64": "0.34.5",
+     "@img/sharp-linuxmusl-x64": "0.34.5",
+     "@img/sharp-wasm32": "0.34.5",
+     "@img/sharp-win32-arm64": "0.34.5",
+     "@img/sharp-win32-ia32": "0.34.5",
+     "@img/sharp-win32-x64": "0.34.5"
+    },
+    "scripts": {
+     "build": "node install/build.js",
+     "clean": "rm -rf src/build/ .nyc_output/ coverage/ test/fixtures/output.*",
+     "docs-build": "node docs/build.mjs",
+     "docs-publish": "cd docs && npm run build && npx firebase-tools deploy --project pixelplumbing --only hosting:pixelplumbing-sharp",
+     "docs-serve": "cd docs && npm start",
+     "install": "node install/check.js || npm run build",
+     "lint": "npm run lint-cpp && npm run lint-js && npm run lint-types",
+     "lint-cpp": "cpplint --quiet src/*.h src/*.cc",
+     "lint-js": "biome lint",
+     "lint-types": "tsd --files ./test/types/sharp.test-d.ts",
+     "package-from-local-build": "node npm/from-local-build.js",
+     "package-release-notes": "node npm/release-notes.js",
+     "test": "npm run lint && npm run test-unit",
+     "test-leak": "./test/leak/leak.sh",
+     "test-unit": "node --experimental-test-coverage test/unit.mjs"
+    },
+    "version": "0.34.5"
+   }
+  }
+ },
+ "spec": "sharp@0.34.5"
+}

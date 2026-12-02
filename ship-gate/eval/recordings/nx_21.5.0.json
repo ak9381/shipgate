@@ -1,0 +1,601 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"nx\"}, \"version\": \"21.5.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "17.0.4"
+          },
+          {
+           "fixed": "22.7.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "23.0.0-beta.0"
+          },
+          {
+           "fixed": "23.0.0-beta.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-54753"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-749",
+       "CWE-942"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-g2r8-wvmj-jf5w",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "`nx graph` dev server permissive CORS policy"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "13.10.0"
+          },
+          {
+           "fixed": "22.7.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "23.0.0"
+          },
+          {
+           "fixed": "23.2.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-104853"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-73"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-hrvq-x7jp-36xv",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:P/PR:N/UI:P/VC:L/VI:H/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Nx: Path traversal in nx migrate package-migrations extraction"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "20.8.0"
+          },
+          {
+           "fixed": "22.7.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/s3-cache",
+        "purl": "pkg:npm/%40nx/s3-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/gcs-cache",
+        "purl": "pkg:npm/%40nx/gcs-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/azure-cache",
+        "purl": "pkg:npm/%40nx/azure-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/shared-fs-cache",
+        "purl": "pkg:npm/%40nx/shared-fs-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/powerpack-s3-cache",
+        "purl": "pkg:npm/%40nx/powerpack-s3-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/powerpack-gcs-cache",
+        "purl": "pkg:npm/%40nx/powerpack-gcs-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/powerpack-azure-cache",
+        "purl": "pkg:npm/%40nx/powerpack-azure-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "@nx/powerpack-shared-fs-cache",
+        "purl": "pkg:npm/%40nx/powerpack-shared-fs-cache"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "5.0.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "23.0.0"
+          },
+          {
+           "fixed": "23.0.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-71476"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-22",
+       "CWE-59"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-vp3h-ghgh-jr7g",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Nx: Zip-Slip in the self-hosted remote cache"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "14.0.0"
+          },
+          {
+           "fixed": "22.7.8"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "23.0.0"
+          },
+          {
+           "fixed": "23.1.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-78",
+       "CWE-88"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-w2vw-w76x-qr89",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Nx: OS command injection via git revisions and remote refs"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "14.6.0"
+          },
+          {
+           "fixed": "22.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "23.0.0"
+          },
+          {
+           "fixed": "23.1.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-104854"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-269",
+       "CWE-732"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-w3vv-58gj-gw77",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:L/AC:L/AT:N/PR:L/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Nx daemon and plugin worker sockets are accessible to other local users"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "nx",
+        "purl": "pkg:npm/nx"
+       },
+       "ranges": []
+      }
+     ],
+     "aliases": [
+      "CVE-2025-10894",
+      "GHSA-cxm3-wv7p-598c",
+      "MAL-2025-41436",
+      "MAL-2025-41437",
+      "MAL-2025-41438",
+      "MAL-2025-41439",
+      "MAL-2025-41441",
+      "MAL-2025-41442"
+     ],
+     "database_specific": {},
+     "id": "MAL-2025-41443",
+     "severity": [],
+     "summary": "Malicious code in nx (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:13Z",
+ "registry": {
+  "https://registry.npmjs.org/nx": {
+   "json": {
+    "_trimmed": "versions kept: 21.5.0-canary.20250904-2c678a1; full packument had 2748 versions",
+    "description": "The core Nx plugin contains the core functionality of Nx like the project graph, nx commands and task orchestration.",
+    "name": "nx",
+    "time": {
+     "21.5.0": "2025-08-26T22:32:25.482Z",
+     "21.5.0-canary.20250904-2c678a1": "2025-09-04T21:37:35.949Z"
+    },
+    "versions": {
+     "21.5.0-canary.20250904-2c678a1": {
+      "_npmUser": {
+       "name": "GitHub Actions"
+      },
+      "dependencies": {
+       "@napi-rs/wasm-runtime": "0.2.4",
+       "@yarnpkg/lockfile": "^1.1.0",
+       "@yarnpkg/parsers": "3.0.2",
+       "@zkochan/js-yaml": "0.0.7",
+       "axios": "^1.8.3",
+       "chalk": "^4.1.0",
+       "cli-cursor": "3.1.0",
+       "cli-spinners": "2.6.1",
+       "cliui": "^8.0.1",
+       "dotenv": "~16.4.5",
+       "dotenv-expand": "~11.0.6",
+       "enquirer": "~2.3.6",
+       "figures": "3.2.0",
+       "flat": "^5.0.2",
+       "front-matter": "^4.0.2",
+       "ignore": "^5.0.4",
+       "jest-diff": "^30.0.2",
+       "jsonc-parser": "3.2.0",
+       "lines-and-columns": "2.0.3",
+       "minimatch": "9.0.3",
+       "node-machine-id": "1.1.12",
+       "npm-run-path": "^4.0.1",
+       "open": "^8.4.0",
+       "ora": "5.3.0",
+       "resolve.exports": "2.0.3",
+       "semver": "^7.5.3",
+       "string-width": "^4.2.3",
+       "tar-stream": "~2.2.0",
+       "tmp": "~0.2.1",
+       "tree-kill": "^1.2.2",
+       "tsconfig-paths": "^4.1.2",
+       "tslib": "^2.3.0",
+       "yaml": "^2.6.0",
+       "yargs": "^17.6.2",
+       "yargs-parser": "21.1.1"
+      },
+      "description": "The core Nx plugin contains the core functionality of Nx like the project graph, nx commands and task orchestration.",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-3YEfV+TROpct8YSx1rZgOx9Fi/5psl3fqNBnb6ntOFDIM6RedyjsxxH3nh1uaTBOmiQESALUGrltyo4RMaXVng==",
+       "tarball": "https://registry.npmjs.org/nx/-/nx-21.5.0-canary.20250904-2c678a1.tgz"
+      },
+      "license": "MIT",
+      "main": "./bin/nx.js",
+      "maintainers": [
+       {
+        "name": "jack-nrwl"
+       },
+       {
+        "name": "meeroslav"
+       },
+       {
+        "name": "nrwlowner"
+       }
+      ],
+      "name": "nx",
+      "optionalDependencies": {
+       "@nx/nx-darwin-arm64": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-darwin-x64": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-freebsd-x64": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-linux-arm-gnueabihf": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-linux-arm64-gnu": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-linux-arm64-musl": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-linux-x64-gnu": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-linux-x64-musl": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-win32-arm64-msvc": "21.5.0-canary.20250904-2c678a1",
+       "@nx/nx-win32-x64-msvc": "21.5.0-canary.20250904-2c678a1"
+      },
+      "scripts": {
+       "postinstall": "node ./bin/post-install || exit 0"
+      },
+      "version": "21.5.0-canary.20250904-2c678a1"
+     }
+    }
+   }
+  }
+ },
+ "spec": "nx@21.5.0"
+}

@@ -1,0 +1,248 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"node-fetch\"}, \"version\": \"2.6.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "node-fetch",
+        "purl": "pkg:npm/node-fetch"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.0.0"
+          },
+          {
+           "fixed": "3.1.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "node-fetch",
+        "purl": "pkg:npm/node-fetch"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "2.6.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-0235"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-173",
+       "CWE-200",
+       "CWE-601"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-r683-j2x4-v87g",
+     "severity": [
+      {
+       "score": "CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "node-fetch forwards secure headers to untrusted sites"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "node-fetch",
+        "purl": "pkg:npm/node-fetch"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0"
+          },
+          {
+           "fixed": "2.6.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "node-fetch",
+        "purl": "pkg:npm/node-fetch"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.0.0-beta.1"
+          },
+          {
+           "fixed": "3.0.0-beta.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2020-15168"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-20",
+       "CWE-770"
+      ],
+      "severity": "LOW"
+     },
+     "id": "GHSA-w7rc-rwvf-8q5r",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:R/S:U/C:N/I:N/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "The `size` option isn't honored after following a redirect in node-fetch"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:36Z",
+ "registry": {
+  "https://registry.npmjs.org/node-fetch": {
+   "json": {
+    "_trimmed": "versions kept: 2.6.0, 2.5.0; full packument had 96 versions",
+    "description": "A light-weight module that brings Fetch API to node.js",
+    "name": "node-fetch",
+    "time": {
+     "2.5.0": "2019-05-01T05:08:07.621Z",
+     "2.6.0": "2019-05-16T06:39:41.004Z"
+    },
+    "versions": {
+     "2.5.0": {
+      "_npmUser": {
+       "name": "bitinn"
+      },
+      "dependencies": {},
+      "description": "A light-weight module that brings window.fetch to node.js",
+      "dist": {
+       "integrity": "sha512-YuZKluhWGJwCcUu4RlZstdAxr8bFfOVHakc1mplwHkk8J+tqM1Y5yraYvIUpeX8aY7+crCwiELJq7Vl0o0LWXw==",
+       "tarball": "https://registry.npmjs.org/node-fetch/-/node-fetch-2.5.0.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/index",
+      "maintainers": [
+       {
+        "name": "bitinn"
+       },
+       {
+        "name": "timothygu"
+       }
+      ],
+      "name": "node-fetch",
+      "scripts": {
+       "build": "cross-env BABEL_ENV=rollup rollup -c",
+       "coverage": "cross-env BABEL_ENV=coverage nyc --reporter json --reporter text mocha -R spec test/test.js && codecov -f coverage/coverage-final.json",
+       "prepare": "npm run build",
+       "report": "cross-env BABEL_ENV=coverage nyc --reporter lcov --reporter text mocha -R spec test/test.js",
+       "test": "cross-env BABEL_ENV=test mocha --require babel-register --throw-deprecation test/test.js"
+      },
+      "version": "2.5.0"
+     },
+     "2.6.0": {
+      "_npmUser": {
+       "name": "bitinn"
+      },
+      "dependencies": {},
+      "description": "A light-weight module that brings window.fetch to node.js",
+      "dist": {
+       "integrity": "sha512-8dG4H5ujfvFiqDmVu9fQ5bOHUC15JMjMY/Zumv26oOvvVJjM67KF8koCWIabKQ1GJIa9r2mMZscBq/TbdOcmNA==",
+       "tarball": "https://registry.npmjs.org/node-fetch/-/node-fetch-2.6.0.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/index",
+      "maintainers": [
+       {
+        "name": "bitinn"
+       },
+       {
+        "name": "timothygu"
+       }
+      ],
+      "name": "node-fetch",
+      "scripts": {
+       "build": "cross-env BABEL_ENV=rollup rollup -c",
+       "coverage": "cross-env BABEL_ENV=coverage nyc --reporter json --reporter text mocha -R spec test/test.js && codecov -f coverage/coverage-final.json",
+       "prepare": "npm run build",
+       "report": "cross-env BABEL_ENV=coverage nyc --reporter lcov --reporter text mocha -R spec test/test.js",
+       "test": "cross-env BABEL_ENV=test mocha --require babel-register --throw-deprecation test/test.js"
+      },
+      "version": "2.6.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/node-fetch/-/node-fetch-2.6.0.tgz": {
+   "original_bytes": 42792,
+   "original_members": 8,
+   "original_sha256": "76042fa91435241c7c5c8bb466e7958c286818efc447745a0d917135b9a6002e",
+   "tarball_b64": "H4sIAKFiEGsC/+1Vy27cNhSdtb+C8CKrkpJmJnITIEUTJAUKtFkERTZBHVASR2ItkSpJeTxInG/v5UNDyUiAuii6Kc/CHN1zX+R9eKT1DW1ZNvqT/KGl2PzLyAHlfu9OwMNzV27Pv728KMrt1Qblm/8AkzZUQfjN/xOfLhC6FHRgl8/hlA3DB2bq7vI7K79lSnMpLLUlJcm9tGG6Vnw0gXmJet52Bh+ZPdAgm6lnyHTUoEpx0Wp05KKRR+IcIyORDQON5r0NlDs3Pa8y0GN3XlwpedRMWYZk4SPauBgrKzLM5IH3TAP3AT7QUiMooK9ZrYRML3QXsUHwuwvBRMuFC/LJK9kb2XT25A59/ox+eAGPBc8F5L0z8A+2MKgm3jfWolZSa8zELXr18tWbXz6+efv+hZJ9P40oHLieUxkVG6nylRoHpCaBvJ/AG6bNt3xaDmpTdxRhrNifE1cMVbRiPXy1XBumgDAd3BY3DCLV1BYYWbvM/lk8CaQh1Tcj1RLaBlYJEqfaxbLK4L0HYvlt2N05o3dIj6z+arDZ3WPD2UX2iHDoyRNUQxVdkgc0e83mH/jABe3deoxltc41N1KdYmXNaXS5ttzMV5hUbyWdMaN+nmXAdFNFajlkFTdciCzOHbFmZ/837HSUqll0cxxO5B3G3pAD1yz2KJ1MJ938vKa3vEE/KSpu/IT0vGZCuyx//fm3MG9Tu2jPR2Scca0npmPSnRygTX3B/o6DeancvmYjg/kTNV+O1o+TaOmYQUZYM6rqDsMM0MFqXF7npCDb+QloBZXGtRTGTo7fHdcFaOQrjaiAR9mfYF30QXMXNf1k1NJP23VJtiXZrcmxn2ALYBgdKqrJ+9hDtPKBmmKaGdu0IUpJirXGPH8hUrGIBN3KnXhHnsbkrBRTjUPN3R65voLQxUqDg09qZHyHNa2N3c6W/LK6epiCEHZJzNPnqKdkG6mDVANuqKGO2oLV+QpcY7ukoOg4rm1IJ4/WbiqD04UYBtoKi4I8i0Iovgk3zpdXmvvfEt+Dl11cVnoa/OPmS+9+uwZH5Y7s18RcXlei8BY5uZqV/ONhIzFVip6q6XA4N1weW/II/wWPLQ7jFK53npTmQcPfX9xfbBISEhISEhISEhISEhISEhISEhISEhISEhISEhISEv4B/gK10xk9ACgAAA=="
+  },
+  "https://registry.npmjs.org/node-fetch/2.6.0": {
+   "json": {
+    "_npmUser": {
+     "name": "bitinn"
+    },
+    "dependencies": {},
+    "description": "A light-weight module that brings window.fetch to node.js",
+    "dist": {
+     "integrity": "sha512-8dG4H5ujfvFiqDmVu9fQ5bOHUC15JMjMY/Zumv26oOvvVJjM67KF8koCWIabKQ1GJIa9r2mMZscBq/TbdOcmNA==",
+     "tarball": "https://registry.npmjs.org/node-fetch/-/node-fetch-2.6.0.tgz"
+    },
+    "license": "MIT",
+    "main": "lib/index",
+    "maintainers": [
+     {
+      "name": "bitinn"
+     },
+     {
+      "name": "timothygu"
+     }
+    ],
+    "name": "node-fetch",
+    "scripts": {
+     "build": "cross-env BABEL_ENV=rollup rollup -c",
+     "coverage": "cross-env BABEL_ENV=coverage nyc --reporter json --reporter text mocha -R spec test/test.js && codecov -f coverage/coverage-final.json",
+     "prepare": "npm run build",
+     "report": "cross-env BABEL_ENV=coverage nyc --reporter lcov --reporter text mocha -R spec test/test.js",
+     "test": "cross-env BABEL_ENV=test mocha --require babel-register --throw-deprecation test/test.js"
+    },
+    "version": "2.6.0"
+   }
+  }
+ },
+ "spec": "node-fetch@2.6.0"
+}

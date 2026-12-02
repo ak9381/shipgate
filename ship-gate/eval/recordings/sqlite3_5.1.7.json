@@ -1,0 +1,155 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"sqlite3\"}, \"version\": \"5.1.7\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:35Z",
+ "registry": {
+  "https://registry.npmjs.org/sqlite3": {
+   "json": {
+    "_trimmed": "versions kept: 5.1.7, 5.1.7-rc.0; full packument had 104 versions",
+    "description": "Asynchronous, non-blocking SQLite3 bindings",
+    "name": "sqlite3",
+    "time": {
+     "5.1.7": "2024-01-05T08:48:16.555Z",
+     "5.1.7-rc.0": "2023-12-29T11:04:15.427Z"
+    },
+    "versions": {
+     "5.1.7": {
+      "_npmUser": {
+       "name": "daniellockyer"
+      },
+      "dependencies": {
+       "bindings": "^1.5.0",
+       "node-addon-api": "^7.0.0",
+       "prebuild-install": "^7.1.1",
+       "tar": "^6.1.11"
+      },
+      "description": "Asynchronous, non-blocking SQLite3 bindings",
+      "dist": {
+       "integrity": "sha512-GGIyOiFaG+TUra3JIfkI/zGP8yZYLPQ0pl1bH+ODjiX57sPhrLU5sQJn1y9bDKZUFYkX1crlrPfSYt0BKKdkog==",
+       "tarball": "https://registry.npmjs.org/sqlite3/-/sqlite3-5.1.7.tgz"
+      },
+      "license": "BSD-3-Clause",
+      "main": "./lib/sqlite3",
+      "maintainers": [
+       {
+        "name": "springmeyer"
+       },
+       {
+        "name": "kkaefer"
+       },
+       {
+        "name": "tmcw"
+       }
+      ],
+      "name": "sqlite3",
+      "optionalDependencies": {
+       "node-gyp": "8.x"
+      },
+      "scripts": {
+       "install": "prebuild-install -r napi || node-gyp rebuild",
+       "prebuild": "prebuild --runtime napi --all --verbose",
+       "rebuild": "node-gyp rebuild",
+       "test": "node test/support/createdb.js && mocha -R spec --timeout 480000",
+       "upload": "prebuild --verbose --prerelease"
+      },
+      "version": "5.1.7"
+     },
+     "5.1.7-rc.0": {
+      "_npmUser": {
+       "name": "daniellockyer"
+      },
+      "dependencies": {
+       "bindings": "^1.5.0",
+       "node-addon-api": "^7.0.0",
+       "prebuild-install": "^7.1.1",
+       "tar": "^6.1.11"
+      },
+      "description": "Asynchronous, non-blocking SQLite3 bindings",
+      "dist": {
+       "integrity": "sha512-LBbru2WM4I259E+1pernw/vYKMjQa5elvxJPC15/7TgWYAaOBXuTnamyXdWJh7EH0qmhQrPmYEI9PbCMdoAW9Q==",
+       "tarball": "https://registry.npmjs.org/sqlite3/-/sqlite3-5.1.7-rc.0.tgz"
+      },
+      "license": "BSD-3-Clause",
+      "main": "./lib/sqlite3",
+      "maintainers": [
+       {
+        "name": "springmeyer"
+       },
+       {
+        "name": "kkaefer"
+       },
+       {
+        "name": "tmcw"
+       }
+      ],
+      "name": "sqlite3",
+      "optionalDependencies": {
+       "node-gyp": "8.x"
+      },
+      "scripts": {
+       "install": "prebuild-install -r napi || node-gyp rebuild",
+       "prebuild": "prebuild --runtime napi --all --verbose",
+       "rebuild": "node-gyp rebuild",
+       "test": "node test/support/createdb.js && mocha -R spec --timeout 480000",
+       "upload": "prebuild --verbose --prerelease"
+      },
+      "version": "5.1.7-rc.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/sqlite3/-/sqlite3-5.1.7.tgz": {
+   "original_bytes": 3237363,
+   "original_members": 23,
+   "original_sha256": "44cc9bdee02705a7b636f76968d745e21c1d0b2f1c62810c678bc3b0ececab1b",
+   "tarball_b64": "H4sIANxiEGsC/+1WzW7jNhDOOU8x8GEPxUqy8+MNAqNwdtMW2Gyy2CRoDsW2oKSxRZsmtSSVRJvN2/Q5ein6Xh1Sli1nHRQtil7K70LOcGY4HPEbqmTZnE0xKZsxnhkld/5l9AnDgwM/Ep6OB3uDw3be6AeD4X5/B/o7/wEqY5mm7Xf+n3jYBehJtsDeMfTMJ8Et7vdeOmWOJtO8tFxJt3ZiapkVWklVmZcglYxSobI5l1O4+vDOuUHKZU6yafxvUZul72E8iF812kItsKSL5tSFtaU5TpIpt0WVxplaJNe6/qFQxiZS5Rht5MMqWyhNfi7lTtLnrEzVvbchbaVFN/TCL/rQPTJ49JEoT6brbqSS/7JM15D6J68G2H+5nAz9+HEVIFPSap5WVum1fe+USY4C3lFVatQwKvg49yrRaFwW37Z5ntFWlknLJZz9/uvE2S8YF+P5nOHkiS0FRrgqNdV2gT40xcXx+mwryxsuBNwUVDQY3dF8m817LZjMFfzIPn+q8DOM1G0zG09dBhu2J9riAs6II3yubmE0b2aTyRbb7zTP4HuNOY1zgxJGOFlLWxzeqkLCjebTwtLh9Wx25+dbLC9rJuGUFQJGuh5TzepMqCo3sdLTldG1WsA5y9qAVi22nf4NoyNpuC7YvVWUY+bl2DbythJUdITKwBn747dqziozZwZGrNGOJVZ0E6SKhe2ei0mJBq6yglXuc82UyYpxWUtUGylfMNpXwiWbCZ4VMJJeHlulLBOCJIwlrgOfvIX3F8ioCplSgs2OhlvyPScyTZVoxdf0IS6U0nlRcco7pS9hLLF4KpQqG0cy/Oiv9YQL7NznJZ3jaV220XIsTdIKgqfJN/RgbMp5bFcao7NkHV5jqQwnznSoZ+vSk5hawDMM/qvmEDvXFTMpQZQ5yoz7kzxsnMRpej8P4sO4327mI7E8p3ZGTcCvv4r76/VSY1pxkUfc0VWIpcUgHrQW9Hp45dApB91Mbk+3JoNGcGmdz1F8OFxvtVB0XZx60I/3vs7Ar+zRJv31HiWi3r6JP5f7cH6b++ddztGyrW4Py97XU/4JYO7oVlfo1Y+reO3q30yjeVo6lp36Pq05RBpci4YvX6ANCG1VtlSpnUMU6Yo67AIb9yjywSLq9Kky2Lp2PJ+LXpVCsaexl2FoRkqNAtk6pkVj24DghMRUZam0TTKNROs8Jd7AixfgPzpEl2BKzCiUy1ZVFg6O3J/Qul7UH1AaT5XXV6fRfvRGUCtq9uvNsb4jhneoS9xYcdDTZFPaX/GZWZa6vFckpX7in+w4cXTeeIAdV81Xa2vCUyUlvSUWO3f93tKt6L6pvbHV9dSx+LjdePmy7j7u7gQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE/FP8CZBIrMAAKAAA"
+  },
+  "https://registry.npmjs.org/sqlite3/5.1.7": {
+   "json": {
+    "_npmUser": {
+     "name": "daniellockyer"
+    },
+    "dependencies": {
+     "bindings": "^1.5.0",
+     "node-addon-api": "^7.0.0",
+     "prebuild-install": "^7.1.1",
+     "tar": "^6.1.11"
+    },
+    "description": "Asynchronous, non-blocking SQLite3 bindings",
+    "dist": {
+     "integrity": "sha512-GGIyOiFaG+TUra3JIfkI/zGP8yZYLPQ0pl1bH+ODjiX57sPhrLU5sQJn1y9bDKZUFYkX1crlrPfSYt0BKKdkog==",
+     "tarball": "https://registry.npmjs.org/sqlite3/-/sqlite3-5.1.7.tgz"
+    },
+    "license": "BSD-3-Clause",
+    "main": "./lib/sqlite3",
+    "maintainers": [
+     {
+      "name": "springmeyer"
+     },
+     {
+      "name": "kkaefer"
+     },
+     {
+      "name": "tmcw"
+     }
+    ],
+    "name": "sqlite3",
+    "optionalDependencies": {
+     "node-gyp": "8.x"
+    },
+    "scripts": {
+     "install": "prebuild-install -r napi || node-gyp rebuild",
+     "prebuild": "prebuild --runtime napi --all --verbose",
+     "rebuild": "node-gyp rebuild",
+     "test": "node test/support/createdb.js && mocha -R spec --timeout 480000",
+     "upload": "prebuild --verbose --prerelease"
+    },
+    "version": "5.1.7"
+   }
+  }
+ },
+ "spec": "sqlite3@5.1.7"
+}

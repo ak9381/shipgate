@@ -4,8 +4,11 @@ name: ship-gate release
 # Builds a tiny demo-payments artefact (ship-gate/demo-release: esbuild pinned to 0.28.2 plus
 # its lockfile), hashes it, opens a release gate through the HMAC-signed CI webhook, and waits
 # for a person's spoken go on the phone. Nothing is installed until the gate is BOUND.
-# Exit 0 only when the gate is BOUND to this digest. Refused, held, paused, stopped,
-# rolled back, unreachable or timed out all fail the job. Nothing here calls Gemini.
+# The gate runs the install checks on esbuild@0.28.2 from the artefact's package.json.
+# Exit 0 only when the gate is BOUND to this digest. A reviewer follow-up keeps the step
+# waiting while the voice session is open. Stopped, blocked, rejected, rolled back, a closed
+# session, a refused ship call, unreachable or timed out (paused included) fail the job.
+# Nothing here calls Gemini.
 # One-time setup (repo variable SHIPGATE_API_URL, secret SHIPGATE_CI_HMAC_SECRET): see SETUP.md.
 
 on:

@@ -3,7 +3,11 @@
 It maps registry metadata into the same body shape the fixtures use, so preinstall.evaluate runs unchanged.
 Every fetched string is untrusted data. It only reaches a prompt inside the evidence nonce fence.
 Any network or parse error fails closed: the caller opens a blocked gate with "registry lookup failed".
-Package code is never run. The tarball, when fetched, is read in memory by scan.scan_tarball.
+Package code is never run. The tarball, when fetched, is read in memory by scan.read_install_files:
+only package.json and the files the install scripts name. A tarball that cannot be read safely holds
+(checks 8 and e9); it does not stop the OSV lookup.
+A removed version, a missing package or an npm security holding package raises Unpublished with one
+plain sentence. The caller still asks OSV and the lookalike check before it blocks.
 """
 
 from __future__ import annotations
@@ -22,6 +26,8 @@ DOC_MAX = 2 * 1024 * 1024
 TARBALL_MAX = 5 * 1024 * 1024
 TEXT_MAX = 300
 INSTALL_HOOKS = ("preinstall", "install", "postinstall", "prepare")
+# Hooks npm runs when it installs a tarball from the registry. "prepare" runs only for git and local installs.
+RUN_HOOKS = ("preinstall", "install", "postinstall")
 # Checks whose input comes from the registry read. The rest describe the service and stay fixture data.
 LIVE_CHECK_IDS = {"1", "2", "3", "4", "6", "7", "8", "11", "e2", "e4", "e6", "e7", "e8", "e9", "e11"}
 _NAME = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$")
@@ -32,6 +38,17 @@ Fetcher = Callable[[str, int], bytes]
 
 class RegistryError(Exception):
     """Lookup failed. The gate must not allow."""
+
+
+class NotFound(RegistryError):
+    """The registry answered 404."""
+
+
+class Unpublished(RegistryError):
+    """The package or this version is not on npm, or npm holds the name after removing it. Blocks."""
+
+
+HOLDER_DESCRIPTION = "security holding package"
 
 
 def enabled() -> bool:
@@ -64,6 +81,8 @@ def http_fetch(url: str, max_bytes: int) -> bytes:
     chunks: list[bytes] = []
     size = 0
     with httpx.stream("GET", url, timeout=timeout_seconds(), follow_redirects=False) as response:
+        if response.status_code == 404:
+            raise NotFound("404")
         response.raise_for_status()
         for chunk in response.iter_bytes():
             size += len(chunk)
@@ -133,28 +152,38 @@ def _licence(doc: dict) -> str:
     return _clip(value, 100)
 
 
-def _script_files(scripts: dict, main: str) -> list[str]:
+def _script_files(scripts: dict, main: str = "") -> list[str]:
+    """Files the install hooks name. main is runtime code, so it is only added when a caller passes it."""
     names: list[str] = []
-    for hook in INSTALL_HOOKS:
-        for token in str(scripts.get(hook) or "").split():
+    for hook in RUN_HOOKS:
+        command = str(scripts.get(hook) or "")
+        for token in command.split():
             if token.endswith((".js", ".cjs", ".mjs")):
                 names.append(token.lstrip("./"))
+        # node -e "require('./postinstall')": follow the relative require to its file.
+        for target in re.findall(r"""require\(\s*['"](\./[^'"]+)['"]\s*\)""", command):
+            path = target[2:]
+            names.append(path if path.endswith((".js", ".cjs", ".mjs")) else path + ".js")
     if main:
         names.append(str(main).lstrip("./"))
     return names
 
 
-def _tarball_facts(data: bytes, scripts: dict, main: str) -> dict:
-    """Read the tarball in memory. Returns the hash, the install-script excerpt and the packed package.json."""
-    from shipgate.scan import scan_tarball
+def _tarball_facts(data: bytes, scripts: dict, main: str = "") -> dict:
+    """Read the tarball in memory. Returns the hash, the install-script excerpt and the packed package.json.
+
+    Only package.json and the files the install hooks name are read. A problem never raises: it lands in
+    "tarball_unreadable", and checks 8 and e9 hold on it.
+    """
+    from shipgate.scan import read_install_files
 
     facts: dict = {"tarball_sha256": hashlib.sha256(data).hexdigest(), "tarball_bytes": len(data)}
-    result = scan_tarball(data)
-    blocked = [item for item in result.findings if item.severity == "block"]
-    if blocked:
-        raise RegistryError("tarball could not be read safely: " + blocked[0].summary)
-    texts = {path.split("/", 1)[1] if path.startswith("package/") else path: text for path, text in result.texts.items()}
-    for name in _script_files(scripts, main):
+    candidates = _script_files(scripts, main)
+    texts, problem = read_install_files(data, {"package.json", *candidates})
+    if problem:
+        facts["tarball_unreadable"] = problem
+        return facts
+    for name in candidates:
         if name in texts:
             facts["source_excerpt"] = texts[name]
             facts["source_excerpt_path"] = name
@@ -163,12 +192,16 @@ def _tarball_facts(data: bytes, scripts: dict, main: str) -> dict:
     if packed is not None:
         try:
             manifest = json.loads(packed)
-        except ValueError as exc:
-            raise RegistryError("packed package.json is not JSON") from exc
+        except ValueError:
+            facts["tarball_unreadable"] = "packed package.json is not JSON"
+            return facts
+        if not isinstance(manifest, dict):
+            facts["tarball_unreadable"] = "packed package.json is not an object"
+            return facts
         facts["tarball_metadata"] = {
             "name": manifest.get("name"),
             "version": manifest.get("version"),
-            "scripts": {key: manifest.get("scripts", {}).get(key) for key in INSTALL_HOOKS if (manifest.get("scripts") or {}).get(key)},
+            "scripts": {key: (manifest.get("scripts") or {}).get(key) for key in INSTALL_HOOKS if (manifest.get("scripts") or {}).get(key)},
         }
     return facts
 
@@ -180,20 +213,39 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
     path = quote(name, safe="@")
     try:
         packument = json.loads(_fetch(f"{REGISTRY}/{path}", PACKUMENT_MAX))
-        version_doc = json.loads(_fetch(f"{REGISTRY}/{path}/{quote(version)}", DOC_MAX))
+    except NotFound as exc:
+        raise Unpublished(f"{name} is not on npm (removed or never published). Blocked.") from exc
     except RegistryError:
         raise
     except Exception as exc:
         raise RegistryError(f"{type(exc).__name__}") from exc
-    if not isinstance(packument, dict) or not isinstance(version_doc, dict):
+    if not isinstance(packument, dict):
         raise RegistryError("registry reply is not an object")
     versions = packument.get("versions")
     times = packument.get("time")
     if not isinstance(versions, dict) or not isinstance(times, dict):
         raise RegistryError("registry reply has no versions or times")
+    holder = str(packument.get("description") or "").strip().lower() == HOLDER_DESCRIPTION or (
+        bool(versions) and all(str(item).endswith("-security") for item in versions)
+    )
+    if holder and not str(version).endswith("-security"):
+        raise Unpublished(
+            f"npm replaced {name} with a security holding package, which it does after removing malware. "
+            f"Version {version} is gone. Blocked."
+        )
     doc = versions.get(version)
     if not isinstance(doc, dict):
-        raise RegistryError(f"{name}@{version} is not on the registry")
+        if version in times:
+            raise Unpublished(f"Version {version} of {name} is no longer on npm (often removed after an incident). Blocked.")
+        raise Unpublished(f"Version {version} of {name} was never published on npm. Blocked.")
+    try:
+        version_doc = json.loads(_fetch(f"{REGISTRY}/{path}/{quote(version)}", DOC_MAX))
+    except RegistryError:
+        raise
+    except Exception as exc:
+        raise RegistryError(f"{type(exc).__name__}") from exc
+    if not isinstance(version_doc, dict):
+        raise RegistryError("registry reply is not an object")
     if version_doc.get("name") != name or version_doc.get("version") != version:
         raise RegistryError("version document does not match the request")
     published_at = times.get(version)
@@ -209,7 +261,8 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
     )
     previous = versions[earlier[-1]] if earlier else {}
     scripts_raw = doc.get("scripts") if isinstance(doc.get("scripts"), dict) else {}
-    scripts = {_clip(key, 50): _clip(value) for key, value in scripts_raw.items() if key in INSTALL_HOOKS}
+    scripts = {_clip(key, 50): _clip(value) for key, value in scripts_raw.items() if key in RUN_HOOKS}
+    not_run = {_clip(key, 50): _clip(value) for key, value in scripts_raw.items() if key in INSTALL_HOOKS and key not in RUN_HOOKS}
     current_deps, previous_deps = _deps(doc), _deps(previous)
     added = sorted(set(current_deps) - set(previous_deps)) if previous else []
     removed = sorted(set(previous_deps) - set(current_deps)) if previous else []
@@ -228,10 +281,10 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
         "publisher": _publisher(doc),
         "previous_publisher": _publisher(previous) if previous else "",
         "previous_version": earlier[-1] if earlier else "",
-        # An added dependency's own publish time is not read here, so check 4 fails closed on it.
+        # An added dependency's own publish time is not read here, so check 4 holds on it.
         "added_dependencies": [{"name": dep, "spec": current_deps[dep], "published_at": None} for dep in added],
         "removed_dependencies": removed,
-        # OSV is not queried by this module. Check 5 only consults the fixture malicious list.
+        # OSV is not queried by this module. Checks 5 and 11 ask OSV.dev in preinstall (one read, shared).
         "advisory_ids": [],
         "resolved": tarball,
         "file_sha256": integrity,
@@ -254,21 +307,30 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
         "registry_read_at": stamp,
         "registry_source": f"npm registry, live, read {stamp}",
     }
+    if not_run:
+        # Kept for the record: npm does not run these on a registry install.
+        body["scripts_not_run"] = not_run
+    if not scripts and not body["native_build"]:
+        body["install_code"] = "none"
     if not tarball.startswith(REGISTRY + "/"):
         # Check 6 blocks a tarball outside the public registry. Nothing is fetched from it.
         return body
     try:
         data = _fetch(tarball, TARBALL_MAX)
-    except Exception:
-        # Too big or unreachable: keep the registry integrity. Checks 8 and e9 then fail closed on missing input.
+    except Exception as exc:
+        # Too big or unreachable: keep the registry integrity. Checks 8 and e9 hold on it; OSV is still asked.
         body["tarball_note"] = "tarball not read; registry integrity kept"
+        body["tarball_unreadable"] = f"tarball was not fetched ({str(exc)[:120] if isinstance(exc, RegistryError) else type(exc).__name__})"
         return body
-    facts = _tarball_facts(data, scripts_raw, str(doc.get("main") or ""))
+    facts = _tarball_facts(data, scripts_raw)
     body["file_sha256"] = facts["tarball_sha256"]
     body["tarball_bytes"] = facts["tarball_bytes"]
-    for key in ("source_excerpt", "source_excerpt_path", "tarball_metadata"):
+    for key in ("source_excerpt", "source_excerpt_path", "tarball_metadata", "tarball_unreadable"):
         if key in facts:
             body[key] = facts[key]
+    if scripts and "source_excerpt" not in body and "tarball_unreadable" not in body:
+        # The hook runs a tool (node-gyp-build, prebuild-install), not a file in this package.
+        body["install_command_only"] = "; ".join(f"{key}: {value}" for key, value in scripts.items())
     return body
 
 

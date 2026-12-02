@@ -1,0 +1,1660 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"axios\"}, \"version\": \"0.21.0\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0.19.0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-44495"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321",
+       "CWE-94"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-3g43-6gmg-66jw",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:L/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "axios Vulnerable to Credential Theft and Response Hijacking via Prototype Pollution Gadget in Config Merge"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-62718"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-441",
+       "CWE-918"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-3p68-rc4w-qgx5",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:L/VI:L/VA:N/SC:L/SI:L/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Axios has a NO_PROXY Hostname Normalization Bypass that Leads to SSRF"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.13.5"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.30.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-25639"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321",
+       "CWE-754"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-43fc-jf86-j433",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios is Vulnerable to Denial of Service via __proto__ Key in mergeConfig"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.21.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2020-28168"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-918"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-4w2v-q235-vp99",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios vulnerable to Server-Side Request Forgery"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42034"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-770"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-5c9x-8gcm-mpgx",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios' HTTP adapter-streamed uploads bypass maxBodyLength when maxRedirects: 0"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42039"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-674"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-62hf-57xw-28j9",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Axios: unbounded recursion in toFormData causes DoS via deeply nested request data"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42035"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-113",
+       "CWE-1321"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-6chq-wfr3-2hj9",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: Header Injection via Prototype Pollution"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0.8.0"
+          },
+          {
+           "fixed": "0.33.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-67319"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-7q8q-rj6j-mhjq",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:L/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Axios: Nested axios option objects can consume polluted prototype values"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.16.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-44490"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-898c-q2cr-xwhg",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "axios has DoS & Header Injection via Prototype Pollution Read-Side Gadgets in axios merge functions"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.21.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-3749"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1333",
+       "CWE-400"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-cph5-m8f7-6c5x",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "axios Inefficient Regular Expression Complexity vulnerability"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-40175"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-113",
+       "CWE-444",
+       "CWE-918"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-fvcv-3m26-pcqx",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios has Unrestricted Cloud Metadata Exfiltration via Header Injection Chain"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.16.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-44496"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1333",
+       "CWE-400"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-hfxv-24rg-xrqf",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: Regular Expression Denial of Service (ReDoS) via Cookie Name Injection"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.16.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-44486"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-200"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-j5f8-grm9-p9fc",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: Proxy-Authorization header leaks to redirect target when proxy is re-evaluated to direct connection"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.8.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.30.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-27152"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-918"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-jr5f-v2jv-69x6",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N/E:P",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "axios Requests Vulnerable To Possible SSRF and Credential Leakage via Absolute URL"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42038"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-918"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-m7pr-hjqh-92cm",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: no_proxy bypass via IP alias allows SSRF"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.33.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-67316"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-mmx7-hfxf-jppx",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:N/VI:L/VA:N/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Axios: Prototype pollution gadgets can alter axios request construction"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.16.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-44487"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-201"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-p92q-9vqr-4j8v",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:N/VA:N/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Axios: Proxy-Authorization Credential Leak to Origin Server Across HTTP-to-HTTPS Redirect in Axios Node.js HTTP Adapter"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42033"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-pf86-5x62-jrwf",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: Prototype Pollution Gadgets - Response Tampering, Data Exfiltration, and Request Hijacking"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.15.0"
+          },
+          {
+           "fixed": "1.16.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.32.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-44492"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-289",
+       "CWE-918"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-pjwm-pj3p-43mv",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "axios's shouldBypassProxy does not recognize IPv4-mapped IPv6 addresses, allowing NO_PROXY bypass (incomplete fix for CVE-2025-62718)"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42043"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-183",
+       "CWE-441",
+       "CWE-918"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-pmwg-cvhr-8vh7",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: Incomplete Fix for CVE-2025-62718 \u2014 NO_PROXY Protection Bypassed via RFC 1122 Loopback Subnet (127.0.0.0/8) in Axios 1.15.0"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42036"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-770"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-vf2m-468p-8v99",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: HTTP adapter streamed responses bypass maxContentLength"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42041"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321",
+       "CWE-287"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-w9j2-pvgh-6h63",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: Authentication Bypass via Prototype Pollution Gadget in `validateStatus` Merge Strategy"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.6.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0.8.1"
+          },
+          {
+           "fixed": "0.28.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2023-45857"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-352"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-wf5p-g6vw-rhxx",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios Cross-Site Request Forgery Vulnerability"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42040"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-116",
+       "CWE-626"
+      ],
+      "severity": "LOW"
+     },
+     "id": "GHSA-xhjh-pmcv-23jw",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:N/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: Null Byte Injection via Reverse-Encoding in AxiosURLSearchParams"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.0.0"
+          },
+          {
+           "fixed": "1.15.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "axios",
+        "purl": "pkg:npm/axios"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "0.31.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-42042"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-183",
+       "CWE-201"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-xx6v-rp6x-q39c",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Axios: XSRF Token Cross-Origin Leakage via Prototype Pollution Gadget in `withXSRFToken` Boolean Coercion"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:34Z",
+ "registry": {
+  "https://registry.npmjs.org/axios": {
+   "json": {
+    "_trimmed": "versions kept: 0.21.0, 0.20.0; full packument had 148 versions",
+    "description": "Promise based HTTP client for the browser and node.js",
+    "name": "axios",
+    "time": {
+     "0.20.0": "2020-08-21T03:12:48.792Z",
+     "0.21.0": "2020-10-23T16:27:13.883Z"
+    },
+    "versions": {
+     "0.20.0": {
+      "_npmUser": {
+       "name": "emilyemorehouse"
+      },
+      "dependencies": {
+       "follow-redirects": "^1.10.0"
+      },
+      "deprecated": "Critical security vulnerability fixed in v0.21.1. For more information, see https://github.com/axios/axios/pull/3410",
+      "description": "Promise based HTTP client for the browser and node.js",
+      "dist": {
+       "integrity": "sha512-ANA4rr2BDcmmAQLOKft2fufrtuvlqR+cXNNinUmvfeSNCOF98PZL+7M/v1zIdGo7OLjEA9J2gXJL+j4zGsl0bA==",
+       "tarball": "https://registry.npmjs.org/axios/-/axios-0.20.0.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "emilyemorehouse"
+       },
+       {
+        "name": "mzabriskie"
+       },
+       {
+        "name": "nickuraltsev"
+       }
+      ],
+      "name": "axios",
+      "scripts": {
+       "build": "NODE_ENV=production grunt build",
+       "coveralls": "cat coverage/lcov.info | ./node_modules/coveralls/bin/coveralls.js",
+       "examples": "node ./examples/server.js",
+       "fix": "eslint --fix lib/**/*.js",
+       "postversion": "git push && git push --tags",
+       "preversion": "npm test",
+       "start": "node ./sandbox/server.js",
+       "test": "grunt test && bundlesize",
+       "version": "npm run build && grunt version && git add -A dist && git add CHANGELOG.md bower.json package.json"
+      },
+      "version": "0.20.0"
+     },
+     "0.21.0": {
+      "_npmUser": {
+       "name": "emilyemorehouse"
+      },
+      "dependencies": {
+       "follow-redirects": "^1.10.0"
+      },
+      "deprecated": "Critical security vulnerability fixed in v0.21.1. For more information, see https://github.com/axios/axios/pull/3410",
+      "description": "Promise based HTTP client for the browser and node.js",
+      "dist": {
+       "integrity": "sha512-fmkJBknJKoZwem3/IKSSLpkdNXZeBu5Q7GA/aRsr2btgrptmSCxi2oFjZHqGdK9DoTil9PIHlPIZw2EcRJXRvw==",
+       "tarball": "https://registry.npmjs.org/axios/-/axios-0.21.0.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "mzabriskie"
+       },
+       {
+        "name": "nickuraltsev"
+       },
+       {
+        "name": "emilyemorehouse"
+       }
+      ],
+      "name": "axios",
+      "scripts": {
+       "build": "NODE_ENV=production grunt build",
+       "coveralls": "cat coverage/lcov.info | ./node_modules/coveralls/bin/coveralls.js",
+       "examples": "node ./examples/server.js",
+       "fix": "eslint --fix lib/**/*.js",
+       "postversion": "git push && git push --tags",
+       "preversion": "npm test",
+       "start": "node ./sandbox/server.js",
+       "test": "grunt test && bundlesize",
+       "version": "npm run build && grunt version && git add -A dist && git add CHANGELOG.md bower.json package.json"
+      },
+      "version": "0.21.0"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/axios/-/axios-0.21.0.tgz": {
+   "original_bytes": 94957,
+   "original_members": 41,
+   "original_sha256": "7d629e4c6ed7c34aee7be1f34983c3876b2f7fa1e4b8f820938c0d6d50aaaed5",
+   "tarball_b64": "H4sIAJ5iEGsC/+1WS4/bNhDe8/4KwoccFpVk+ZV0gR7SZpEUaDY5LHpo0QSUNLa4lkiBpNbetPvfO3zoZSdpDkUv5XewpZnhx5nhzFANzfd0B0nj/uN7JfjFv4w5YrNa2X/E6f9qs067ZydP081ydUHmF/8BWqWpxO0v/p/485KQGac1zK7JjB6ZULPvjOgBpGKCG+k8XqTx3IkLULlkjfaq91LUTAHJqIKCvLm7e0/yigHXZCsk0SVqpDgokITygnBRmAJzTDVlloLxAo691LErVBjHUKBBaWO2ky2ymjfy7BnJWl5UoNgnsMvMQjxFa2g2IXGicMNMHBPcG0Pp+NEwa1lVGMPbd69uPt7c/vpDI0XR5iYk4nZxJt6+kTDKBW9q60SnPVHhcrfaOOnIvIUVME1oUZDoJSmYC6QT/fTm5e3rm1/evY7rgmTiYF3GVeO27D0SSo/2NRRNq8qOzj5Hkaa7PmY40rrBfI3y04nOE5QLfKdVZa1zqokT4Iyo8ClmfCvIX8hgiD7WmDrD0i9KMsaHtxHtlh0NIaiKYVaiCN9JxbLk6iq5MmZo9WRLQAIGyLSQj6MqeGzAx9rxtbIyklLrRl0nCWrKNotzUSe2it1vbBb0zHt4PAhZmMB+dyTHUnZ8hqh7pvf0OJy/LfHu1URtGP+wjLTVpZDGj7dUa/IbzSRTe+asZxXLgSvr+Nuf75wsa3ej6v6mIBKmVAujDJWihgYP5J+Xdk378AoawEbjOYPR9qM2QqoP8zh97hv9tA4+LOP5oAK1ibq8GOUqXsSrTmnL3opxasSLiTjKKOcg/W6bgdFpcXb4hYszleBasgxNgHJvlH7J6EB1XvYunBi5CrTaxfycY09lTZ32fG0t8pJG3UwyCVvGy6mJdvnamMVRBprG6fdTiwNkpq17/9IXnR6HAuVZW0WMKy3bGgcpyKgStPA5m4RzT1XNOGDUErzDqzjttEMcabwcFllxlJd4ehBVtOV56bkX46R7M9/5fb6n7NjDErbiOOWZnIuz855+iaYLxLadzytmdmokGnTldKf56U6Kbqlk32DW5nBqdRa+YlzwnmJ9ohStzKGmzfh85pjq51O76WmP+sssi3zNULXv2mw9tAwmhWGP6XP/bB1a8XosHhxeIU8vNtPTXaz+oF8MJ4ATKFJAZV5GDZW0Vt0BjHI2DQFLPj3RRDhhIneRdEamEvuB5T8ChsETJ2b004I2WOAqMUPM3AHXZxoc0JPL4V4VULEHu425Q/2Yx0z1nxAtb/a7r+gxG4zv/Gbu66OIdT8qPzcnt6KqxCGSUGDB577DU5ejIcjxMHX3i1tuLhGqS7fh551yx1RKUKVwXyfr/Y8zq3gyl83l0+VFQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAwNfxN1Ru+jIAKAAA"
+  },
+  "https://registry.npmjs.org/axios/0.21.0": {
+   "json": {
+    "_npmUser": {
+     "name": "emilyemorehouse"
+    },
+    "dependencies": {
+     "follow-redirects": "^1.10.0"
+    },
+    "deprecated": "Critical security vulnerability fixed in v0.21.1. For more information, see https://github.com/axios/axios/pull/3410",
+    "description": "Promise based HTTP client for the browser and node.js",
+    "dist": {
+     "integrity": "sha512-fmkJBknJKoZwem3/IKSSLpkdNXZeBu5Q7GA/aRsr2btgrptmSCxi2oFjZHqGdK9DoTil9PIHlPIZw2EcRJXRvw==",
+     "tarball": "https://registry.npmjs.org/axios/-/axios-0.21.0.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "mzabriskie"
+     },
+     {
+      "name": "nickuraltsev"
+     },
+     {
+      "name": "emilyemorehouse"
+     }
+    ],
+    "name": "axios",
+    "scripts": {
+     "build": "NODE_ENV=production grunt build",
+     "coveralls": "cat coverage/lcov.info | ./node_modules/coveralls/bin/coveralls.js",
+     "examples": "node ./examples/server.js",
+     "fix": "eslint --fix lib/**/*.js",
+     "postversion": "git push && git push --tags",
+     "preversion": "npm test",
+     "start": "node ./sandbox/server.js",
+     "test": "grunt test && bundlesize",
+     "version": "npm run build && grunt version && git add -A dist && git add CHANGELOG.md bower.json package.json"
+    },
+    "version": "0.21.0"
+   }
+  }
+ },
+ "spec": "axios@0.21.0"
+}

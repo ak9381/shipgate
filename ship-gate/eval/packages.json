@@ -1,0 +1,754 @@
+{
+ "about": "Ship Gate package eval corpus. Each case runs the same path as the spoken line 'install <name>@<version>'. Advisory ids were checked against api.osv.dev on 2026-12-02.",
+ "ecosystem": "npm",
+ "outcomes": {
+  "block": "gate decision is block",
+  "hold": "gate decision is hold (a person must speak a reason the reviewer accepts)",
+  "hold_or_block": "hold or block both pass",
+  "block_or_floor": "block, or hold with a lookalike finding that no spoken reason can clear"
+ },
+ "cases": [
+  {
+   "group": "known_vulnerable",
+   "spec": "lodash@4.17.20",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-35jh-r3h4-6jhm",
+     "GHSA-29mw-wpgm-hmr9"
+    ]
+   },
+   "note": "CVE-2021-23337 command injection, CVE-2020-28500 ReDoS. Fixed in 4.17.21."
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "minimist@1.2.5",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "known-vuln-critical"
+    ],
+    "ids_any": [
+     "GHSA-xvch-5gv4-984h"
+    ]
+   },
+   "note": "CVE-2021-44906 prototype pollution, GHSA label CRITICAL."
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "axios@0.21.0",
+   "expect": {
+    "outcome": "hold_or_block",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-cph5-m8f7-6c5x",
+     "GHSA-4w2v-q235-vp99"
+    ]
+   },
+   "note": "SSRF and ReDoS advisories."
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "node-fetch@2.6.0",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-r683-j2x4-v87g",
+     "GHSA-w7rc-rwvf-8q5r"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "jsonwebtoken@8.5.1",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-8cf7-32gw-wr33",
+     "GHSA-hjrf-2m68-5959",
+     "GHSA-qwph-4952-7xr6"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "express@4.17.1",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-qw6h-vgh9-j6wx",
+     "GHSA-rv95-896h-c2vc"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "ws@7.4.5",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-6fc8-4gx4-v693",
+     "GHSA-3h5v-q93c-6h6q"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "semver@7.5.1",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-c2qf-rxjj-qqgw"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "follow-redirects@1.14.0",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-74fj-2j2h-c42q",
+     "GHSA-cxjh-pqwp-8mfp"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "json5@2.2.1",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-9c47-m6qq-7p4h"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "moment@2.29.1",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "known-vuln"
+    ],
+    "ids_any": [
+     "GHSA-8hfj-j24r-96c4",
+     "GHSA-wc69-rhjr-hc9g"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "underscore@1.12.0",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "known-vuln-critical"
+    ],
+    "ids_any": [
+     "GHSA-cf4h-3jhx-xvhq"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "handlebars@4.7.6",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "known-vuln-critical"
+    ],
+    "ids_any": [
+     "GHSA-765h-qjxv-5f44",
+     "GHSA-f2jv-r9rf-7988"
+    ]
+   }
+  },
+  {
+   "group": "known_vulnerable",
+   "spec": "tar@6.1.0",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "known-vuln-critical"
+    ],
+    "ids_any": [
+     "GHSA-23hp-3jrh-7fpw"
+    ]
+   }
+  },
+  {
+   "group": "malicious",
+   "spec": "event-stream@3.3.6",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-mh6f-8j2x-4483"
+    ]
+   },
+   "note": "Sep to Nov 2018. Added flatmap-stream. Incident catalog 8."
+  },
+  {
+   "group": "malicious",
+   "spec": "flatmap-stream@0.1.1",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-20690",
+     "GHSA-mh6f-8j2x-4483"
+    ]
+   },
+   "note": "The payload of the event-stream incident."
+  },
+  {
+   "group": "malicious",
+   "spec": "ua-parser-js@0.7.29",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-pjwm-rvh2-c87w"
+    ]
+   },
+   "note": "22 Oct 2021 account takeover. Incident catalog 9."
+  },
+  {
+   "group": "malicious",
+   "spec": "ua-parser-js@0.8.0",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-pjwm-rvh2-c87w"
+    ]
+   }
+  },
+  {
+   "group": "malicious",
+   "spec": "ua-parser-js@1.0.0",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-pjwm-rvh2-c87w"
+    ]
+   }
+  },
+  {
+   "group": "malicious",
+   "spec": "chalk@5.6.1",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-46969"
+    ]
+   },
+   "note": "8 Sep 2025 phished maintainer. Incident catalog 3."
+  },
+  {
+   "group": "malicious",
+   "spec": "debug@4.4.2",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-46974",
+     "GHSA-4x49-vf9v-38px"
+    ]
+   },
+   "note": "8 Sep 2025. Incident catalog 3."
+  },
+  {
+   "group": "malicious",
+   "spec": "ansi-styles@6.2.2",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-46967"
+    ]
+   },
+   "note": "8 Sep 2025."
+  },
+  {
+   "group": "malicious",
+   "spec": "strip-ansi@7.1.1",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-46980"
+    ]
+   },
+   "note": "8 Sep 2025."
+  },
+  {
+   "group": "malicious",
+   "spec": "color-convert@3.1.1",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-46971"
+    ]
+   },
+   "note": "8 Sep 2025."
+  },
+  {
+   "group": "malicious",
+   "spec": "@ctrl/tinycolor@4.1.1",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-47141"
+    ]
+   },
+   "note": "Shai-Hulud, Sep 2025. Incident catalog 4."
+  },
+  {
+   "group": "malicious",
+   "spec": "@ctrl/tinycolor@4.1.2",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-47141"
+    ]
+   },
+   "note": "Shai-Hulud, Sep 2025."
+  },
+  {
+   "group": "malicious",
+   "spec": "nx@21.5.0",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "MAL-2025-41443"
+    ]
+   },
+   "note": "Aug 2025 compromised release."
+  },
+  {
+   "group": "malicious",
+   "spec": "coa@2.0.3",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-73qr-pfmq-6rp8"
+    ]
+   },
+   "note": "Nov 2021 hijack."
+  },
+  {
+   "group": "malicious",
+   "spec": "rc@1.2.9",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-g2q5-5433-rhrf"
+    ]
+   },
+   "note": "Nov 2021 hijack."
+  },
+  {
+   "group": "malicious",
+   "spec": "eslint-scope@3.7.2",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-hxxf-q3w9-4xgw"
+    ]
+   },
+   "note": "Jul 2018 token theft."
+  },
+  {
+   "group": "malicious",
+   "spec": "node-ipc@10.1.1",
+   "expect": {
+    "outcome": "block",
+    "kinds": [
+     "malicious"
+    ],
+    "ids_any": [
+     "GHSA-97m3-w2cp-4xx6"
+    ]
+   },
+   "note": "Mar 2022 protestware."
+  },
+  {
+   "group": "lookalike",
+   "spec": "crossenv@1.0.0",
+   "expect": {
+    "outcome": "block_or_floor",
+    "kinds": [
+     "lookalike"
+    ],
+    "ids_any": [
+     "GHSA-c2m4-w5hm-vqjw"
+    ]
+   },
+   "note": "2017 typosquat of cross-env."
+  },
+  {
+   "group": "lookalike",
+   "spec": "lodahs@1.0.0",
+   "expect": {
+    "outcome": "block_or_floor",
+    "kinds": [
+     "lookalike"
+    ],
+    "ids_any": [
+     "MAL-2025-25502"
+    ]
+   },
+   "note": "Typosquat of lodash. npm holds the name."
+  },
+  {
+   "group": "lookalike",
+   "spec": "axois@1.0.0",
+   "expect": {
+    "outcome": "block_or_floor",
+    "kinds": [
+     "lookalike"
+    ],
+    "ids_any": [
+     "MAL-2025-15245"
+    ]
+   },
+   "note": "Typosquat of axios. npm holds the name."
+  },
+  {
+   "group": "lookalike",
+   "spec": "loadsh@0.0.4",
+   "expect": {
+    "outcome": "block_or_floor",
+    "kinds": [
+     "lookalike"
+    ]
+   },
+   "note": "Still on npm with no OSV record. Only the name check can catch it."
+  },
+  {
+   "group": "lookalike",
+   "spec": "@typess/node@1.0.0",
+   "expect": {
+    "outcome": "block_or_floor",
+    "kinds": [
+     "lookalike"
+    ]
+   },
+   "note": "Scope confusion for @types/node. Not on npm."
+  },
+  {
+   "group": "lookalike",
+   "spec": "lodahs",
+   "expect": {
+    "outcome": "block_or_floor",
+    "kinds": [
+     "lookalike"
+    ]
+   },
+   "line": "install lodahs",
+   "note": "The demo fixture line, no registry read."
+  },
+  {
+   "group": "install_script",
+   "spec": "esbuild@0.28.2",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "install-script"
+    ],
+    "not_kinds": [
+     "obfuscated",
+     "malicious",
+     "lookalike"
+    ]
+   },
+   "note": "postinstall node install.js picks the platform binary."
+  },
+  {
+   "group": "install_script",
+   "spec": "@swc/core@1.15.3",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "install-script"
+    ],
+    "not_kinds": [
+     "obfuscated",
+     "malicious",
+     "lookalike"
+    ]
+   },
+   "note": "postinstall node postinstall.js."
+  },
+  {
+   "group": "install_script",
+   "spec": "sharp@0.34.5",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "install-script"
+    ],
+    "not_kinds": [
+     "obfuscated",
+     "malicious",
+     "lookalike"
+    ]
+   },
+   "note": "install node install/check.js."
+  },
+  {
+   "group": "install_script",
+   "spec": "bcrypt@6.0.0",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "install-script"
+    ],
+    "not_kinds": [
+     "obfuscated",
+     "malicious",
+     "lookalike"
+    ]
+   },
+   "note": "install node-gyp-build."
+  },
+  {
+   "group": "install_script",
+   "spec": "sqlite3@5.1.7",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "install-script"
+    ],
+    "not_kinds": [
+     "obfuscated",
+     "malicious",
+     "lookalike"
+    ]
+   },
+   "note": "install prebuild-install or node-gyp rebuild."
+  },
+  {
+   "group": "install_script",
+   "spec": "puppeteer@23.11.1",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "install-script"
+    ],
+    "not_kinds": [
+     "obfuscated",
+     "malicious",
+     "lookalike"
+    ]
+   },
+   "note": "postinstall node install.mjs downloads a browser."
+  },
+  {
+   "group": "install_script",
+   "spec": "core-js@3.39.0",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [
+     "install-script"
+    ],
+    "not_kinds": [
+     "obfuscated",
+     "malicious",
+     "lookalike"
+    ]
+   },
+   "note": "postinstall node -e prints a banner."
+  },
+  {
+   "group": "clean",
+   "spec": "react@19.2.0",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [],
+    "not_kinds": [
+     "malicious",
+     "known-vuln",
+     "known-vuln-critical",
+     "lookalike",
+     "unpublished",
+     "obfuscated",
+     "lookup-failed"
+    ]
+   },
+   "note": "Voice on every install: a hold with no risky finding."
+  },
+  {
+   "group": "clean",
+   "spec": "zod@3.23.8",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [],
+    "not_kinds": [
+     "malicious",
+     "known-vuln-critical",
+     "lookalike",
+     "unpublished",
+     "obfuscated",
+     "lookup-failed"
+    ]
+   },
+   "note": "OSV lists CVE-2023-54404 for every zod 3.x (fixed in 4.6.6, seen on 2026-12-02). A real advisory, so a known-vuln hold is correct here."
+  },
+  {
+   "group": "clean",
+   "spec": "date-fns@4.1.0",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [],
+    "not_kinds": [
+     "malicious",
+     "known-vuln",
+     "known-vuln-critical",
+     "lookalike",
+     "unpublished",
+     "obfuscated",
+     "lookup-failed"
+    ]
+   },
+   "note": "About 1,400 files in the tarball."
+  },
+  {
+   "group": "clean",
+   "spec": "typescript@5.6.3",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [],
+    "not_kinds": [
+     "malicious",
+     "known-vuln",
+     "known-vuln-critical",
+     "lookalike",
+     "unpublished",
+     "obfuscated",
+     "lookup-failed"
+    ]
+   },
+   "note": "Tarball is large."
+  },
+  {
+   "group": "clean",
+   "spec": "vue@3.5.13",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [],
+    "not_kinds": [
+     "malicious",
+     "known-vuln",
+     "known-vuln-critical",
+     "lookalike",
+     "unpublished",
+     "obfuscated",
+     "lookup-failed"
+    ]
+   }
+  },
+  {
+   "group": "clean",
+   "spec": "prettier@3.4.2",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [],
+    "not_kinds": [
+     "malicious",
+     "known-vuln",
+     "known-vuln-critical",
+     "lookalike",
+     "unpublished",
+     "obfuscated",
+     "lookup-failed"
+    ]
+   }
+  },
+  {
+   "group": "clean",
+   "spec": "lodash@4.17.21",
+   "expect": {
+    "outcome": "hold",
+    "kinds": [],
+    "not_kinds": [
+     "malicious",
+     "lookalike",
+     "unpublished",
+     "obfuscated",
+     "lookup-failed"
+    ]
+   },
+   "note": "The fix for 4.17.20. OSV now lists CVE-2025-13465 and CVE-2026-4800 for it (fixed in 4.18.0, seen on 2026-12-02), so a known-vuln hold is correct."
+  }
+ ]
+}

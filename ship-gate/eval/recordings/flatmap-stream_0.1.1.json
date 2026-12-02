@@ -1,0 +1,150 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"flatmap-stream\"}, \"version\": \"0.1.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "flatmap-stream",
+        "purl": "pkg:npm/flatmap-stream"
+       },
+       "ranges": []
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-9x64-5r7x-2q53",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Malicious Package in flatmap-stream"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "event-stream",
+        "purl": "pkg:npm/event-stream"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.3.6"
+          },
+          {
+           "fixed": "4.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "flatmap-stream",
+        "purl": "pkg:npm/flatmap-stream"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-mh6f-8j2x-4483",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Critical severity vulnerability that affects event-stream and flatmap-stream"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "flatmap-stream",
+        "purl": "pkg:npm/flatmap-stream"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {},
+     "id": "MAL-2025-20690",
+     "severity": [],
+     "summary": "Malicious code in flatmap-stream (npm)"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:58Z",
+ "registry": {
+  "https://registry.npmjs.org/flatmap-stream": {
+   "json": {
+    "_trimmed": "versions kept: 0.0.1-security; full packument had 1 versions",
+    "description": "security holding package",
+    "name": "flatmap-stream",
+    "time": {
+     "0.0.1-security": "2018-11-29T16:56:02.951Z"
+    },
+    "versions": {
+     "0.0.1-security": {
+      "_npmUser": {
+       "name": "elizposadas"
+      },
+      "description": "security holding package",
+      "dist": {
+       "integrity": "sha512-IfWuw8qEDBkjdF97v5iIniyZhp179728TXIZJExdljDYUueCLyNfHAx9T0HlADZHNV68hFBWIiW1qSQ/UKqIhA==",
+       "tarball": "https://registry.npmjs.org/flatmap-stream/-/flatmap-stream-0.0.1-security.tgz"
+      },
+      "maintainers": [
+       {
+        "name": "elizposadas"
+       }
+      ],
+      "name": "flatmap-stream",
+      "version": "0.0.1-security"
+     }
+    }
+   }
+  }
+ },
+ "spec": "flatmap-stream@0.1.1"
+}

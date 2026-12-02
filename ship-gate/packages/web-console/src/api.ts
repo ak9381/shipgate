@@ -44,6 +44,8 @@ export type Health = {
   live_enabled?: boolean;
   live_model?: string;
   reviewer_label?: string;
+  registry_live?: boolean;
+  demo_package?: string;
 };
 
 /* /api/v1/health first; /healthz is reserved on Cloud Run but still works locally. */

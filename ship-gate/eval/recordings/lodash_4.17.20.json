@@ -1,0 +1,584 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"lodash\"}, \"version\": \"4.17.20\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash",
+        "purl": "pkg:npm/lodash"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.17.21"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash-es",
+        "purl": "pkg:npm/lodash-es"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.17.21"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash.trimend",
+        "purl": "pkg:npm/lodash.trimend"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "last_affected": "4.5.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash.trim",
+        "purl": "pkg:npm/lodash.trim"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "last_affected": "4.5.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "RubyGems",
+        "name": "lodash-rails",
+        "purl": "pkg:gem/lodash-rails"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.17.21"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2020-28500"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1333",
+       "CWE-400"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-29mw-wpgm-hmr9",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Regular Expression Denial of Service (ReDoS) in lodash"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash",
+        "purl": "pkg:npm/lodash"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.17.21"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash-es",
+        "purl": "pkg:npm/lodash-es"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.17.21"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash.template",
+        "purl": "pkg:npm/lodash.template"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "4.5.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash-template",
+        "purl": "pkg:npm/lodash-template"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "last_affected": "1.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "RubyGems",
+        "name": "lodash-rails",
+        "purl": "pkg:gem/lodash-rails"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.17.21"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-23337"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-77",
+       "CWE-94"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-35jh-r3h4-6jhm",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Command Injection in lodash"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash",
+        "purl": "pkg:npm/lodash"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash-es",
+        "purl": "pkg:npm/lodash-es"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash-amd",
+        "purl": "pkg:npm/lodash-amd"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash.template",
+        "purl": "pkg:npm/lodash.template"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-4800"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-94"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-r5fr-rjxr-66jc",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "lodash vulnerable to Code Injection via `_.template` imports key names"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash",
+        "purl": "pkg:npm/lodash"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.17.23"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash-amd",
+        "purl": "pkg:npm/lodash-amd"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.17.23"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash-es",
+        "purl": "pkg:npm/lodash-es"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.17.23"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash.omit",
+        "purl": "pkg:npm/lodash.omit"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "lodash.unset",
+        "purl": "pkg:npm/lodash.unset"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.18.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2025-13465"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-xxjr-mmjv-4gpg",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:L/A:L",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:L/VA:L/SC:H/SI:H/SA:H/E:P",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Lodash has Prototype Pollution Vulnerability in `_.unset`, `_.omit`, and `_.pullAt` functions"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:30Z",
+ "registry": {
+  "https://registry.npmjs.org/lodash": {
+   "json": {
+    "_trimmed": "versions kept: 4.17.20, 4.17.19; full packument had 117 versions",
+    "description": "Lodash modular utilities.",
+    "name": "lodash",
+    "time": {
+     "4.17.19": "2020-07-08T17:14:40.866Z",
+     "4.17.20": "2020-08-13T16:53:54.152Z"
+    },
+    "versions": {
+     "4.17.19": {
+      "_npmUser": {
+       "name": "mathias"
+      },
+      "description": "Lodash modular utilities.",
+      "dist": {
+       "integrity": "sha512-JNvd8XER9GQX0v2qJgsaN/mzFCNA5BRe/j8JN9d+tWyGLSodKQHKFicdwNYzWwI3wjRnaKPsGj1XkBjx/F96DQ==",
+       "tarball": "https://registry.npmjs.org/lodash/-/lodash-4.17.19.tgz"
+      },
+      "license": "MIT",
+      "main": "lodash.js",
+      "maintainers": [
+       {
+        "name": "jdalton"
+       },
+       {
+        "name": "mathias"
+       }
+      ],
+      "name": "lodash",
+      "scripts": {
+       "test": "echo \"See https://travis-ci.org/lodash-archive/lodash-cli for testing details.\""
+      },
+      "version": "4.17.19"
+     },
+     "4.17.20": {
+      "_npmUser": {
+       "name": "bnjmnt4n"
+      },
+      "description": "Lodash modular utilities.",
+      "dist": {
+       "integrity": "sha512-PlhdFcillOINfeV7Ni6oF1TAEayyZBoZ8bcshTHqOYJYlrqzRK5hagpagky5o4HfCzzd1TRkXPMFq6cKk9rGmA==",
+       "tarball": "https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz"
+      },
+      "license": "MIT",
+      "main": "lodash.js",
+      "maintainers": [
+       {
+        "name": "bnjmnt4n"
+       },
+       {
+        "name": "jdalton"
+       },
+       {
+        "name": "mathias"
+       }
+      ],
+      "name": "lodash",
+      "scripts": {
+       "test": "echo \"See https://travis-ci.org/lodash-archive/lodash-cli for testing details.\""
+      },
+      "version": "4.17.20"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz": {
+   "original_bytes": 316680,
+   "original_members": 1049,
+   "original_sha256": "d2aa8c6afc3c8591765785a37d1c5acae482a8eb3ab9729ed28922692454f2e2",
+   "tarball_b64": "H4sIAJtiEGsC/+3TsW7bMBAGYM1+igNnm5IMIwWCIAiKLC2aqd2aDrTESJdIpEpSDowg715SjJGi6FQU7ZD/G0zreLw70/akmgfV6XLKq7z31hR/WRWd7XbLGv261nW1Pb3P8bo+21YFVcU/MPugXGxfvE1PKyJh1KjFOYnBtsr3Yp1iB+08W5PCO1m/k9sqx1vtG8dTeNn7tByh0bbzoBzNgQcOrL3M2Q/6+Ghd61PqkqP9mnxoB96vl+Sc1ttRT/Hnl9L6ECZ/XpZ5GNnYscxJTk/Wc7Du+Dpr+fPI3OSZflMhbUl/6HLiwI02ful28+FLjo2KzWvd+D/IYTWH3rq08dH2ZnOtDtzStRqCNXRxH0OyTaH4mkJXXSwzpI6X+XhsGxzv5zh1uoOvMUZ/Vioeu1GhZ+Xp/dHE8elizM9X3/mR5V5fipj2bWmbv6LU8YlE0D6kD6Cb3tKt+Kw1nW4ouNjRbxqW1nUv97VRrun5oE+PzcB0Zx2lMmw6anWIg3l5KwQ9r55XBQAAAAAAAAAAAAAAAAAAAAAA/Cc/AHzsgOEAKAAA"
+  },
+  "https://registry.npmjs.org/lodash/4.17.20": {
+   "json": {
+    "_npmUser": {
+     "name": "bnjmnt4n"
+    },
+    "description": "Lodash modular utilities.",
+    "dist": {
+     "integrity": "sha512-PlhdFcillOINfeV7Ni6oF1TAEayyZBoZ8bcshTHqOYJYlrqzRK5hagpagky5o4HfCzzd1TRkXPMFq6cKk9rGmA==",
+     "tarball": "https://registry.npmjs.org/lodash/-/lodash-4.17.20.tgz"
+    },
+    "license": "MIT",
+    "main": "lodash.js",
+    "maintainers": [
+     {
+      "name": "bnjmnt4n"
+     },
+     {
+      "name": "jdalton"
+     },
+     {
+      "name": "mathias"
+     }
+    ],
+    "name": "lodash",
+    "scripts": {
+     "test": "echo \"See https://travis-ci.org/lodash-archive/lodash-cli for testing details.\""
+    },
+    "version": "4.17.20"
+   }
+  }
+ },
+ "spec": "lodash@4.17.20"
+}

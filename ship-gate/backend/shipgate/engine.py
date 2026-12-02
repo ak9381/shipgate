@@ -769,6 +769,11 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
     findings.extend(triage.triage_metadata(meta_body, []))
     findings.extend(advisories.jdk_findings(dockerfile, manifest))
     findings.extend(triage.fleet_canary_findings(scanned.texts))
+    # Each dependency the artefact's package.json lists gets the same checks as 'install <name>@<version>'.
+    from shipgate import ci_deps
+
+    deps = ci_deps.check_artefact(package, _tar_text(scanned.texts, "package-lock.json"))
+    findings.extend(deps.findings)
     if decoded.get("flagged"):
         findings.append(
             Finding(
@@ -788,6 +793,12 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
             )
         )
     t1_ns = time.time_ns()
+    meta = {"package": meta_body["package_name"], "commit_sha": body.get("commit_sha")}
+    if deps.changes:
+        meta["dependencies"] = deps.changes
+    if deps.fenced:
+        # Registry text is untrusted. build_bundle puts meta inside the nonce fence.
+        meta["registry"] = deps.fenced
     gate = _finish(
         kind="ci",
         repo=str(body.get("repo") or meta_body["package_name"]),
@@ -795,8 +806,9 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         artefact=raw,
         announced=announced,
         findings=findings,
-        meta={"package": meta_body["package_name"], "commit_sha": body.get("commit_sha")},
-        package=meta_body["package_name"],
+        meta=meta,
+        # The board shows "service / change": the change is the dependency when the release adds one.
+        package=deps.label or meta_body["package_name"],
         started=started,
         marks={"t0": started, "t1": time.perf_counter()},
         transaction=decoded,
@@ -804,6 +816,19 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
     )
+    if deps.changes or deps.findings:
+        from shipgate.change_kinds import incident_class
+        from shipgate.services import _repoint_excerpts
+
+        gate.checks = deps.checks
+        gate.package_source = deps.source
+        gate.change_kind = "dependency"
+        gate.incident_class = incident_class("dependency")
+        for item in gate.findings:
+            if item.get("rule_id") in deps.sources:
+                item["source"] = deps.sources[item["rule_id"]]
+        _repoint_excerpts(gate)
+        _publish_gate(gate)
     return public_gate(gate)
 
 
@@ -1121,7 +1146,11 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None)
     from shipgate.policy import allow_list
     from shipgate.reviewer import review_answer
 
-    result = review_answer(text, _gate_view(gate))
+    view = _gate_view(gate)
+    if gate.kind == "ci" and gate.repo and gate.repo != view.get("package"):
+        # A CI release names the service and the change. A reason may name either one.
+        view["service"] = gate.repo
+    result = review_answer(text, view)
     followups = int(session.review.get("followups") or 0)
     if result["verdict"] != "pass":
         followups += 1

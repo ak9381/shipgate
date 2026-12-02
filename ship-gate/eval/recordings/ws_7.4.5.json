@@ -1,0 +1,515 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"ws\"}, \"version\": \"7.4.5\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "5.2.8"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.2.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "7.0.0"
+          },
+          {
+           "fixed": "7.5.14"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "8.0.0"
+          },
+          {
+           "fixed": "8.23.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-140009"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-400",
+       "CWE-770"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-37g9-w4hg-h9qr",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "ws: Memory exhaustion DoS via unbounded automatic pong responses"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.1.0"
+          },
+          {
+           "fixed": "5.2.4"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.2.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "7.0.0"
+          },
+          {
+           "fixed": "7.5.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "8.0.0"
+          },
+          {
+           "fixed": "8.17.1"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2024-37890"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-476"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-3h5v-q93c-6h6q",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      },
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "ws affected by a DoS when handling a request with many HTTP headers"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "7.0.0"
+          },
+          {
+           "fixed": "7.4.6"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.2.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "5.0.0"
+          },
+          {
+           "fixed": "5.2.3"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-32640"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-345",
+       "CWE-400"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-6fc8-4gx4-v693",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "ReDoS in Sec-Websocket-Protocol header"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "1.1.0"
+          },
+          {
+           "fixed": "5.2.5"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "6.0.0"
+          },
+          {
+           "fixed": "6.2.4"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "7.0.0"
+          },
+          {
+           "fixed": "7.5.11"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "ws",
+        "purl": "pkg:npm/ws"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "8.0.0"
+          },
+          {
+           "fixed": "8.21.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-48779"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1050",
+       "CWE-400",
+       "CWE-770"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-96hv-2xvq-fx4p",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "ws: Memory exhaustion DoS from tiny fragments and data chunks"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:41Z",
+ "registry": {
+  "https://registry.npmjs.org/ws": {
+   "json": {
+    "_trimmed": "versions kept: 7.4.5, 7.4.4; full packument had 196 versions",
+    "description": "Simple to use, blazing fast and thoroughly tested websocket client and server for Node.js",
+    "name": "ws",
+    "time": {
+     "7.4.4": "2021-03-06T20:47:08.570Z",
+     "7.4.5": "2021-04-18T08:22:24.041Z"
+    },
+    "versions": {
+     "7.4.4": {
+      "_npmUser": {
+       "name": "lpinca"
+      },
+      "description": "Simple to use, blazing fast and thoroughly tested websocket client and server for Node.js",
+      "dist": {
+       "integrity": "sha512-Qm8k8ojNQIMx7S+Zp8u/uHOx7Qazv3Yv4q68MiWWWOJhiwG5W3x7iqmRtJo8xxrciZUY4vRxUTJCKuRnF28ZZw==",
+       "tarball": "https://registry.npmjs.org/ws/-/ws-7.4.4.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "einaros"
+       },
+       {
+        "name": "v1"
+       },
+       {
+        "name": "lpinca"
+       }
+      ],
+      "name": "ws",
+      "scripts": {
+       "integration": "mocha --throw-deprecation test/*.integration.js",
+       "lint": "eslint --ignore-path .gitignore . && prettier --check --ignore-path .gitignore \"**/*.{json,md,yaml,yml}\"",
+       "test": "nyc --reporter=lcov --reporter=text mocha --throw-deprecation test/*.test.js"
+      },
+      "version": "7.4.4"
+     },
+     "7.4.5": {
+      "_npmUser": {
+       "name": "lpinca"
+      },
+      "description": "Simple to use, blazing fast and thoroughly tested websocket client and server for Node.js",
+      "dist": {
+       "integrity": "sha512-xzyu3hFvomRfXKH8vOFMU3OguG6oOvhXMo3xsGy3xWExqaM2dxBbVxuD99O7m3ZUFMvvscsZDqxfgMaRr/Nr1g==",
+       "tarball": "https://registry.npmjs.org/ws/-/ws-7.4.5.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "einaros"
+       },
+       {
+        "name": "v1"
+       },
+       {
+        "name": "lpinca"
+       }
+      ],
+      "name": "ws",
+      "scripts": {
+       "integration": "mocha --throw-deprecation test/*.integration.js",
+       "lint": "eslint --ignore-path .gitignore . && prettier --check --ignore-path .gitignore \"**/*.{json,md,yaml,yml}\"",
+       "test": "nyc --reporter=lcov --reporter=text mocha --throw-deprecation test/*.test.js"
+      },
+      "version": "7.4.5"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/ws/-/ws-7.4.5.tgz": {
+   "original_bytes": 27341,
+   "original_members": 17,
+   "original_sha256": "948fd7780b9d86f5c0388f74193d85b0878d71bf90a7443ef82d382235702048",
+   "tarball_b64": "H4sIAKZiEGsC/+2UTW/bMAyGc+6vEHIotiJ2PpqkRbEWw76wHboN64Ad1hWQbcbWYkuGJCfNivz3UXKcJinS9TDsMj4XSa8okSJplzye8hS6ZT2GP42Srb9MDxkPh35EdsfBeHzSzGu93x8P+y3Wa/0DKmO5Rvet/5O7A8bakhfQPmPtuWl33HoG2gglnXQSDsNRrSZgYi1Ku9q5EkWZA7OKVQY6LMr5LyFTNuHGMi4TZjOlVZVm+YJZMBYSNofIqHgKlsW5AFmbGdDojk2UZh9V4hqw9jaFxVzpxKCr77hG5f3ilfB7OP9cmayZf3n3OhgPR6Nm/Q2iK+/mgWAaRQPPAyvw1bj+4f1lqoASvwD3tMza0px1u6mwWRWFsSq669hNt8lSVKXmKdZdYUwFq0MaSmWEVXrhE/7wVl65xLnNt0JyzT5ZzPCV5TKdiSl7AU5U5mVacJE7XxfsmQsA/Q9uQ6Ge17fkIgZp/GMuP3ytNTzhCydkArfrPEdazbEGbmM1XW+BTIUE98a7Om0SC+QML85Pw+Ow55K39JYTkcNGpXYuYjs+fXxR98it1/mve2vDmWsa50wuYhYELm/agj7PYzXbXFu4taxQccZRtRl6DhIoNcTcNapvPfTkhq1wLKSaN638x+Mb9luPkD5CMG6G50UqlYag5DZjIbZDvWYhOzxkeKe1Ajs9COIM4ul+8+v20RH6vHO/4k6RdBa8yDuLIl9et+8zXgLoN1AC5lXGYrNIUTWZgK6syF1sN8OwF/abiCs7CU6DGc9Fwq0v5c0I9wf7770Ey/fcXWuoKv9P4E6zugIvL/d5fPzUOo4EZnueh0JWcD310Q/CfjhsXvfYy+saef0kHGDvbulBrOREpEFTJG93infv2pV5hd/Ett3xph/fSis3vfvj2MRe7I821a1rMKhw9KRCHSwPWgRBEARBEARBEARBEARBEARBEARBEARBEA2/AWcAHYYAKAAA"
+  },
+  "https://registry.npmjs.org/ws/7.4.5": {
+   "json": {
+    "_npmUser": {
+     "name": "lpinca"
+    },
+    "description": "Simple to use, blazing fast and thoroughly tested websocket client and server for Node.js",
+    "dist": {
+     "integrity": "sha512-xzyu3hFvomRfXKH8vOFMU3OguG6oOvhXMo3xsGy3xWExqaM2dxBbVxuD99O7m3ZUFMvvscsZDqxfgMaRr/Nr1g==",
+     "tarball": "https://registry.npmjs.org/ws/-/ws-7.4.5.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "einaros"
+     },
+     {
+      "name": "v1"
+     },
+     {
+      "name": "lpinca"
+     }
+    ],
+    "name": "ws",
+    "scripts": {
+     "integration": "mocha --throw-deprecation test/*.integration.js",
+     "lint": "eslint --ignore-path .gitignore . && prettier --check --ignore-path .gitignore \"**/*.{json,md,yaml,yml}\"",
+     "test": "nyc --reporter=lcov --reporter=text mocha --throw-deprecation test/*.test.js"
+    },
+    "version": "7.4.5"
+   }
+  }
+ },
+ "spec": "ws@7.4.5"
+}

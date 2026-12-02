@@ -28,7 +28,16 @@ ACCEPT_WORDS = ("risk", "accept", "okay with", "ok with", "fine with", "theek ha
 
 
 def _package_words(gate_like: dict) -> list[str]:
-    return [word for word in str(gate_like.get("package") or "").lower().replace("-", " ").split() if len(word) > 3]
+    """Words that name the change: the package without its @version, and the service when the gate has one."""
+    words: list[str] = []
+    for value in (gate_like.get("package"), gate_like.get("service")):
+        for part in str(value or "").lower().split(","):
+            part = part.strip()
+            at = part.rfind("@")
+            if at > 0:
+                part = part[:at]
+            words.extend(word for word in part.replace("-", " ").split() if len(word) > 3 and word not in words)
+    return words
 
 
 def _tokens(gate_like: dict) -> list[str]:

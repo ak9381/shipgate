@@ -1,0 +1,91 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"rc\"}, \"version\": \"1.2.9\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "rc",
+        "purl": "pkg:npm/rc"
+       },
+       "ranges": []
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "rc",
+        "purl": "pkg:npm/rc"
+       },
+       "ranges": []
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "rc",
+        "purl": "pkg:npm/rc"
+       },
+       "ranges": []
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-506"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-g2q5-5433-rhrf",
+     "severity": [],
+     "summary": "Embedded malware in rc"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:26:16Z",
+ "registry": {
+  "https://registry.npmjs.org/rc": {
+   "json": {
+    "_trimmed": "versions kept: 1.2.8; full packument had 48 versions",
+    "description": "hardwired configuration loader",
+    "name": "rc",
+    "time": {
+     "1.2.8": "2018-05-26T23:43:53.976Z",
+     "1.2.9": "2021-11-04T15:30:19.438Z"
+    },
+    "versions": {
+     "1.2.8": {
+      "_npmUser": {
+       "name": "dominictarr"
+      },
+      "dependencies": {
+       "deep-extend": "^0.6.0",
+       "ini": "~1.3.0",
+       "minimist": "^1.2.0",
+       "strip-json-comments": "~2.0.1"
+      },
+      "description": "hardwired configuration loader",
+      "dist": {
+       "integrity": "sha512-y3bGgqKj3QBdxLbLkomlohkvsA8gdAiUQlSBJnBhfn+BPxg4bc62d8TcBW15wavDfgexCgccckhcZvywyQYPOw==",
+       "tarball": "https://registry.npmjs.org/rc/-/rc-1.2.8.tgz"
+      },
+      "license": "(BSD-2-Clause OR MIT OR Apache-2.0)",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "dominictarr"
+       }
+      ],
+      "name": "rc",
+      "scripts": {
+       "test": "set -e; node test/test.js; node test/ini.js; node test/nested-env-vars.js"
+      },
+      "version": "1.2.8"
+     }
+    }
+   }
+  }
+ },
+ "spec": "rc@1.2.9"
+}

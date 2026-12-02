@@ -1,0 +1,767 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"handlebars\"}, \"version\": \"4.7.6\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-33916"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321",
+       "CWE-79"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-2qvq-rjwj-gvw9",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has Prototype Pollution Leading to XSS through Partial Template Injection"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-33937"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-843",
+       "CWE-94"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-2w6w-674q-4c4q",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has JavaScript Injection via AST Type Confusion"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-33938"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-843",
+       "CWE-94"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-3mfm-83xf-c92r",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has JavaScript Injection via AST Type Confusion by tampering @partial-block"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-367"
+      ],
+      "severity": "LOW"
+     },
+     "id": "GHSA-442j-39wm-28r2",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has a Property Access Validation Bypass in container.lookup"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.7.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-23383"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-765h-qjxv-5f44",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Prototype Pollution in handlebars"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.6.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-7rx3-28cr-v5wh",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has a Prototype Method Access Control Gap via Missing __lookupSetter__ Blocklist Entry"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-106446"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-843",
+       "CWE-94"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-8r5x-fm3f-whwj",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars: JavaScript Injection via AST Type Confusion in compile (bypass of CVE-2026-33937)"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-33939"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-754"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-9cx6-37pm-9jff",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has Denial of Service via Malformed Decorator Syntax in Template Compilation"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.7.7"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "Maven",
+        "name": "org.webjars:handlebars",
+        "purl": "pkg:maven/org.webjars/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.7.7"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "Maven",
+        "name": "org.webjars.npm:handlebars",
+        "purl": "pkg:maven/org.webjars.npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.7.7"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "Maven",
+        "name": "org.webjars.bowergithub.wycats:handlebars.js",
+        "purl": "pkg:maven/org.webjars.bowergithub.wycats/handlebars.js"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "4.7.7"
+          }
+         ],
+         "type": "ECOSYSTEM"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2021-23369"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-94"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-f2jv-r9rf-7988",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Remote code execution in handlebars when compiling templates"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "3.0.0"
+          },
+          {
+           "fixed": "4.7.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-106445"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1289",
+       "CWE-184"
+      ],
+      "severity": "CRITICAL"
+     },
+     "id": "GHSA-p8wg-vrv2-v86f",
+     "severity": [
+      {
+       "score": "CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N",
+       "type": "CVSS_V4"
+      }
+     ],
+     "summary": "Handlebars: JavaScript Injection via Own Property Check Bypass"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-33940"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-843",
+       "CWE-94"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-xhpv-hc6g-r9c6",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has JavaScript Injection via AST Type Confusion when passing an object as dynamic partial"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.9"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-33941"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-116",
+       "CWE-79",
+       "CWE-94"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-xjpj-3mr7-gcpf",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:L/AC:L/PR:L/UI:R/S:C/C:H/I:H/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars.js has JavaScript Injection in CLI Precompiler via Unescaped Names and Options"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "handlebars",
+        "purl": "pkg:npm/handlebars"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "4.0.0"
+          },
+          {
+           "fixed": "4.7.10"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2026-106444"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-116"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-xw65-4hp5-5hc7",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:C/C:L/I:L/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Handlebars: JavaScript Injection via Unsafe Inline Embedding of Precompiled Templates"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:52Z",
+ "registry": {
+  "https://registry.npmjs.org/handlebars": {
+   "json": {
+    "_trimmed": "versions kept: 4.7.6, 4.7.5; full packument had 82 versions",
+    "description": "Handlebars provides the power necessary to let you build semantic templates effectively with no frustration",
+    "name": "handlebars",
+    "time": {
+     "4.7.5": "2020-04-02T19:10:37.280Z",
+     "4.7.6": "2020-04-03T17:59:55.566Z"
+    },
+    "versions": {
+     "4.7.5": {
+      "_npmUser": {
+       "name": "erisds"
+      },
+      "dependencies": {
+       "neo-async": "^2.6.0",
+       "source-map": "^0.6.1",
+       "uglify-js": "^3.1.4",
+       "yargs": "^14.2.3"
+      },
+      "description": "Handlebars provides the power necessary to let you build semantic templates effectively with no frustration",
+      "dist": {
+       "integrity": "sha512-PiM2ZRLZ0X+CIRSX66u7tkQi3rzrlSHAuioMBI1XP8DsfDaXEA+sD7Iyyoz4QACFuhX5z+IimN+n3BFWvvgWrQ==",
+       "tarball": "https://registry.npmjs.org/handlebars/-/handlebars-4.7.5.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "erisds"
+       },
+       {
+        "name": "knappi"
+       },
+       {
+        "name": "kpdecker"
+       }
+      ],
+      "name": "handlebars",
+      "optionalDependencies": {
+       "uglify-js": "^3.1.4"
+      },
+      "scripts": {
+       "--- combined tasks ---": "",
+       "check-before-pull-request": "concurrently --kill-others-on-fail npm:lint npm:dtslint npm:check-format npm:test",
+       "check-format": "prettier --check '**/*.js'",
+       "dtslint": "dtslint types",
+       "extensive-tests-and-publish-to-aws": "npx mocha tasks/task-tests/ && grunt --stack extensive-tests-and-publish-to-aws",
+       "format": "prettier --write '**/*.js' && eslint --fix .",
+       "integration-test": "grunt integration-tests",
+       "lint": "eslint --max-warnings 0 .",
+       "test": "grunt"
+      },
+      "version": "4.7.5"
+     },
+     "4.7.6": {
+      "_npmUser": {
+       "name": "erisds"
+      },
+      "dependencies": {
+       "minimist": "^1.2.5",
+       "neo-async": "^2.6.0",
+       "source-map": "^0.6.1",
+       "uglify-js": "^3.1.4",
+       "wordwrap": "^1.0.0"
+      },
+      "description": "Handlebars provides the power necessary to let you build semantic templates effectively with no frustration",
+      "dist": {
+       "integrity": "sha512-1f2BACcBfiwAfStCKZNrUCgqNZkGsAT7UM3kkYtXuLo0KnaVfjKOyf7PRzB6++aK9STyT1Pd2ZCPe3EGOXleXA==",
+       "tarball": "https://registry.npmjs.org/handlebars/-/handlebars-4.7.6.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "erisds"
+       },
+       {
+        "name": "knappi"
+       },
+       {
+        "name": "kpdecker"
+       }
+      ],
+      "name": "handlebars",
+      "optionalDependencies": {
+       "uglify-js": "^3.1.4"
+      },
+      "scripts": {
+       "--- combined tasks ---": "",
+       "check-before-pull-request": "concurrently --kill-others-on-fail npm:lint npm:dtslint npm:check-format npm:test",
+       "check-format": "prettier --check '**/*.js'",
+       "dtslint": "dtslint types",
+       "extensive-tests-and-publish-to-aws": "npx mocha tasks/task-tests/ && grunt --stack extensive-tests-and-publish-to-aws",
+       "format": "prettier --write '**/*.js' && eslint --fix .",
+       "integration-test": "grunt integration-tests",
+       "lint": "eslint --max-warnings 0 .",
+       "test": "grunt"
+      },
+      "version": "4.7.6"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/handlebars/-/handlebars-4.7.6.tgz": {
+   "original_bytes": 631926,
+   "original_members": 118,
+   "original_sha256": "5d78499ce597c9bfb9d8aef40cd12e640acbdc8529f5ca14b84b76535f40fa9c",
+   "tarball_b64": "H4sIALFiEGsC/+1XS2/cNhD22b+C8CEBDFPatXedxECLFk2KFkUuRS9FEQOUNLvirkSqJGVZNZzf3uFDlHZtpz0URYFqDrF2nh9nODNMw/I920La+L/JTktx8g/TAul6tXJ/kY7/Xq/W6+Hb85fL69XihCxO/gVqtWEKw5/8P+nhlJAzwWo4uyFnJRNFBRlT+uzC8vELXpLdgdJcCitaJW+Sa88tQOeKNyZIfohGpFHyjqOYmBJIIztQREAOWjPVEyNJBYb0siVZy6uCaKiZMDwnBuqmYgbtYLOB3PA7qHrScVMSIclGYfkUc+Fc/FLW0OA9doiNaW7StOu6ZAS/00ku69Rr76HvpCo0av+Gv8mTUyKnthckL2H4PQAafpemrs7w85PzqKCRmhupevT5ECz6xuHZcjMYtaoaEGqEiJKyzRywrs+Z0emIAzsysZZo+OhCsNaUUlnzX6FsC0Z+YuYPf56K5yC0C/bxx1/OAiJW1PA9r2Ilf/7w7fuPH5K68AogtlyAHvEKWTi9r79aJFjaMXIBDYgCRM6n6jUXvObaWJPbZXKZrIdTCpCU6V7kTnSZXCeLQaRlq3KgNWucbIGy5SCzJelUkCyTBVpFCNJdLVa9fxZKu634pqc77UyvkmWymqK/e97qm71gTcPTrWqFoZq1OVQs8z7eYfjLARjrNNXFPpwGnb8bJBnLoKKVZAW4ytyuHewDqfXOfQVQvEyWoxwRlTVTzvPn5WiYl4w7/RWm9YBLC77ZxATF1OVS5K3CpjVV/xRHwZXpaXR6ObUsjK64MKEa67GIBd7/naYo3EPBRbSMWYFcBtwIhaqcXkXJ6PIaR8TlIZ8i2A3f0kaBMTzkzeotjvSaqsUbiup1w0yo7NVLWqDXIS2r8XAbTeEe54STvE0mGXY1j3lcHbCpq9vTNAbhluoSqiokBCEdyvPKZ3l5xJbCKJ6hGJj4ogKWMhz3ZQ2coH+h0vRfkiv4veUKQsO8oOS76ksaHTN5GbJ4nFzaQWYfFzHJb+PkbPW+j50arXZc++XxeTEtsysyjuItFKEz16OwlnirfaUmrD3qD1f2wFec6UMnx9qJ3g+r5cp26MA9uKLIfzeKcFHdTXp+5HPhT3H7ZgrU7gK/IcPBV2PsFkeT0rlUEOKsJzPxIInLy7BvRwnF8UY1qLsRJR5snH4184moeJZyDHSPe8XPfwfJitxHEBaJGd4ASnbaOQ3jMrG6SVrgyE/z3dGqGlAl6WTcPa8cFKxRRJk5kA9PdvGNE02sRxOfzck430hV+8YZykYo7RQ3QF6fn6fnGPA1efWK+LmBsg2/J8k4XAGT+awPJxp9TC+m1Yz+anaPHaEEF1tNFqPryYgNn8TnPr4s/BL1M2mYbvcGVzq+eqgVa4oZoE2bVVyX1OB67VxyRHNPXA8Qw/Rep/Zfb5DaozqPiMze+j35Gy5DcIQIW/+8ogfoyLEkmlBKCU5qrBYUHgzGpdbwMMMZYI4B41aVm0LB+3SBoeGeo1jii1FpipE2jFdENPWNS579GBJpv6elcwwHOV6UnW7qyasl9MPTBx9uSZyqUk3fCK7MmaucvckM306O/zhscPto/c7ts6mNfRq5yWlUC94gwtngi2zy8LQ3PwLAEOeTZhpipuHqHfBtVx3xLdQ4udzY9BMn8BTg7tFAhcQEDc9Ayx8bcjqt0HWcBhMtx4vv3mGWD60r5f4ge9hGdoHX3PghNM7yo7Qcjvng7jx52OmLXOsL+9/Ti7p4jIkjT9s8ICXuxU1YEWJ8uhic7fTUfDoHXjK18E4fT09mmmmmmWaaaaaZZppppplmmmmmmWaaaaaZZpppppn++/QnukJuaQAoAAA="
+  },
+  "https://registry.npmjs.org/handlebars/4.7.6": {
+   "json": {
+    "_npmUser": {
+     "name": "erisds"
+    },
+    "dependencies": {
+     "minimist": "^1.2.5",
+     "neo-async": "^2.6.0",
+     "source-map": "^0.6.1",
+     "uglify-js": "^3.1.4",
+     "wordwrap": "^1.0.0"
+    },
+    "description": "Handlebars provides the power necessary to let you build semantic templates effectively with no frustration",
+    "dist": {
+     "integrity": "sha512-1f2BACcBfiwAfStCKZNrUCgqNZkGsAT7UM3kkYtXuLo0KnaVfjKOyf7PRzB6++aK9STyT1Pd2ZCPe3EGOXleXA==",
+     "tarball": "https://registry.npmjs.org/handlebars/-/handlebars-4.7.6.tgz"
+    },
+    "license": "MIT",
+    "main": "lib/index.js",
+    "maintainers": [
+     {
+      "name": "erisds"
+     },
+     {
+      "name": "knappi"
+     },
+     {
+      "name": "kpdecker"
+     }
+    ],
+    "name": "handlebars",
+    "optionalDependencies": {
+     "uglify-js": "^3.1.4"
+    },
+    "scripts": {
+     "--- combined tasks ---": "",
+     "check-before-pull-request": "concurrently --kill-others-on-fail npm:lint npm:dtslint npm:check-format npm:test",
+     "check-format": "prettier --check '**/*.js'",
+     "dtslint": "dtslint types",
+     "extensive-tests-and-publish-to-aws": "npx mocha tasks/task-tests/ && grunt --stack extensive-tests-and-publish-to-aws",
+     "format": "prettier --write '**/*.js' && eslint --fix .",
+     "integration-test": "grunt integration-tests",
+     "lint": "eslint --max-warnings 0 .",
+     "test": "grunt"
+    },
+    "version": "4.7.6"
+   }
+  }
+ },
+ "spec": "handlebars@4.7.6"
+}

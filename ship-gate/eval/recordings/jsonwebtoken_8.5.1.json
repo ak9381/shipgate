@@ -1,0 +1,285 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"jsonwebtoken\"}, \"version\": \"8.5.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "jsonwebtoken",
+        "purl": "pkg:npm/jsonwebtoken"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "9.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-23539"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-327"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-8cf7-32gw-wr33",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "jsonwebtoken unrestricted key type could lead to legacy keys usage "
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "jsonwebtoken",
+        "purl": "pkg:npm/jsonwebtoken"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "9.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-23541"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1259",
+       "CWE-287"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-hjrf-2m68-5959",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:L/I:L/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "jsonwebtoken's insecure implementation of key retrieval function could lead to Forgeable Public/Private Tokens from RSA to HMAC"
+    },
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "jsonwebtoken",
+        "purl": "pkg:npm/jsonwebtoken"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "9.0.0"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-23540"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-287",
+       "CWE-327",
+       "CWE-347"
+      ],
+      "severity": "MODERATE"
+     },
+     "id": "GHSA-qwph-4952-7xr6",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:L/I:H/A:L",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "jsonwebtoken vulnerable to signature validation bypass due to insecure default algorithm in jwt.verify()"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:38Z",
+ "registry": {
+  "https://registry.npmjs.org/jsonwebtoken": {
+   "json": {
+    "_trimmed": "versions kept: 8.5.1, 8.5.0; full packument had 82 versions",
+    "description": "JSON Web Token implementation (symmetric and asymmetric)",
+    "name": "jsonwebtoken",
+    "time": {
+     "8.5.0": "2019-02-20T13:42:50.904Z",
+     "8.5.1": "2019-03-18T12:07:37.715Z"
+    },
+    "versions": {
+     "8.5.0": {
+      "_npmUser": {
+       "name": "ziluvatar"
+      },
+      "dependencies": {
+       "jws": "^3.2.1",
+       "lodash.includes": "^4.3.0",
+       "lodash.isboolean": "^3.0.3",
+       "lodash.isinteger": "^4.0.4",
+       "lodash.isnumber": "^3.0.3",
+       "lodash.isplainobject": "^4.0.6",
+       "lodash.isstring": "^4.0.1",
+       "lodash.once": "^4.0.0",
+       "ms": "^2.1.1",
+       "semver": "^5.6.0"
+      },
+      "description": "JSON Web Token implementation (symmetric and asymmetric)",
+      "dist": {
+       "integrity": "sha512-IqEycp0znWHNA11TpYi77bVgyBO/pGESDh7Ajhas+u0ttkGkKYIIAjniL4Bw5+oVejVF+SYkaI7XKfwCCyeTuA==",
+       "tarball": "https://registry.npmjs.org/jsonwebtoken/-/jsonwebtoken-8.5.0.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "dschenkelman"
+       },
+       {
+        "name": "iaco"
+       },
+       {
+        "name": "jaredhanson"
+       }
+      ],
+      "name": "jsonwebtoken",
+      "scripts": {
+       "coverage": "nyc mocha --use_strict",
+       "lint": "eslint .",
+       "test": "npm run lint && npm run coverage && cost-of-modules"
+      },
+      "version": "8.5.0"
+     },
+     "8.5.1": {
+      "_npmUser": {
+       "name": "ziluvatar"
+      },
+      "dependencies": {
+       "jws": "^3.2.2",
+       "lodash.includes": "^4.3.0",
+       "lodash.isboolean": "^3.0.3",
+       "lodash.isinteger": "^4.0.4",
+       "lodash.isnumber": "^3.0.3",
+       "lodash.isplainobject": "^4.0.6",
+       "lodash.isstring": "^4.0.1",
+       "lodash.once": "^4.0.0",
+       "ms": "^2.1.1",
+       "semver": "^5.6.0"
+      },
+      "description": "JSON Web Token implementation (symmetric and asymmetric)",
+      "dist": {
+       "integrity": "sha512-XjwVfRS6jTMsqYs0EsuJ4LGxXV14zQybNd4L2r0UvbVnSF9Af8x7p5MzbJ90Ioz/9TI41/hTCvznF/loiSzn8w==",
+       "tarball": "https://registry.npmjs.org/jsonwebtoken/-/jsonwebtoken-8.5.1.tgz"
+      },
+      "license": "MIT",
+      "main": "index.js",
+      "maintainers": [
+       {
+        "name": "dschenkelman"
+       },
+       {
+        "name": "iaco"
+       },
+       {
+        "name": "jaredhanson"
+       }
+      ],
+      "name": "jsonwebtoken",
+      "scripts": {
+       "coverage": "nyc mocha --use_strict",
+       "lint": "eslint .",
+       "test": "npm run lint && npm run coverage && cost-of-modules"
+      },
+      "version": "8.5.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/jsonwebtoken/-/jsonwebtoken-8.5.1.tgz": {
+   "original_bytes": 21515,
+   "original_members": 13,
+   "original_sha256": "59599ef6cf309a17a61d5a5f13c58c2ac99e6d060c0a5ed73c27776a2cfdca31",
+   "tarball_b64": "H4sIAKNiEGsC/+1UPW/bMBD1nF9BaAjaIKIlR3E+gHbq0gJthwboEDQFRZ1l2hIpiJQTo0h/e4/UZ5wsBYoOLd9gi4+Px3fHIyvGtyyHedX+041WcvaHESGWSeL+EYf/i4vkov9u+TheJtGMRLO/gEYbVuP2s/8TP44ICSQrIbgmgT38e0iN2oIMTu3MDmotlLSTl/Scxi2bgea1qEw38+HL50/kK6Tkxi4koqwKKEEaZgXkld6XJZhacMJkRtgwfN0GK5lwUYTM4AH7r2XlniNp3eGAr4FvQ67QDfYo8qZu4LSdK4QEjdTVeUfgeRq3/RN21Uhu7VgyjqKOTWsmMfgTJTzwosnsLreOQIrODWgzPzkJHPOtU9ZQqdpAPZXaEgan/ahAz+PIwIMJdVOWrN53kfD30eXbFlSPOWNexpYFtP0itAsTTKpgi0RKxdeMhGGj4bu2ZTW90np2qqokdSOJi3N8TPpxH8lyXGkTqlVYqqwpsB6DL5ujFkah48Ga2Vdu+1wMezV1YZm1MZW+ns9xZt2klKtyzhqzjuZSZRA+aa9hhy3s71Wd6aGKwebe2GlX5sCuV7bE7itqu6MQHKR2Jj6+v2m5tMkn5fttQ3OhdTPNPIMKsCUlFzCJu7m3g+DujC7oos++UBnTayqk65xWkNAzGh0KdKpUAUx2ISJ69kyBhwS56ykbI6LJM4VsyrQTvByiKvBKqXQD3Axhls9UtllkPgjiA4GSHIbJIZGyTW5B43GBhnLX+TmnS9ROSrh792IVmVHpEGgoIzay6Lacskru8Dbj3WVFiBKZQ6Gc759oYrR22MI2UDxNrL1J/QZX44S7Qp3/xRhQ6qrzuBzdtO8SRo7p1SjFU2ufwrulq9ZQAZB59z51mePls7q3b2Ka0MXlEFa5Fwf5ZFy8Em0et/2LkPbyDDgu6B9LZyCXkyGeh1jtLWHv0dHj0czDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8PDw8Pj38UvwS4XHwAoAAA="
+  },
+  "https://registry.npmjs.org/jsonwebtoken/8.5.1": {
+   "json": {
+    "_npmUser": {
+     "name": "ziluvatar"
+    },
+    "dependencies": {
+     "jws": "^3.2.2",
+     "lodash.includes": "^4.3.0",
+     "lodash.isboolean": "^3.0.3",
+     "lodash.isinteger": "^4.0.4",
+     "lodash.isnumber": "^3.0.3",
+     "lodash.isplainobject": "^4.0.6",
+     "lodash.isstring": "^4.0.1",
+     "lodash.once": "^4.0.0",
+     "ms": "^2.1.1",
+     "semver": "^5.6.0"
+    },
+    "description": "JSON Web Token implementation (symmetric and asymmetric)",
+    "dist": {
+     "integrity": "sha512-XjwVfRS6jTMsqYs0EsuJ4LGxXV14zQybNd4L2r0UvbVnSF9Af8x7p5MzbJ90Ioz/9TI41/hTCvznF/loiSzn8w==",
+     "tarball": "https://registry.npmjs.org/jsonwebtoken/-/jsonwebtoken-8.5.1.tgz"
+    },
+    "license": "MIT",
+    "main": "index.js",
+    "maintainers": [
+     {
+      "name": "dschenkelman"
+     },
+     {
+      "name": "iaco"
+     },
+     {
+      "name": "jaredhanson"
+     }
+    ],
+    "name": "jsonwebtoken",
+    "scripts": {
+     "coverage": "nyc mocha --use_strict",
+     "lint": "eslint .",
+     "test": "npm run lint && npm run coverage && cost-of-modules"
+    },
+    "version": "8.5.1"
+   }
+  }
+ },
+ "spec": "jsonwebtoken@8.5.1"
+}

@@ -1,0 +1,197 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"esbuild\"}, \"version\": \"0.28.2\"}": {
+   "vulns": []
+  }
+ },
+ "read_at": "2026-12-02T18:26:28Z",
+ "registry": {
+  "https://registry.npmjs.org/esbuild": {
+   "json": {
+    "_trimmed": "versions kept: 0.28.2, 0.28.1; full packument had 482 versions",
+    "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+    "name": "esbuild",
+    "time": {
+     "0.28.1": "2026-06-11T22:47:05.085Z",
+     "0.28.2": "2026-08-08T20:00:55.454Z"
+    },
+    "versions": {
+     "0.28.1": {
+      "_npmUser": {
+       "name": "GitHub Actions"
+      },
+      "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-HrJrvZv5ayxBzPfwphOoNzkzOIIlifzk0KJrGK2c8R4+LKpMtpYLQeUdjnwjWv/LZlkH2laZk+4w78pi99D4Vw==",
+       "tarball": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.1.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/main.js",
+      "maintainers": [
+       {
+        "name": "esbuild"
+       }
+      ],
+      "name": "esbuild",
+      "optionalDependencies": {
+       "@esbuild/aix-ppc64": "0.28.1",
+       "@esbuild/android-arm": "0.28.1",
+       "@esbuild/android-arm64": "0.28.1",
+       "@esbuild/android-x64": "0.28.1",
+       "@esbuild/darwin-arm64": "0.28.1",
+       "@esbuild/darwin-x64": "0.28.1",
+       "@esbuild/freebsd-arm64": "0.28.1",
+       "@esbuild/freebsd-x64": "0.28.1",
+       "@esbuild/linux-arm": "0.28.1",
+       "@esbuild/linux-arm64": "0.28.1",
+       "@esbuild/linux-ia32": "0.28.1",
+       "@esbuild/linux-loong64": "0.28.1",
+       "@esbuild/linux-mips64el": "0.28.1",
+       "@esbuild/linux-ppc64": "0.28.1",
+       "@esbuild/linux-riscv64": "0.28.1",
+       "@esbuild/linux-s390x": "0.28.1",
+       "@esbuild/linux-x64": "0.28.1",
+       "@esbuild/netbsd-arm64": "0.28.1",
+       "@esbuild/netbsd-x64": "0.28.1",
+       "@esbuild/openbsd-arm64": "0.28.1",
+       "@esbuild/openbsd-x64": "0.28.1",
+       "@esbuild/openharmony-arm64": "0.28.1",
+       "@esbuild/sunos-x64": "0.28.1",
+       "@esbuild/win32-arm64": "0.28.1",
+       "@esbuild/win32-ia32": "0.28.1",
+       "@esbuild/win32-x64": "0.28.1"
+      },
+      "scripts": {
+       "postinstall": "node install.js"
+      },
+      "version": "0.28.1"
+     },
+     "0.28.2": {
+      "_npmUser": {
+       "name": "GitHub Actions"
+      },
+      "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+      "dist": {
+       "attestations": {
+        "provenance": {
+         "predicateType": "https://slsa.dev/provenance/v1"
+        }
+       },
+       "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
+       "tarball": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/main.js",
+      "maintainers": [
+       {
+        "name": "esbuild"
+       }
+      ],
+      "name": "esbuild",
+      "optionalDependencies": {
+       "@esbuild/aix-ppc64": "0.28.2",
+       "@esbuild/android-arm": "0.28.2",
+       "@esbuild/android-arm64": "0.28.2",
+       "@esbuild/android-x64": "0.28.2",
+       "@esbuild/darwin-arm64": "0.28.2",
+       "@esbuild/darwin-x64": "0.28.2",
+       "@esbuild/freebsd-arm64": "0.28.2",
+       "@esbuild/freebsd-x64": "0.28.2",
+       "@esbuild/linux-arm": "0.28.2",
+       "@esbuild/linux-arm64": "0.28.2",
+       "@esbuild/linux-ia32": "0.28.2",
+       "@esbuild/linux-loong64": "0.28.2",
+       "@esbuild/linux-mips64el": "0.28.2",
+       "@esbuild/linux-ppc64": "0.28.2",
+       "@esbuild/linux-riscv64": "0.28.2",
+       "@esbuild/linux-s390x": "0.28.2",
+       "@esbuild/linux-x64": "0.28.2",
+       "@esbuild/netbsd-arm64": "0.28.2",
+       "@esbuild/netbsd-x64": "0.28.2",
+       "@esbuild/openbsd-arm64": "0.28.2",
+       "@esbuild/openbsd-x64": "0.28.2",
+       "@esbuild/openharmony-arm64": "0.28.2",
+       "@esbuild/sunos-x64": "0.28.2",
+       "@esbuild/win32-arm64": "0.28.2",
+       "@esbuild/win32-ia32": "0.28.2",
+       "@esbuild/win32-x64": "0.28.2"
+      },
+      "scripts": {
+       "postinstall": "node install.js"
+      },
+      "version": "0.28.2"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz": {
+   "original_bytes": 34207,
+   "original_members": 7,
+   "original_sha256": "e045f94c235c7adc50e77ba2a579c7bec41b496b6b47c3a7845f7c1e19959a88",
+   "tarball_b64": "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"
+  },
+  "https://registry.npmjs.org/esbuild/0.28.2": {
+   "json": {
+    "_npmUser": {
+     "name": "GitHub Actions"
+    },
+    "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+    "dist": {
+     "attestations": {
+      "provenance": {
+       "predicateType": "https://slsa.dev/provenance/v1"
+      }
+     },
+     "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
+     "tarball": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz"
+    },
+    "license": "MIT",
+    "main": "lib/main.js",
+    "maintainers": [
+     {
+      "name": "esbuild"
+     }
+    ],
+    "name": "esbuild",
+    "optionalDependencies": {
+     "@esbuild/aix-ppc64": "0.28.2",
+     "@esbuild/android-arm": "0.28.2",
+     "@esbuild/android-arm64": "0.28.2",
+     "@esbuild/android-x64": "0.28.2",
+     "@esbuild/darwin-arm64": "0.28.2",
+     "@esbuild/darwin-x64": "0.28.2",
+     "@esbuild/freebsd-arm64": "0.28.2",
+     "@esbuild/freebsd-x64": "0.28.2",
+     "@esbuild/linux-arm": "0.28.2",
+     "@esbuild/linux-arm64": "0.28.2",
+     "@esbuild/linux-ia32": "0.28.2",
+     "@esbuild/linux-loong64": "0.28.2",
+     "@esbuild/linux-mips64el": "0.28.2",
+     "@esbuild/linux-ppc64": "0.28.2",
+     "@esbuild/linux-riscv64": "0.28.2",
+     "@esbuild/linux-s390x": "0.28.2",
+     "@esbuild/linux-x64": "0.28.2",
+     "@esbuild/netbsd-arm64": "0.28.2",
+     "@esbuild/netbsd-x64": "0.28.2",
+     "@esbuild/openbsd-arm64": "0.28.2",
+     "@esbuild/openbsd-x64": "0.28.2",
+     "@esbuild/openharmony-arm64": "0.28.2",
+     "@esbuild/sunos-x64": "0.28.2",
+     "@esbuild/win32-arm64": "0.28.2",
+     "@esbuild/win32-ia32": "0.28.2",
+     "@esbuild/win32-x64": "0.28.2"
+    },
+    "scripts": {
+     "postinstall": "node install.js"
+    },
+    "version": "0.28.2"
+   }
+  }
+ },
+ "spec": "esbuild@0.28.2"
+}

@@ -156,7 +156,10 @@ def test_added_dependency_has_no_publish_time_so_check_4_fails_closed(live):
     from shipgate.preinstall import evaluate
 
     check4 = [item for item in evaluate(body, READ_AT)["checks"] if item["id"] == "4"][0]
-    assert check4["decision"] == "block"
+    # Fails closed as a hold (a person checks the new dependency), not a block: every version that adds a
+    # dependency was blocked before, which the package eval showed as false blocks (bcrypt 6.0.0).
+    assert check4["decision"] == "hold"
+    assert "brand-new-dep" in check4["reason"]
 
 
 def test_spec_needs_an_exact_version():

@@ -244,14 +244,16 @@ button:disabled {
   color: var(--well);
 }
 
+/* A test control, not a state: neutral dashed ink. Amber stays reserved for held. */
 .btn-fixture {
   margin-left: auto;
-  border: 1.5px dashed var(--amber);
-  color: var(--amber);
+  border: 1.5px dashed var(--muted);
+  color: var(--ink);
 }
 
 .btn-fixture:hover:not(:disabled) {
-  background: rgba(240, 178, 50, 0.12);
+  border-color: var(--ink);
+  background: var(--pane);
 }
 
 /* ---------- States ---------- */
@@ -1461,6 +1463,423 @@ button:disabled {
   }
 }
 
+.board-more {
+  display: block;
+  margin: 10px 14px 2px;
+  padding: 6px 10px;
+  background: none;
+  border: 1px solid var(--hair);
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.board-more:hover {
+  color: var(--ink);
+  border-color: var(--muted);
+}
+
+/* ---------- Route under the selected row ---------- */
+.row-route {
+  grid-column: 1 / -1;
+}
+
+.row-route .route {
+  margin-top: 4px;
+}
+
+/* ---------- Replica: shipped in plain ink, never the green of a checked yes ---------- */
+.flap-plain .tile {
+  color: var(--ink);
+}
+
+.row.is-selected.row-plain {
+  border-color: var(--hair);
+}
+
+.step-plain {
+  border-top-color: #8592a0;
+  color: var(--ink);
+}
+
+/* ---------- Release hint ---------- */
+.release-hint {
+  grid-column: 2 / -1;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 1em;
+}
+
+/* ---------- Replays: one line each, class on hover or focus ---------- */
+.replay-row {
+  gap: 2px;
+  padding: 6px 0;
+}
+
+.replay-run {
+  min-height: 36px;
+  width: 100%;
+  border-color: var(--hair);
+}
+
+.replay-run:hover:not(:disabled),
+.replay-run:focus-visible {
+  border-color: var(--ink);
+}
+
+.replay-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.replay-class {
+  display: none;
+  padding: 2px 12px 0;
+  font-size: 13px;
+}
+
+.replay-row:hover .replay-class,
+.replay-row:focus-within .replay-class {
+  display: block;
+}
+
+/* ---------- Top bar focus toggle ---------- */
+.focus-toggle {
+  background: none;
+  border: 1.5px dashed var(--hair);
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.focus-toggle:hover {
+  color: var(--ink);
+  border-color: var(--muted);
+}
+
+.focus-toggle[aria-pressed="true"] {
+  border-style: solid;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+/* ---------- Approvers ---------- */
+.signals-title {
+  font-stretch: 80%;
+  font-weight: 800;
+  font-size: 30px;
+  line-height: 1.1;
+  margin-bottom: 14px;
+}
+
+.signals-few {
+  padding: 22px 24px;
+  background: var(--well);
+  border-radius: 10px;
+  font-size: 22px;
+  line-height: 1.35;
+  max-width: 40ch;
+}
+
+.decided-line {
+  font-size: clamp(26px, 3.2vw, 40px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.decided-line .decided-who {
+  font-size: inherit;
+}
+
+.decided-line .decided-word {
+  font-size: 0.8em;
+}
+
+.decided-line .cchip-big {
+  vertical-align: 0.15em;
+}
+
+.decided-what {
+  margin-top: 8px;
+}
+
+.decided-hedges {
+  margin-top: 16px;
+  font-size: 22px;
+}
+
+.decided-hedges q {
+  margin-right: 10px;
+  font-style: normal;
+}
+
+.decided-facts {
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* ---------- Judges asked ---------- */
+.judges {
+  display: grid;
+  gap: 14px;
+  padding-top: 4px;
+}
+
+.judge {
+  padding: 18px 22px;
+  background: var(--well);
+  border: 2px solid var(--hair);
+  border-radius: 10px;
+}
+
+.judge-shown {
+  border-color: var(--green);
+}
+
+.judge-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.judge-ask {
+  font-stretch: 85%;
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1.15;
+}
+
+.judge-answer {
+  margin-top: 8px;
+  font-size: 17px;
+  color: var(--ink);
+  max-width: 70ch;
+}
+
+.jchip {
+  flex: none;
+  font: 700 12px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 5px 8px;
+  border-radius: 4px;
+  border: 1.5px dashed var(--muted);
+  color: var(--muted);
+}
+
+.jchip-shown {
+  border-style: solid;
+  border-color: var(--green);
+  color: var(--green-ink);
+}
+
+.jchip-partly {
+  border-style: solid;
+  border-color: var(--muted);
+  color: var(--ink);
+}
+
+.judge-evidence {
+  display: grid;
+  margin-top: 12px;
+}
+
+.judge-evidence > div {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid #222b36;
+}
+
+.judge-evidence dt {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.judge-evidence dd {
+  font-size: 15px;
+}
+
+.judge-evidence .is-empty dd {
+  color: var(--muted);
+}
+
+.judge-evidence .sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.judge-evidence .ok {
+  color: var(--green-ink);
+}
+
+.judge-evidence .bad {
+  color: var(--red-ink);
+}
+
+.judges.is-compact .judge {
+  padding: 14px 18px;
+}
+
+.judges.is-compact .judge-ask {
+  font-size: 22px;
+}
+
+/* ---------- Video focus mode: one row, big, nothing under the dock ---------- */
+.console.is-focus {
+  --gutter: 24px;
+  padding-bottom: 0;
+}
+
+.is-focus .labelbar {
+  font-size: 15px;
+}
+
+.is-focus .runmode {
+  font-size: 15px;
+}
+
+.is-focus .topbar {
+  padding: 6px var(--gutter);
+}
+
+.is-focus .labelbar {
+  min-height: 36px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.is-focus .main {
+  max-width: none;
+  padding-top: 10px;
+}
+
+.is-focus .board {
+  margin-top: 0;
+  padding: 8px 12px;
+}
+
+.is-focus .board-head,
+.is-focus .time,
+.is-focus .finding-chips {
+  display: none;
+}
+
+.is-focus .cell-time {
+  grid-area: action;
+  justify-content: end;
+}
+
+.is-focus .row {
+  margin-top: 0;
+  grid-template-columns: minmax(0, 0.8fr) auto minmax(0, 1.2fr);
+  grid-template-areas:
+    "service status digest"
+    "change status action";
+  gap: 4px 20px;
+  align-items: start;
+}
+
+.is-focus .cell-service {
+  grid-area: service;
+}
+
+.is-focus .cell-change {
+  grid-area: change;
+}
+
+.is-focus .cell-status {
+  grid-area: status;
+}
+
+.is-focus .cell-digest {
+  grid-area: digest;
+}
+
+.is-focus .tile {
+  --tile-w: 42px;
+}
+
+.is-focus .row {
+  padding: 10px 14px;
+}
+
+.is-focus .row-route .route {
+  margin-top: 6px;
+}
+
+.is-focus .step {
+  padding-top: 6px;
+}
+
+.is-focus .service {
+  font-size: 22px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.is-focus .state {
+  font-size: 18px;
+}
+
+.is-focus .why {
+  font-size: 16px;
+  max-width: 34ch;
+}
+
+.is-focus .digest-line {
+  grid-template-columns: 84px auto;
+  font-size: 17px;
+  white-space: nowrap;
+}
+
+.is-focus .digest-label {
+  font-size: 13px;
+}
+
+.is-focus .step {
+  font-size: 17px;
+}
+
+.focus-lines {
+  margin-top: 12px;
+}
+
+.focus-lines .line {
+  padding: 6px 0;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+.focus-lines .line:first-child {
+  border-top: 0;
+}
+
+.is-focus .dock {
+  position: static;
+  padding: 8px var(--gutter);
+  margin-top: 8px;
+}
+
+.is-focus .dock .btn {
+  height: 38px;
+}
+
+.is-focus .dock-note {
+  display: none;
+}
+
 /* ---------- Narrow screens ---------- */
 @media (max-width: 1100px) {
   .board-head {
@@ -1533,7 +1952,8 @@ button:disabled {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .release-label {
+  .release-label,
+  .release-hint {
     grid-column: 1 / -1;
   }
 

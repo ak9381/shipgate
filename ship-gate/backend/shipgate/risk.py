@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 
 def _severity(finding) -> str:
     if isinstance(finding, dict):
@@ -25,12 +27,44 @@ def _summary(finding) -> str:
     return str(getattr(finding, "summary", "") or "")
 
 
+# Check reasons are written for logs. Captions and speech get a plain sentence instead.
+_PLAIN_REWRITES = (
+    (re.compile(r"^package was published less than (\d+) hours ago$", re.I), "Published less than {0} hours ago"),
+    (re.compile(r"^install-time script or native build step needs a person: (.+)$", re.I), "It runs code at install time ({0})"),
+    (re.compile(r"^(\S+) is Damerau-Levenshtein \d+ from (\S+)$", re.I), "The name {0} is one typo away from {1}"),
+    (re.compile(r"^Name looks like (\S+) \((\S+) is Damerau-Levenshtein \d+ from \S+\)$", re.I), "The name {1} is one typo away from {0}"),
+    (re.compile(r"^publisher changed from the previous release$", re.I), "The publisher changed since the last release"),
+)
+
+
+def plain_sentence(text: str) -> str:
+    """One readable sentence: known check phrasings rewritten, first letter capitalised. No trailing period."""
+    text = text.strip().rstrip(".")
+    for pattern, template in _PLAIN_REWRITES:
+        match = pattern.match(text)
+        if match:
+            text = template.format(*match.groups())
+            break
+    return text[:1].upper() + text[1:]
+
+
+_LEAD = {"typosquat": 0, "maintainer change": 1}
+
+
+def _detail(finding) -> str:
+    if isinstance(finding, dict):
+        return str(finding.get("detail") or "").lower()
+    return str(getattr(finding, "detail", "") or "").lower()
+
+
 def _plain_reasons(items: list) -> str:
     """Speak what was found, in plain words, never bare rule ids. At most two findings."""
     found = [item for item in items if _rule(item) not in _PROCESS_RULES]
+    # What a person must hear first: a lookalike name, then a new publisher. Stable for the rest.
+    found.sort(key=lambda item: _LEAD.get(_detail(item), len(_LEAD)))
     texts: list[str] = []
     for item in found:
-        text = _summary(item).strip().rstrip(".")
+        text = plain_sentence(_summary(item))
         if text and text not in texts:
             texts.append(text)
         if len(texts) == 2:

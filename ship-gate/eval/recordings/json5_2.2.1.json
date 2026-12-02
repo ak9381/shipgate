@@ -1,0 +1,199 @@
+{
+ "osv": {
+  "{\"package\": {\"ecosystem\": \"npm\", \"name\": \"json5\"}, \"version\": \"2.2.1\"}": {
+   "vulns": [
+    {
+     "affected": [
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "json5",
+        "purl": "pkg:npm/json5"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "2.0.0"
+          },
+          {
+           "fixed": "2.2.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      },
+      {
+       "package": {
+        "ecosystem": "npm",
+        "name": "json5",
+        "purl": "pkg:npm/json5"
+       },
+       "ranges": [
+        {
+         "events": [
+          {
+           "introduced": "0"
+          },
+          {
+           "fixed": "1.0.2"
+          }
+         ],
+         "type": "SEMVER"
+        }
+       ]
+      }
+     ],
+     "aliases": [
+      "CVE-2022-46175"
+     ],
+     "database_specific": {
+      "cwe_ids": [
+       "CWE-1321"
+      ],
+      "severity": "HIGH"
+     },
+     "id": "GHSA-9c47-m6qq-7p4h",
+     "severity": [
+      {
+       "score": "CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:L/A:H",
+       "type": "CVSS_V3"
+      }
+     ],
+     "summary": "Prototype Pollution in JSON5 via Parse Method"
+    }
+   ]
+  }
+ },
+ "read_at": "2026-12-02T18:25:47Z",
+ "registry": {
+  "https://registry.npmjs.org/json5": {
+   "json": {
+    "_trimmed": "versions kept: 2.2.1, 2.2.0; full packument had 27 versions",
+    "description": "JSON for Humans",
+    "name": "json5",
+    "time": {
+     "2.2.0": "2021-02-01T01:58:34.482Z",
+     "2.2.1": "2022-03-21T16:32:20.181Z"
+    },
+    "versions": {
+     "2.2.0": {
+      "_npmUser": {
+       "name": "jordanbtucker"
+      },
+      "dependencies": {
+       "minimist": "^1.2.5"
+      },
+      "description": "JSON for humans.",
+      "dist": {
+       "integrity": "sha512-f+8cldu7X/y7RAJurMEJmdoKXGB/X550w2Nr3tTbezL6RwEE/iMcm+tZnXeoZtKuOq6ft8+CqzEkrIgx1fPoQA==",
+       "tarball": "https://registry.npmjs.org/json5/-/json5-2.2.0.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "jordanbtucker"
+       },
+       {
+        "name": "aseemk"
+       }
+      ],
+      "name": "json5",
+      "scripts": {
+       "build": "rollup -c",
+       "build-package": "node build/package.js",
+       "build-unicode": "node build/unicode.js",
+       "coverage": "tap --coverage-report html test",
+       "lint": "eslint --fix .",
+       "prepublishOnly": "npm run production",
+       "preversion": "npm run production",
+       "production": "npm run lint && npm test && npm run build",
+       "test": "tap -Rspec --100 test",
+       "version": "npm run build-package && git add package.json5"
+      },
+      "version": "2.2.0"
+     },
+     "2.2.1": {
+      "_npmUser": {
+       "name": "jordanbtucker"
+      },
+      "description": "JSON for humans.",
+      "dist": {
+       "integrity": "sha512-1hqLFMSrGHRHxav9q9gNjJ5EXznIxGVO09xQRrwplcS8qs28pZ8s8hupZAmqDwZUmVZ2Qb2jnyPOWcDH8m8dlA==",
+       "tarball": "https://registry.npmjs.org/json5/-/json5-2.2.1.tgz"
+      },
+      "license": "MIT",
+      "main": "lib/index.js",
+      "maintainers": [
+       {
+        "name": "jordanbtucker"
+       },
+       {
+        "name": "aseemk"
+       }
+      ],
+      "name": "json5",
+      "scripts": {
+       "build": "rollup -c",
+       "build-package": "node build/package.js",
+       "build-unicode": "node build/unicode.js",
+       "coverage": "tap --coverage-report html test",
+       "lint": "eslint --fix .",
+       "prepublishOnly": "npm run production",
+       "preversion": "npm run production",
+       "production": "npm run lint && npm test && npm run build",
+       "test": "tap -Rspec --100 test",
+       "version": "npm run build-package && git add package.json5"
+      },
+      "version": "2.2.1"
+     }
+    }
+   }
+  },
+  "https://registry.npmjs.org/json5/-/json5-2.2.1.tgz": {
+   "original_bytes": 46539,
+   "original_members": 20,
+   "original_sha256": "1d044eb7a06ddb2429366e0630dd884d1e57f116e3704b293631fa4dde045a59",
+   "tarball_b64": "H4sIAKtiEGsC/+1VS28TMRDOub/CyqEXiJNN0i2tSgUSHABBJegNEcm7627c7Nor29s2Qvx3xq+skxZOCCHh75DYM9887PHMdqTckJpOO/ePb5Xgoz+MGSBfLu0/4PB/sczzsHbyLMsXpyM0G/0F9EoTCeFH/ye+HyE05qSl43M0NsU/GT83ojsqFRPcSOd4jjMnragqJeu017z/cvUJ3QiJ1n1LuMKO1BJmtQ0rpoxX9AEeldeIqm9spIop7ZVt0BaDWdmwnVEhxb2i8sAqaPW2o2o/WoW1V96wxiq/wgY5ilUg72oM62+WSXnNuOV+d3ouKpvo5cvcsH5Yljt8xCp61lSGJkXT9B2alMG/1Ux8VxmGcYisNOq1fXbPWenDRmwvjdilgOp4t5pA1EmQTCTthNRordsGaap0MGkY14ZOlVmBxQ17QDhoOzDri4ap9RVvtjZ+1yLZc9RJKFlp6z1wo7fxO95OEvFs9ONjZPYmv7A2OneZ3twmH873WXW0hKSz2WzvVE8ksnfvxnvNNCJVheIBdzKU1FyYYlrI7VBV86aMTzANkXrZeMmztdadOp9OYb3uC1yKdmp9ul9sjHbeN3R7L2QVvUFDCk6HdjMvUEXL+SwbdmVL3MMbnivp9VrYlnitKG3RByidkBRdELPFG7d9VUMrNibDS9cPpeBasqKH40YpfSQP6BPhRG3RRUseMLfrQ2MgvuaVpPfoLVOUF1TWEM5KXtEgwUTt2O/h4ISj677cUIkubu220HYbO98dqmEl5cre/Md31775+zpqN1+F31dgypTqoZV3RViLlna+XYwpWLpSCVlPw1y7e0M7CuODlyweAyVc4+TWDpjVHOc4qlFoqdUJzk7wYl8BHclvWD2BjwuviLQzYpXN8QzPDohd08PombDWNK6Pk+W/ooWxtHoBrrKnOdB5LXP3uFr+mraX2jLOTNKacpgn2vnI8DLS2UFn5TOcLwfnThGcFzBOqGdlZzh/mgWVawX313u2+8w84plTw2hTorlzThePUwpcDTPBfS0g8ejwinE3KVY5Xgx1hPkSahNdup+5MHDsvbhznGI3N45+HI0SEhISEhISEhISEhISEhISEhISEhISEhISEhISEhL+KfwE3vAFvQAoAAA="
+  },
+  "https://registry.npmjs.org/json5/2.2.1": {
+   "json": {
+    "_npmUser": {
+     "name": "jordanbtucker"
+    },
+    "description": "JSON for humans.",
+    "dist": {
+     "integrity": "sha512-1hqLFMSrGHRHxav9q9gNjJ5EXznIxGVO09xQRrwplcS8qs28pZ8s8hupZAmqDwZUmVZ2Qb2jnyPOWcDH8m8dlA==",
+     "tarball": "https://registry.npmjs.org/json5/-/json5-2.2.1.tgz"
+    },
+    "license": "MIT",
+    "main": "lib/index.js",
+    "maintainers": [
+     {
+      "name": "jordanbtucker"
+     },
+     {
+      "name": "aseemk"
+     }
+    ],
+    "name": "json5",
+    "scripts": {
+     "build": "rollup -c",
+     "build-package": "node build/package.js",
+     "build-unicode": "node build/unicode.js",
+     "coverage": "tap --coverage-report html test",
+     "lint": "eslint --fix .",
+     "prepublishOnly": "npm run production",
+     "preversion": "npm run production",
+     "production": "npm run lint && npm test && npm run build",
+     "test": "tap -Rspec --100 test",
+     "version": "npm run build-package && git add package.json5"
+    },
+    "version": "2.2.1"
+   }
+  }
+ },
+ "spec": "json5@2.2.1"
+}
