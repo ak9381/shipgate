@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d2733">
+  <title>Ship Gate Phone</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="/static/phone.css">
+</head>
+<body>
+  <div class="app" id="app" data-phase="idle">
+    <header class="top">
+      <div class="bar">
+        <span class="brand">Ship Gate</span>
+        <span class="chips" id="chips" aria-label="Honesty labels"></span>
+      </div>
+      <div class="board" id="board" data-tone="idle">
+        <div class="flap" id="flap" role="status" aria-live="polite" aria-label="Gate state"></div>
+        <div class="row">
+          <span class="service" id="service">No gate</span>
+          <span class="digest" id="digest" hidden></span>
+        </div>
+      </div>
+    </header>
+
+    <main class="captions" id="captions">
+      <p class="gate-line" id="gateLine">No gate waiting.</p>
+      <p class="you-line" id="youLine" hidden><span id="youFinal"></span><span class="interim" id="youInterim"></span><span class="tag" id="youTag" hidden></span></p>
+      <p class="status-line" id="statusLine" aria-live="polite"></p>
+      <p class="mono-line" id="monoLine" hidden></p>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <footer class="controls">
+      <form class="typed" id="typed" hidden>
+        <label class="sr-only" for="typedInput">Typed reply</label>
+        <input id="typedInput" name="typed" autocomplete="off" placeholder="Type a reply (harness)">
+        <button type="submit" class="ghost">Send</button>
+      </form>
+      <p class="note" id="note" hidden></p>
+      <div class="control-row">
+        <span class="orb-wrap"><span class="orb" id="orb" aria-hidden="true"></span><span class="orb-label" id="orbLabel"></span></span>
+        <div class="lang" role="group" aria-label="Language">
+          <button type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" data-lang="hi" aria-pressed="false">Hinglish</button>
+        </div>
+      </div>
+      <button type="button" class="primary" id="primary" disabled>Waiting</button>
+      <p class="honest">Speech by this browser. Not Gemini.</p>
+    </footer>
+  </div>
+  <script type="module" src="/static/phone.js"></script>
+</body>
+</html>
