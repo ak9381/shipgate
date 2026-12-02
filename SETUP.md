@@ -280,3 +280,8 @@ cd ship-gate/packages/mobile-expo && npm install && npx expo start --web
 8. Look at the console: latency panel (n goes from 0 to 1 after a completed run), governance view (`Gemini Enterprise-ready`, not integrated), cost meter (blank prices), audit chain.
 
 A scripted run of steps 1 to 7 against the in-process app (FastAPI test client, fake model) was checked on 2 Dec: go before review refused, vague answer refused, the full-id answer passed, go bound, ship accepted (200, `rolling_out`), and with a flipped bit the ship call returned 409. I did not run these steps against the Cloud Run URL, a browser, or a phone.
+
+### Model locations (checked 2 Dec 2026 in the Gemini Enterprise Agent Platform model docs)
+
+- `SHIPGATE_GEMINI_LOCATION` (default `global`): location for the text model `gemini-3.8-flash`, which is served in `global`, `us` and `eu`, not in `us-central1`.
+- `SHIPGATE_LIVE_REGION` (default: `SHIPGATE_GCP_REGION`): location for `gemini-3.8-live`, served in `us-central1`, `asia-south1`, `us` and `eu`. `asia-south1` (Mumbai) is closer to India.

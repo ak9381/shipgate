@@ -201,7 +201,7 @@ def _client_factory():
 
     from shipgate.llm import client_options
 
-    return genai.Client(**client_options())
+    return genai.Client(**client_options("live"))
 
 
 def _is_real_client(client) -> bool:

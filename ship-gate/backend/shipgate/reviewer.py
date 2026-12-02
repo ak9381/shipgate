@@ -62,6 +62,13 @@ def reviewer_label() -> str:
     return LABEL
 
 
+def text_location() -> str:
+    """Location for the reviewer's text model: GOOGLE_CLOUD_LOCATION wins, else the shared text location."""
+    from shipgate import llm
+
+    return os.environ.get("GOOGLE_CLOUD_LOCATION", "").strip() or llm.text_location()
+
+
 def gemini_review(text: str, gate_like: dict) -> dict:
     """Vertex reviewer. Reached only when SHIPGATE_REVIEWER=gemini, paid calls are on, and a project and region are set.
 
@@ -105,7 +112,7 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
     except llm.PaidCallsDisabled as exc:
         return {**_reviewer_failed(str(exc)), "model_failed": False, "label": "gemini-reviewer. Not called. Not a pass."}
     try:
-        client = llm.make_client(vertexai=True, project=project, location=region, **llm.timeout_options())
+        client = llm.make_client(vertexai=True, project=project, location=text_location(), **llm.timeout_options())
         response = client.models.generate_content(
             model=model,
             contents=(

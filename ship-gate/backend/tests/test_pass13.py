@@ -26,8 +26,11 @@ def test_vertex_project_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("SHIPGATE_GCP_PROJECT", "proj-from-env")
     monkeypatch.setenv("SHIPGATE_GCP_REGION", "asia-south1")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    options = client_options()
-    assert options == {"vertexai": True, "project": "proj-from-env", "location": "asia-south1"}
+    monkeypatch.delenv("SHIPGATE_GEMINI_LOCATION", raising=False)
+    monkeypatch.delenv("SHIPGATE_LIVE_REGION", raising=False)
+    # Text models use their own location (gemini-3.8-flash is not served in a single region); Live uses the region.
+    assert client_options() == {"vertexai": True, "project": "proj-from-env", "location": "global"}
+    assert client_options("live") == {"vertexai": True, "project": "proj-from-env", "location": "asia-south1"}
     text = (ROOT / "backend" / "shipgate" / "llm.py").read_text(encoding="utf-8")
     assert "proj-from-env" not in text
 

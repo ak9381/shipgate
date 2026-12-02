@@ -65,12 +65,31 @@ def reserve_call() -> None:
     _calls += 1
 
 
-def client_options() -> dict:
-    """Credential choice from the environment. No project id is hardcoded."""
+def text_location() -> str:
+    """Vertex location for text models. gemini-3.8-flash is served in global, us and eu, not us-central1."""
+    import os
+
+    return os.environ.get("SHIPGATE_GEMINI_LOCATION", "").strip() or "global"
+
+
+def live_location() -> str:
+    """Vertex location for Live. gemini-3.8-live is served in us-central1, asia-south1, us and eu."""
+    import os
+
+    return os.environ.get("SHIPGATE_LIVE_REGION", "").strip() or os.environ.get("SHIPGATE_GCP_REGION", "").strip()
+
+
+def client_options(kind: str = "text") -> dict:
+    """Credential choice from the environment. No project id is hardcoded.
+
+    kind is "text" or "live": the two model families are served in different locations.
+    """
     import os
 
     project = os.environ.get("SHIPGATE_GCP_PROJECT", "").strip()
     region = os.environ.get("SHIPGATE_GCP_REGION", "").strip()
+    if project and region:
+        region = live_location() if kind == "live" else text_location()
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if project:
         if not region:
