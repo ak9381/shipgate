@@ -1,6 +1,6 @@
 # Ship Gate handover
 
-Written 2 Dec 2026 (Asia/Calcutta) so the owner can carry on in Claude Code with no other context. Everything here was read from the code, the tests and a local run on that day. Where something is unknown it says so.
+Written 2 Dec 2026 (Asia/Calcutta) so the owner can carry on with no other context. Everything here was read from the code, the tests and a local run on that day. Where something is unknown it says so.
 
 Start here, then read `SETUP.md` (run and deploy) and `docs/handover/ALL.md` (the eight design docs in one file).
 
@@ -10,15 +10,30 @@ Ship Gate is a voice gate for installs and releases. You say "ship demo-payments
 
 Event: Build with Google Gemini (Hack2skill), problem statement 04, Real-World Voice AI. Team Ship Gate, solo. **Prototype and a 1 to 2 minute demo video are due Sun 6 Dec 2026, 11:59 PM IST.** See `HACKATHON-RULES.md`.
 
-## Current state (2 Dec 2026)
+## Current state (3 Dec 2026, 00:10 IST)
 
 - Public repo: `ak9381/shipgate` on GitHub, branch `main`. No licence file, on purpose (see open decisions).
-- Last code commit: `de46ddf` ("Add /api/v1/health, since Cloud Run reserves /healthz on run.app URLs"). Before it: `adee225` (demo fixture and price file in the image, honour PORT) and `32ce6f8` (initial public snapshot). The handover pack is a later commit that changes no code.
-- Tests: **122 passed** (`cd ship-gate/backend && uv run pytest`, about 6 seconds), run again on 2 Dec.
-- Backend is on Cloud Run: service `ship-gate`, project `ship-gate`, region `us-central1`, revision `ship-gate-00001-7rp`, built from `adee225`. It runs `SHIPGATE_LLM=fake`, min 0 and max 2 instances, unauthenticated.
-- The console (Vite) and the phone app (Expo) are **not deployed**. They run locally. Neither is wired to the Cloud Run URL out of the box (see SETUP.md).
-- No GitHub Actions run has happened. `gh api repos/ak9381/shipgate/actions/runs` reported 0 runs on 2 Dec.
-- A private dev mirror exists on Cursor Origin. It may be ahead of or behind the public repo. Check with an Origin compare before you assume either way. The public repo is the one to work from.
+- Last commit: `a00bd7f` ("Package eval harness (51 real npm cases), sharper detection, CI path, console fixes").
+- Tests: **402 passed** (`cd ship-gate/backend && uv run pytest`, about 15 seconds), run on 3 Dec.
+- Deployed on Cloud Run: service `ship-gate`, project `ship-gate`, region `us-central1`, unauthenticated. URL: https://ship-gate-387831123481.us-central1.run.app. One URL serves the API, the console at `/` and the phone page at `/phone`. Health is `/api/v1/health`.
+- The running revision was built from `b4dc7e8`, so it is behind `main`. On 3 Dec `/api/v1/eval/latest` answered 404 there. Redeploy `main` to serve the eval scorecard.
+- The service runs `SHIPGATE_LLM=gemini` with the Gemini reviewer and the Live relay flag on. Health on 3 Dec: `llm: gemini`, `reviewer_label: gemini-reviewer`, `live_enabled: true`, `live_sessions_started: 0`.
+
+Verified on Cloud Run:
+
+- Gemini text investigation: `ship demo-payments` on live `esbuild@0.28.2` returned a Gemini report from `gemini-3.8-flash`, Vertex location `global` (3 Dec). The gate held, as policy requires.
+- Cloud Logging audit sink: hash-chained entries written to log `shipgate-audit` (3 Dec).
+- Live npm registry and OSV.dev lookups (2 Dec).
+- Package eval: 51 of 51 on real npm packages. Live run on 2 Dec (`ship-gate/eval/results/2026-12-02-live.md`); the tests replay the recordings offline.
+
+Not yet done:
+
+- A real Gemini Live voice session with a person. The relay and five tools are built and tested with a fake session only.
+- A GitHub Actions run against the live service. `.github/workflows/ship-gate-release.yml` has never run. It needs the repo variable `SHIPGATE_API_URL` and the secret `SHIPGATE_CI_HMAC_SECRET`.
+- Measured latency per voice turn and measured cost per decision. The cost model in `ship-gate/docs/unit-economics.md` is labelled ASSUMPTION.
+- The demo video.
+
+The sections below were written on 2 Dec at commit `de46ddf` and have not been revised. These points in them are out of date: the stubbed table rows for Model, Reviewer, Governance, Phone voice and Gemini Live relay; known bugs 2, 9 and 11; the "Real Gemini switch" open decision; and the test count of 122. Bugs 3 (state in memory), 4 (silence timer on Cloud Run) and 5 (no auth on the API) still apply to the deployed service. The phone is now the web page at `/phone`, not the Expo app.
 
 ## What works (real code, tested)
 

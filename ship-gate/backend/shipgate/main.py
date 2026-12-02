@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from shipgate import engine
 from shipgate.config import advisory_mode, llm_mode, provider_label
+from shipgate.limits import RateLimitMiddleware
 from shipgate.llm import startup_banner
 from shipgate.store import store
 from shipgate.tools import adk_registration
@@ -39,6 +40,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Ship Gate", version="0.1.0", lifespan=lifespan)
+# Rate limits sit inside CORS, so a 429 still carries the CORS headers the browser needs to read it.
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -100,6 +103,8 @@ class UtteranceIn(BaseModel):
     speaker: str | None = None
     # Optional phone timing for decision signals: response_ms, speech_ms, marks [[ms, words], ...].
     timing: dict | None = None
+    # "typed" marks a typed answer (no mic). Any other value is ignored and the turn stays "http".
+    channel: str | None = None
 
 
 class HealthIn(BaseModel):
@@ -110,9 +115,11 @@ class HealthIn(BaseModel):
 @app.get("/healthz")
 @app.get("/api/v1/health")
 def healthz() -> dict:
+    from shipgate import limits
     from shipgate import live_relay as live
+    from shipgate import llm as llm_module
     from shipgate import registry_live
-    from shipgate.config import fixture_mutation_allowed
+    from shipgate.config import fixture_mutation_allowed, paid_calls_allowed
     from shipgate.reviewer import reviewer_label
 
     mode = llm_mode()
@@ -128,6 +135,17 @@ def healthz() -> dict:
         "live_voice": live.live_voice(),
         "live_provider_label": "gemini-live" if live.live_enabled() and live.any_live_session() else "off",
         "live_sessions_started": live.sessions_started(),
+        "last_real_gemini_text_call_at": llm_module.last_real_text_call_at(),
+        "caps_remaining": {
+            "paid_text_calls_today": llm_module.calls_remaining_today() if paid_calls_allowed() else 0,
+            "paid_text_calls_per_day": llm_module.max_calls(),
+            "live_seconds_today": live.seconds_remaining_today() if live.live_enabled() else 0,
+            "live_seconds_per_day": live.max_seconds_day(),
+            "live_seconds_per_session": live.max_seconds(),
+            "day": limits.utc_day(),
+            "resets": "00:00 UTC",
+        },
+        "limits": limits.public_limits(),
         "advisory_mode": advisory_mode(),
         "registry_live": registry_live.enabled(),
         "demo_package": registry_live.demo_package() if registry_live.enabled() else "",
@@ -473,16 +491,31 @@ async def utterance(session_id: str, request: Request) -> dict:
     identified = principal_from(request.headers)
     from shipgate.decision_signals import note_utterance
 
-    note_utterance(session_id, body.text, body.timing, channel="http")
+    channel = "typed" if body.channel == "typed" else "http"
+    note_utterance(session_id, body.text, body.timing, channel=channel)
     result = engine.speak(
         session_id,
         body.text,
         body.artefact_sha256,
         body.scripted_intent,
+        channel=channel,
         speaker=identified.get("principal") or None,
     )
     if result.get("reason") == "unknown session":
         raise HTTPException(status_code=404, detail="unknown session")
+    if channel == "typed":
+        # Same rules as speech. The audit says the last answer was typed, so no screen can show it as voice.
+        session = store.get_session(session_id)
+        if session is not None:
+            store.append_event(
+                session.gate_id,
+                "voice.typed",
+                {"intent": result.get("intent") or "", "accepted": result.get("accepted") is True},
+                engine._now(),
+            )
+            gate = store.get_gate(session.gate_id)
+            if gate is not None:
+                engine._publish_gate(gate)
     return result
 
 
@@ -659,11 +692,14 @@ def tool_widen(
 
 
 @app.post("/api/v1/gates/{gate_id}/fixture/flip-artefact-bit")
-def flip_bit(gate_id: str) -> dict:
+def flip_bit(gate_id: str, request: Request) -> dict:
     from shipgate.config import fixture_mutation_allowed
+    from shipgate.limits import demo_key_ok, demo_key_set
 
     if not fixture_mutation_allowed():
         raise HTTPException(status_code=404, detail="not found")
+    if demo_key_set() and not demo_key_ok(request.headers):
+        raise HTTPException(status_code=403, detail="owner only: the fixture flip needs the demo key")
     result = engine.flip_artefact(gate_id)
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")
@@ -673,9 +709,17 @@ def flip_bit(gate_id: str) -> dict:
 @app.websocket("/ws/live/{session_id}")
 async def live_phone(websocket: WebSocket, session_id: str) -> None:
     """Gemini Live relay. Binary PCM16 16 kHz in, binary PCM16 24 kHz out. No Google credential on the phone."""
-    from shipgate.live_relay import run_relay
+    from shipgate.limits import check
+    from shipgate.live_relay import live_enabled, run_relay
 
     await websocket.accept()
+    if live_enabled():
+        peer = websocket.client.host if websocket.client else None
+        allowed, message, _retry = check("live", websocket.headers, peer)
+        if not allowed:
+            await websocket.send_json({"type": "error", "code": "cap", "text": message})
+            await websocket.close()
+            return
     try:
         await run_relay(websocket, session_id)
     except WebSocketDisconnect:
@@ -740,16 +784,22 @@ async def voice_ws(websocket: WebSocket, session_id: str) -> None:
                     await websocket.send_json({"type": "error", "text": "unknown message"})
                 else:
                     from shipgate.decision_signals import note_utterance
+                    from shipgate.limits import check
 
-                    note_utterance(session_id, message.get("text") or "", message.get("timing"), channel="voice-websocket")
-                    result = engine.speak(
-                        session_id,
-                        message.get("text") or "",
-                        message.get("artefact_sha256"),
-                        message.get("scripted_intent") or (message.get("decision") if kind == "scripted" else None),
-                        channel="voice-websocket",
-                    )
-                    await websocket.send_json({"type": "decision", **result})
+                    peer = websocket.client.host if websocket.client else None
+                    allowed, limited, _retry = check("voice", websocket.headers, peer)
+                    if not allowed:
+                        await websocket.send_json({"type": "error", "code": "rate_limited", "text": limited + " Gate stays held."})
+                    else:
+                        note_utterance(session_id, message.get("text") or "", message.get("timing"), channel="voice-websocket")
+                        result = engine.speak(
+                            session_id,
+                            message.get("text") or "",
+                            message.get("artefact_sha256"),
+                            message.get("scripted_intent") or (message.get("decision") if kind == "scripted" else None),
+                            channel="voice-websocket",
+                        )
+                        await websocket.send_json({"type": "decision", **result})
             if outgoing in done:
                 await websocket.send_json(outgoing.result())
     except WebSocketDisconnect:

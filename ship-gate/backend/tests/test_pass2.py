@@ -345,7 +345,7 @@ def test_economics_doc_matches_the_api():
     import re
 
     assert re.search(r"roi|saving|seat|payback", blob, re.I) is None
-    assert "2.20875" in doc and "0.220875" in doc and "2.34" in doc and "0.234" in doc
+    assert "1.6021875" in doc and "0.16021875" in doc and "1.741875" in doc and "0.04066875" in doc
 
 
 def _gz(files: dict[str, bytes]) -> bytes:

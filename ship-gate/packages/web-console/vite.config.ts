@@ -14,6 +14,9 @@ export default defineConfig({
       "/api": { target: "http://127.0.0.1:8741", changeOrigin: true },
       "/healthz": { target: "http://127.0.0.1:8741", changeOrigin: true },
       "/ws": { target: "http://127.0.0.1:8741", ws: true, changeOrigin: true },
+      // The tour embeds the phone page in an iframe, same origin.
+      "/phone": { target: "http://127.0.0.1:8741", changeOrigin: true },
+      "/static": { target: "http://127.0.0.1:8741", changeOrigin: true },
     },
   },
   preview: {

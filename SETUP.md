@@ -67,7 +67,7 @@ EXPO_PUBLIC_SHIPGATE_API=http://127.0.0.1:8741 npx expo start --web
 
 ```bash
 cd ship-gate/backend
-uv run pytest          # 122 passed, about 6 seconds
+uv run pytest          # 402 passed on 3 Dec, about 15 seconds
 ```
 
 Other scripts (from `ship-gate/`, with the backend not already on port 8766):
@@ -92,15 +92,18 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | `SHIPGATE_REVIEWER` | unset (fake reviewer) | `gemini` switches the reviewer to Vertex. Needs paid calls, a project and a region, else it asks a follow-up and calls nothing. |
 | `SHIPGATE_GCP_PROJECT`, `SHIPGATE_GCP_REGION` | unset | Vertex project and region. The reviewer also accepts `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`. Cloud Run does not set these for you. |
 | `GEMINI_API_KEY` | unset | Developer API key, used if no project is set. Prefer Vertex. |
-| `SHIPGATE_GEMINI_MODEL` | `gemini-3.8-flash` | Model id for `generate_content`. Not confirmed on Vertex. |
-| `SHIPGATE_MAX_CALLS` | `8` | Per-process cap on investigation calls. Does not cover the reviewer. |
-| `SHIPGATE_MAX_TOKENS` | `50000` | Per-process token cap, same coverage. |
+| `SHIPGATE_GEMINI_MODEL` | `gemini-3.8-flash` | Model id for `generate_content`. Verified on Cloud Run through Vertex AI on 3 Dec 2026, location `global` (see Model locations at the end). |
+| `SHIPGATE_MAX_CALLS` | `8` | Paid text calls per process per UTC day, shared by the investigator and the Gemini reviewer. Over the cap the gate holds. The deployed service sets 200. |
+| `SHIPGATE_MAX_TOKENS` | `50000` | Text tokens per process per UTC day, same coverage. |
 | `SHIPGATE_LIVE` | unset (off) | `gemini` turns on the Gemini Live relay at `/ws/live/{session_id}`. Also needs `SHIPGATE_ALLOW_PAID_CALLS=1`. Independent of `SHIPGATE_LLM`. Uses Vertex with `SHIPGATE_GCP_PROJECT` and `SHIPGATE_GCP_REGION` and Application Default Credentials (falls back to `GEMINI_API_KEY` only if no project is set). |
 | `SHIPGATE_LIVE_MODEL` | `gemini-3.8-live` | Live model id. Not yet confirmed by a real call from this code. |
 | `SHIPGATE_LIVE_VOICE` | `Despina` | Prebuilt voice name. `none` leaves it to the model. |
 | `SHIPGATE_LIVE_LANGUAGE` | `en-IN` | Speech language code. `none` leaves it to the model. |
 | `SHIPGATE_LIVE_MAX_SECONDS` | `180` | Each Live session closes after this many seconds. The gate stays as it was. |
 | `SHIPGATE_LIVE_MAX_SESSIONS` | `20` | Live sessions allowed per process (counted from process start, not concurrent). Then the socket refuses. |
+| `SHIPGATE_LIVE_MAX_SECONDS_DAY` | `1800` | Gemini Live seconds allowed per UTC day across all sessions. When spent, the relay refuses with code cap and the phone falls back to browser speech. |
+| `SHIPGATE_DEMO_KEY` | unset | Owner key for recordings. Requests with header `X-Shipgate-Demo-Key` skip the per address limits (global caps still apply) and may flip the demo fixture. Never logged. Set it from Secret Manager. |
+| `SHIPGATE_RL_*` | see `shipgate/limits.py` | Per address limits: mutate 6 a minute and 60 a day, gate 20 and 300, voice 30 and 600, live 3 per 10 minutes and 20 a day. GET routes are never limited. |
 
 **Behaviour**
 
@@ -181,13 +184,13 @@ gcloud run deploy ship-gate \
   --max-instances=2
 ```
 
-This is the command that worked in Cloud Shell for revision `ship-gate-00001-7rp`. Notes:
+This is the command that made the first revision (`ship-gate-00001-7rp`, 2 Dec). It starts the service on the stub model. The service has been redeployed since: as of 3 Dec 2026 it runs at https://ship-gate-387831123481.us-central1.run.app with Gemini switched on (next sections), and serves the console at `/` and the phone page at `/phone`. To redeploy without losing the Gemini, Live and audit sink settings, leave out `--set-env-vars`. Notes:
 
 - For a demo, use `--max-instances=1`. State is in memory (HANDOVER.md, known bug 3).
 - `--set-env-vars` replaces the whole set. To add one variable later, use `--update-env-vars`.
-- The Dockerfile copies `backend`, `config` and `fixtures`, installs the backend, and runs uvicorn on `${PORT:-8080}`. The demo fixture and price file must stay in the image.
+- The Dockerfile builds the web console, copies `backend`, `config`, `fixtures` and `eval/results`, installs the backend with the `gemini` and `audit` extras, and runs uvicorn on `${PORT:-8080}`. One URL serves the API, the console at `/` and the phone page at `/phone`. The demo fixture and price file must stay in the image.
 - Find the URL: `gcloud run services describe ship-gate --region=us-central1 --format='value(status.url)'`. Call it `<SERVICE_URL>` below.
-- Cloud Run reserves `/healthz` on `run.app` URLs. Use `/api/v1/health`. It exists from commit `de46ddf`, which is not deployed yet. Redeploy to get it.
+- Cloud Run reserves `/healthz` on `run.app` URLs. Use `/api/v1/health`. It is deployed and answered 200 on 3 Dec 2026.
 - Live OpenAPI: `<SERVICE_URL>/openapi.json`. Docs: `<SERVICE_URL>/docs`.
 
 Smoke test after a deploy:
@@ -200,14 +203,14 @@ curl -s <SERVICE_URL>/api/v1/governance/enterprise
 
 ### Switching on real Gemini (needs the owner's okay, inside the cap)
 
-Not done yet. Before you do it, fix HANDOVER.md bugs 6 and 7. Then:
+Done on 3 Dec 2026: a Gemini investigation on the live `esbuild@0.28.2` release line returned from `gemini-3.8-flash` on Vertex AI. The switch is:
 
 ```bash
 gcloud run services update ship-gate --region=us-central1 --max-instances=1 \
   --update-env-vars=SHIPGATE_LLM=gemini,SHIPGATE_ALLOW_PAID_CALLS=1,SHIPGATE_REVIEWER=gemini,SHIPGATE_GCP_PROJECT=ship-gate,SHIPGATE_GCP_REGION=us-central1
 ```
 
-The Cloud Run service account also needs permission to call Vertex AI (the usual role is `roles/aiplatform.user`; check this). Confirm the model id exists in the region first. Roll back with `SHIPGATE_LLM=fake`.
+The Cloud Run service account also needs permission to call Vertex AI (the usual role is `roles/aiplatform.user`; check this). The text model is not served in `us-central1`; the code calls it at `SHIPGATE_GEMINI_LOCATION` (default `global`, see Model locations at the end). Roll back with `SHIPGATE_LLM=fake`.
 
 ### Switching on Gemini Live (owner approved, hard cap Rs 500 from the credit)
 
@@ -259,6 +262,8 @@ Local dry run against a local API: `SHIPGATE_API_URL=http://127.0.0.1:8741 pytho
 
 ## 6. Run the demo from scratch
 
+On Cloud Run nothing needs to be started: open https://ship-gate-387831123481.us-central1.run.app for the console and `/phone` on the same URL for the phone page. There `ship demo-payments` reads the live npm package `esbuild@0.28.2`, and the bit flip route is off.
+
 Local, about two minutes:
 
 ```bash
@@ -266,20 +271,19 @@ Local, about two minutes:
 cd ship-gate/backend && SHIPGATE_ALLOW_FIXTURE_MUTATION=1 uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741
 # terminal 2
 cd ship-gate/packages/web-console && npm install && npm run dev      # then open http://127.0.0.1:8742
-# terminal 3 (phone, in Chrome)
-cd ship-gate/packages/mobile-expo && npm install && npx expo start --web
+# phone: no third terminal. Open http://127.0.0.1:8741/phone in Chrome (the backend serves the phone page).
 ```
 
 1. In the console, type `ship demo-payments` and press **Ask the phone**. Or `curl -s -X POST http://127.0.0.1:8741/api/v1/talk -H 'content-type: application/json' -d '{"text":"ship demo-payments"}'`.
-2. The fixture is package `lodahs` 9.9.9 (new publish, install script, new publisher, a near miss of `lodash`) on service `demo-payments`, image digest `sha256:` followed by 64 `c`. The gate opens as `awaiting` with decision `hold`. The phone prompt says why and reads the artefact hash.
+2. The fixture is the fictional package `tzdata-lite` 1.0.0 (published under 72 hours ago, runs a postinstall script) on service `demo-payments`. `install lodahs` opens the lookalike line instead, which no spoken reason can clear. The gate opens as `awaiting` with decision `hold`. The phone prompt says why and reads the artefact hash.
 3. Say "go". It is refused: `reviewer has not passed`.
 4. Say a vague reason ("just needed it"). The fake reviewer asks a follow-up.
 5. Say a reason that names the package, accepts the risk, and lists every risky rule id the prompt read out. Verdict `pass`.
 6. Say "go" with the artefact hash. It is accepted and bound. Then call the ship tool, which the phone app does for you: `POST /api/v1/gates/{gate_id}/tools/ship` with header `X-Shipgate-Voice-Session: {session_id}`. Status becomes `rolling_out` at 10 percent.
 7. For the bit-flip proof, call `POST /api/v1/gates/{gate_id}/fixture/flip-artefact-bit` after the go and before ship (needs `SHIPGATE_ALLOW_FIXTURE_MUTATION=1`). The ship call returns 409 `artefact hash changed` and the gate becomes `rejected`.
-8. Look at the console: latency panel (n goes from 0 to 1 after a completed run), governance view (`Gemini Enterprise-ready`, not integrated), cost meter (blank prices), audit chain.
+8. Look at the console: latency panel (n goes from 0 to 1 after a completed run), the Proof view (audit chain, and Cloud Logging entry ids when the sink is on), and the Judges’ asks view (cost model labelled ASSUMPTION until a measured run exists).
 
-A scripted run of steps 1 to 7 against the in-process app (FastAPI test client, fake model) was checked on 2 Dec: go before review refused, vague answer refused, the full-id answer passed, go bound, ship accepted (200, `rolling_out`), and with a flipped bit the ship call returned 409. I did not run these steps against the Cloud Run URL, a browser, or a phone.
+A scripted run of steps 1 to 7 against the in-process app (FastAPI test client, fake model) was checked on 2 Dec: go before review refused, vague answer refused, the full-id answer passed, go bound, ship accepted (200, `rolling_out`), and with a flipped bit the ship call returned 409. On Cloud Run, the Gemini text investigation, the Cloud Logging sink and the live npm and OSV lookups were verified by 3 Dec. Not yet run there: a Gemini Live voice session with a person, and the GitHub Actions release workflow.
 
 ### Model locations (checked 2 Dec 2026 in the Gemini Enterprise Agent Platform model docs)
 

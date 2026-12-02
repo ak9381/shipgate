@@ -42,11 +42,53 @@ def timeout_options() -> dict:
     return {"http_options": {"timeout": request_timeout_ms()}}
 
 
+_DAY = {"day": "", "last_real_text_at": None}
+
+
 def reset_budget() -> None:
     global _calls, _tokens
     _calls = 0
     _tokens = 0
+    _DAY["day"] = ""
+    _DAY["last_real_text_at"] = None
     MEASURED.clear()
+
+
+def _roll_day() -> None:
+    """The call and token caps count per process per UTC day. A new UTC day starts from zero."""
+    global _calls, _tokens
+    from shipgate.limits import utc_day
+
+    today = utc_day()
+    if _DAY["day"] != today:
+        _DAY["day"] = today
+        _calls = 0
+        _tokens = 0
+
+
+def max_calls() -> int:
+    return _limit("SHIPGATE_MAX_CALLS", 8)
+
+
+def calls_remaining_today() -> int:
+    _roll_day()
+    return max(0, max_calls() - _calls)
+
+
+def note_real_text_call(client) -> None:
+    """Called after a text reply came back. Only a real google-genai client sets the time."""
+    try:
+        from google import genai
+    except ImportError:
+        return
+    if isinstance(client, genai.Client):
+        from datetime import datetime, timezone
+
+        _DAY["last_real_text_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def last_real_text_call_at() -> str | None:
+    return _DAY["last_real_text_at"]
 
 
 def _limit(name: str, default: int) -> int:
@@ -60,8 +102,9 @@ def _limit(name: str, default: int) -> int:
 def reserve_call() -> None:
     """Count a call before any client is built. Over the cap, do not dial."""
     global _calls
-    if _calls >= _limit("SHIPGATE_MAX_CALLS", 8):
-        raise PaidCallsDisabled("per-run call cap reached. The API was not contacted.")
+    _roll_day()
+    if _calls >= max_calls():
+        raise PaidCallsDisabled("daily call cap reached (SHIPGATE_MAX_CALLS per UTC day). The API was not contacted.")
     _calls += 1
 
 
@@ -131,9 +174,10 @@ def _usage_tokens(response: object) -> tuple[int, int]:
 
 def record_usage(model: str, transport: str, incoming: int, outgoing: int) -> None:
     global _tokens
+    _roll_day()
     _tokens += incoming + outgoing
     if _tokens > _limit("SHIPGATE_MAX_TOKENS", 50000):
-        raise PaidCallsDisabled("per-run token cap reached. Further calls will not be made.")
+        raise PaidCallsDisabled("daily token cap reached (SHIPGATE_MAX_TOKENS per UTC day). Further calls will not be made.")
     MEASURED.append(
         {
             "model": model,
@@ -166,6 +210,7 @@ def call_gemini(evidence_text: str, draft: str) -> str:
         raise ModelFailed(f"model failed ({type(exc).__name__}). Fail closed.") from exc
     incoming, outgoing = _usage_tokens(response)
     record_usage(model, transport, incoming, outgoing)
+    note_real_text_call(client)
     return str(getattr(response, "text", "") or "")
 
 

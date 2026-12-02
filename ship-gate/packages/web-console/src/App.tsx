@@ -28,6 +28,7 @@ import {
 import { SplitFlap } from "./SplitFlap";
 import { ApproversView, certaintyWord } from "./Signals";
 import { JudgesView } from "./Judges";
+import { Tour, type FlipResult } from "./Tour";
 
 type Chain = { ok?: boolean; count?: number; note?: string; unverified_count?: number };
 type SourceLatency = { source: string; n: number; median_ms: number | null; p95_ms: number | null; label?: string; measured_by?: string };
@@ -78,15 +79,58 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "board", label: "Board" },
   { id: "approvers", label: "Approvers" },
   { id: "proof", label: "Proof" },
-  { id: "replica", label: "Replica" },
-  { id: "judges", label: "Judges asked" },
+  { id: "replica", label: "Without Ship Gate" },
+  { id: "judges", label: "Judges’ asks" },
 ];
 
 const BOARD_ROWS = 6;
+/* The tour opens the demo line: esbuild read live from npm when the registry is live, else the fixture. */
+const TOUR_LINE = "ship demo-payments";
 
-function focusFromUrl(): boolean {
-  const value = new URLSearchParams(window.location.search).get("focus");
+function flagFromUrl(name: string): boolean {
+  const value = new URLSearchParams(window.location.search).get(name);
   return value === "1" || value === "true";
+}
+
+function setUrlFlag(name: string, on: boolean) {
+  try {
+    const url = new URL(window.location.href);
+    if (on) url.searchParams.set(name, "1");
+    else url.searchParams.delete(name);
+    window.history.replaceState(null, "", url);
+  } catch {
+    /* The URL is a convenience only. */
+  }
+}
+
+/* The demo key is never in the URL. The owner can set it in this tab's session storage for a recording. */
+function demoKeyHeader(): Record<string, string> | undefined {
+  try {
+    const key = window.sessionStorage.getItem("shipgate-demo-key");
+    return key ? { "X-Shipgate-Demo-Key": key } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const VIDEO_URL = String(import.meta.env.VITE_SHIPGATE_VIDEO_URL ?? "").trim();
+
+function Intro({ videoUrl, onTry }: { videoUrl: string; onTry: () => void }) {
+  return (
+    <section className="intro" aria-label="What this is">
+      <p className="intro-line">Ship Gate holds a release until the approver says why, out loud, and binds their yes to the exact build.</p>
+      <div className="intro-actions">
+        <button type="button" className="btn btn-primary" onClick={onTry}>
+          Try it
+        </button>
+        {videoUrl ? (
+          <a className="link intro-video" href={videoUrl} target="_blank" rel="noreferrer">
+            Watch the 90 s video
+          </a>
+        ) : null}
+      </div>
+    </section>
+  );
 }
 
 function newestFirst(gates: Gate[]): Gate[] {
@@ -154,7 +198,9 @@ function BoardRow({
   const shownFlap = flap ?? flapFor(gate);
   const code = flap ? null : refusalCode(gate);
   const chips = findingChips(gate);
-  const band = certaintyWord(gate.signals);
+  /* Certainty comes from speech timing. A typed answer has none, so the board shows no band. */
+  const typedAnswer = (gate.audit_events ?? []).some((event) => event.kind === "voice.typed");
+  const band = typedAnswer ? null : certaintyWord(gate.signals);
   const auto = !flap && isAuto(gate);
   /* The board carries only a check's own headline, and only while it matters (held, blocked or auto). */
   const why = note ?? ((gate.headline || gate.tier?.reason) && (shownFlap.tone === "held" || auto || gate.status === "blocked") ? plainWhy(gate) : "");
@@ -344,7 +390,7 @@ function ReplicaView({ base }: { base: Gate | null }) {
     created_at: base?.created_at,
   };
   return (
-    <section className="replica" aria-label="Replica">
+    <section className="replica" aria-label="Without Ship Gate">
       <p className="replica-note">One tap approval. Simulated. Nothing deployed.</p>
       <section className="board" aria-label="Replica departures">
         <BoardRow
@@ -513,23 +559,36 @@ export default function App() {
     return VIEWS.some((item) => item.id === asked) ? (asked as View) : "board";
   });
   const [now, setNow] = useState(() => Date.now());
-  const [focus, setFocus] = useState(focusFromUrl);
+  const [focus, setFocus] = useState(() => flagFromUrl("focus"));
+  const [tourOpen, setTourOpen] = useState(() => flagFromUrl("tour"));
   const [showAll, setShowAll] = useState(false);
 
   function toggleFocus() {
     setFocus((current) => {
-      const next = !current;
-      try {
-        const url = new URL(window.location.href);
-        if (next) url.searchParams.set("focus", "1");
-        else url.searchParams.delete("focus");
-        window.history.replaceState(null, "", url);
-      } catch {
-        /* The URL is a convenience only. */
-      }
-      return next;
+      setUrlFlag("focus", !current);
+      return !current;
     });
   }
+
+  function openTour() {
+    setTourOpen(true);
+    setFocus(false);
+    setUrlFlag("focus", false);
+    setUrlFlag("tour", true);
+    setView("board");
+  }
+
+  const closeTour = useCallback(() => {
+    setTourOpen(false);
+    setUrlFlag("tour", false);
+  }, []);
+
+  const selectFromTour = useCallback((gateId: string) => {
+    setSelected(gateId);
+    setView("board");
+  }, []);
+
+  const showFromTour = useCallback((next: "proof" | "judges") => setView(next), []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -625,14 +684,22 @@ export default function App() {
     };
   }, [selected]);
 
-  async function openLine(text: string) {
+  async function openLine(text: string): Promise<string | null> {
     setBusy(true);
     setNotice(null);
     try {
       const result = await postJson<{ gate_id?: string; gate?: { id?: string }; automatic?: boolean; detail?: string }>("/api/v1/talk", { text });
       if (!result.ok) {
-        setNotice({ text: result.status === 400 ? "Unknown line. Try demo-payments." : "The gate did not open. Nothing moved.", tone: "bad" });
-        return;
+        setNotice({
+          text:
+            result.status === 400
+              ? "Unknown line. Try demo-payments."
+              : result.status === 429
+                ? result.body?.detail || "Too many requests from this address. Wait a minute."
+                : "The gate did not open. Nothing moved.",
+          tone: "bad",
+        });
+        return null;
       }
       const id = result.body?.gate_id ?? result.body?.gate?.id;
       if (id) setSelected(id);
@@ -643,8 +710,10 @@ export default function App() {
       );
       setView("board");
       await refreshList();
+      return id ?? null;
     } catch {
       setNotice({ text: "Gate API unreachable. Nothing moved.", tone: "bad" });
+      return null;
     } finally {
       setBusy(false);
     }
@@ -674,22 +743,28 @@ export default function App() {
     }
   }
 
-  async function flipBit() {
-    if (!selected) return;
+  async function flipBit(target: string | null = selected): Promise<FlipResult> {
+    if (!target) return { ok: false, status: 0, text: "No gate selected." };
     setBusy(true);
+    let out: FlipResult;
     try {
-      const result = await postJson<{ recomputed?: string }>(`/api/v1/gates/${selected}/fixture/flip-artefact-bit`);
-      setNotice(
-        result.ok
-          ? { text: `As a test, one bit flipped. Build is now ${String(result.body?.recomputed ?? "").slice(0, 8)}.`, tone: "bad" }
-          : { text: "Fixture flip is off on this server.", tone: "bad" },
-      );
+      const result = await postJson<{ recomputed?: string; detail?: string }>(`/api/v1/gates/${target}/fixture/flip-artefact-bit`, undefined, demoKeyHeader());
+      out = result.ok
+        ? { ok: true, status: result.status, text: `As a test, one bit flipped. Build is now ${String(result.body?.recomputed ?? "").slice(0, 8)}.` }
+        : result.status === 403 || result.status === 401 || result.status === 404
+          ? { ok: false, status: result.status, text: "Owner-only on the public link; watch the video." }
+          : result.status === 429
+            ? { ok: false, status: result.status, text: result.body?.detail || "Too many requests from this address. Wait a minute." }
+            : { ok: false, status: result.status, text: "The flip did not happen. Nothing changed." };
+      setNotice({ text: out.text, tone: "bad" });
       await refreshList();
     } catch {
-      setNotice({ text: "Gate API unreachable.", tone: "bad" });
+      out = { ok: false, status: 0, text: "Gate API unreachable." };
+      setNotice({ text: out.text, tone: "bad" });
     } finally {
       setBusy(false);
     }
+    return out;
   }
 
   const listed = gates.find((gate) => gate.id === selected) ?? null;
@@ -716,8 +791,11 @@ export default function App() {
   const rowWhy = shown ? plainWhy(shown) : "";
   const shownLines = focus ? lines.slice(-3).map((item) => (item.text && item.text === rowWhy ? { ...item, text: undefined } : item)) : lines;
 
+  const videoUrl = health?.video_url || VIDEO_URL;
+  const showIntro = !tourOpen && !focus && view === "board" && !flagFromUrl("gate");
+
   return (
-    <div className={`console${focus ? " is-focus" : ""}`}>
+    <div className={`console${focus ? " is-focus" : ""}${tourOpen ? " has-tour" : ""}`}>
       <LabelBar gate={view === "replica" ? null : shown} health={health} replica={view === "replica"} now={now} />
       <header className="topbar">
         <span className="brand">Ship Gate</span>
@@ -729,10 +807,28 @@ export default function App() {
           ))}
         </nav>
         <button type="button" className="focus-toggle" aria-pressed={focus} onClick={toggleFocus} title="One row, big, for screen recording. Also ?focus=1">
-          Video focus
+          Focus
         </button>
-        {focus ? null : <span className="watch">Watch only</span>}
+        {focus ? null : <span className="watch">Desk view (cannot release)</span>}
+        {tourOpen || focus || (showIntro && gates.length === 0) ? null : (
+          <button type="button" className="btn btn-primary btn-small try-it" onClick={openTour}>
+            Try it
+          </button>
+        )}
       </header>
+      {tourOpen ? (
+        <Tour
+          health={health}
+          gates={gates}
+          loaded={!loading && !offline}
+          detail={detail}
+          onClose={closeTour}
+          onOpenRelease={() => openLine(TOUR_LINE)}
+          onFlip={(gateId) => flipBit(gateId)}
+          onSelect={selectFromTour}
+          onShowView={showFromTour}
+        />
+      ) : null}
 
       {view === "approvers" ? (
         <main className="main">
@@ -754,7 +850,8 @@ export default function App() {
       <main className="main">
         {focus ? null : (
           <>
-            <div className="launch">
+            {showIntro ? <Intro videoUrl={videoUrl} onTry={openTour} /> : null}
+            <div className="launch" data-tour="start">
               <form className="release" onSubmit={askPhone}>
                 <label className="release-label" htmlFor="release-line">
                   Release line
@@ -793,10 +890,10 @@ export default function App() {
             </button>
           </div>
         ) : gates.length === 0 ? (
-          <p className="empty">No departures yet. Ask the phone to open one.</p>
+          <p className="empty">{tourOpen ? "No departures yet. Start a release in the tour." : "No departures yet. Press Try it, or ask the phone to open one."}</p>
         ) : (
           <>
-            <section className="board" aria-label="Departures">
+            <section className="board" aria-label="Departures" data-tour="board">
               <div className="board-head" aria-hidden="true">
                 <span>Service</span>
                 <span>Change</span>
@@ -1059,7 +1156,7 @@ export default function App() {
           </button>
           <span className="dock-note">Stop and Pause both ask the approver why.</span>
           {view === "board" && health?.fixture_mutation_enabled === true ? (
-            <button className="btn btn-fixture" type="button" disabled={!selected || busy || offline} onClick={() => void flipBit()}>
+            <button className="btn btn-fixture" type="button" disabled={!selected || busy || offline} onClick={() => void flipBit()} data-tour="flip">
               Demo: flip one bit
             </button>
           ) : null}

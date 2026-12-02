@@ -13,6 +13,11 @@
     "billing_note": "Live API bills every token in the session context window on every turn, so earlier turns are billed again each turn."
   },
   "text_model": "gemini-3.8-flash",
+  "text_from_2027": {
+    "input_usd_per_million": 1.5,
+    "output_usd_per_million": 7.5,
+    "note": "Same page and date as the intro price: Gemini 3.8 Flash from 1 Jan 2027."
+  },
   "text_pricing_note": "Gemini 3.8 Flash introductory price $0.75 input / $3.75 output per 1M tokens through 31 Dec 2026; $1.5 / $7.5 from 1 Jan 2027.",
   "tts_note": "0 because no separate text to speech service is billed: the phone uses the browser's own speech, or Gemini Live audio, which is priced under live.",
   "push_note": "0 because no push service is used: the phone page polls the gate.",

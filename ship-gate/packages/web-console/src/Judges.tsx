@@ -1,4 +1,4 @@
-/* "Judges asked": the three things the judges asked for on the idea, each with live evidence or "not yet".
+/* "Judges’ asks": the three things the judges asked for on the idea, each with live evidence or "not yet".
    Every value comes from an API on this server. Nothing here is typed in by hand. */
 
 import { useEffect, useState } from "react";
@@ -130,7 +130,7 @@ export function JudgesView({
   const econStatus: Status = priced ? "shown" : modelled ? "partly" : "not yet";
 
   return (
-    <section className={`judges${compact ? " is-compact" : ""}`} aria-label="Judges asked">
+    <section className={`judges${compact ? " is-compact" : ""}`} aria-label="Judges’ asks">
       <Card
         ask="Live CI/CD run with measured voice latency"
         answer={

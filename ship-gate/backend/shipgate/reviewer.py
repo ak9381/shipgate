@@ -131,6 +131,7 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
         )
         incoming, outgoing = llm._usage_tokens(response)
         llm.record_usage(model, "vertex-reviewer", incoming, outgoing)
+        llm.note_real_text_call(client)
     except Exception as exc:
         return _reviewer_failed(f"model failed ({type(exc).__name__}). Fail closed.")
     word = str(getattr(response, "text", "") or "").strip().lower()

@@ -1623,7 +1623,7 @@ button:disabled {
   color: var(--muted);
 }
 
-/* ---------- Judges asked ---------- */
+/* ---------- Judges’ asks ---------- */
 .judges {
   display: grid;
   gap: 14px;
@@ -1736,7 +1736,7 @@ button:disabled {
   font-size: 22px;
 }
 
-/* ---------- Video focus mode: one row, big, nothing under the dock ---------- */
+/* ---------- Focus mode: one row, big, nothing under the dock ---------- */
 .console.is-focus {
   --gutter: 24px;
   padding-bottom: 0;
@@ -2040,5 +2040,350 @@ button:disabled {
   .service,
   .details summary::before {
     transition: none;
+  }
+}
+
+/* ---------- Try it: first screen line and guided tour ---------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.try-it {
+  flex: none;
+}
+
+.intro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 24px;
+  margin-bottom: 22px;
+  padding: 18px 20px;
+  border: 1px solid var(--hair);
+  border-radius: 8px;
+  background: var(--well);
+}
+
+.intro-line {
+  flex: 1 1 420px;
+  max-width: 68ch;
+  font-size: 19px;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.intro-actions {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.intro-video {
+  font-size: 15px;
+}
+
+.console.has-tour {
+  --tour-w: 420px;
+  padding-right: var(--tour-w);
+}
+
+.console.has-tour .dock {
+  right: var(--tour-w);
+}
+
+.tour {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--tour-w);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px 20px;
+  overflow-y: auto;
+  background: var(--well);
+  border-left: 1px solid var(--hair);
+  z-index: 3;
+}
+
+.tour-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tour-title {
+  font-stretch: 70%;
+  font-weight: 800;
+  font-size: 22px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.tour-title:focus-visible {
+  outline-offset: 6px;
+}
+
+.tour-x,
+.tour-link {
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--hair);
+  text-underline-offset: 4px;
+}
+
+.tour-x:hover,
+.tour-link:hover {
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+
+.tour-steps {
+  display: grid;
+  gap: 2px;
+}
+
+.tour-step {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.tour-step:hover {
+  color: var(--ink);
+  background: var(--flap);
+}
+
+.tour-step.is-current {
+  color: var(--ink);
+  font-weight: 700;
+  border-color: var(--amber);
+}
+
+.tour-step.is-done {
+  color: var(--ink);
+}
+
+.tour-num {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--hair);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.tour-step.is-done .tour-num {
+  border-color: var(--green);
+  color: var(--green-ink);
+}
+
+.tour-step.is-current .tour-num {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.tour-body {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.tour-line {
+  font-size: 18px;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.tour-chip {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--muted);
+  color: #cfcabd;
+}
+
+.tour-chip-fixture,
+.tour-chip-test {
+  border-style: dashed;
+}
+
+.tour-hint {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.tour-hint q {
+  color: var(--ink);
+}
+
+.tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.tour-actions .btn-fixture {
+  margin-left: 0;
+}
+
+.tour-locked {
+  font-size: 15px;
+  color: var(--ink);
+  padding: 8px 10px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+}
+
+.tour-stuck {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  font-size: 15px;
+}
+
+.tour-note {
+  font-size: 14px;
+  color: var(--green-ink);
+}
+
+.tour-note.is-bad {
+  color: var(--red-ink);
+}
+
+.tour-phone {
+  display: grid;
+  gap: 10px;
+}
+
+.tour-frame {
+  width: 100%;
+  max-width: 380px;
+  height: clamp(440px, 64vh, 720px);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  background: var(--ground);
+}
+
+.tour-qr-box summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.tour-qr-box[open] summary {
+  color: var(--ink);
+  margin-bottom: 10px;
+}
+
+.tour-qr {
+  display: block;
+  width: 168px;
+  height: 168px;
+  margin-bottom: 8px;
+  border-radius: 4px;
+}
+
+.tour-qr-box .link {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.tour-typed form {
+  display: grid;
+  gap: 8px;
+}
+
+.tour-typed-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.tour-typed-row {
+  display: flex;
+  gap: 8px;
+}
+
+.tour-typed-row .release-input {
+  flex: 1;
+  height: 38px;
+  font-size: 14px;
+}
+
+.tour-fine {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tour-nav {
+  position: sticky;
+  bottom: -20px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: auto -20px -20px;
+  padding: 12px 20px;
+  background: var(--well);
+  border-top: 1px solid var(--hair);
+}
+
+/* The tour's current target on the board. Amber marks only the current step. */
+:root[data-tour-step="start"] [data-tour="start"],
+:root[data-tour-step="board"] [data-tour="board"] .row.is-selected,
+:root[data-tour-step="flip"] [data-tour="flip"],
+:root[data-tour-step="phone"] .tour-frame {
+  outline: 2px solid var(--amber);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+@media (max-width: 1100px) {
+  .console.has-tour {
+    padding-right: 0;
+  }
+
+  .console.has-tour .dock {
+    right: 0;
+  }
+
+  .tour {
+    position: static;
+    width: auto;
+    border-left: 0;
+    border-bottom: 1px solid var(--hair);
+  }
+
+  .tour-frame {
+    height: 560px;
   }
 }

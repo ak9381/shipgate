@@ -397,6 +397,15 @@ export function conversation(gate: Gate, replays: Replay[]): Line[] {
       case "fixture.bitflip":
         lines.push({ id, who: "Desk", act: "flipped one bit, as a test", tag: "test", tone: "held" });
         break;
+      case "voice.typed": {
+        /* The answer before this marker was typed, not spoken. Label it so no screen shows it as voice. */
+        for (let index = lines.length - 1; index >= 0; index--) {
+          if (lines[index].who !== "You") continue;
+          if (lines[index].whoNote !== "typed") lines[index] = { ...lines[index], whoNote: "typed" };
+          break;
+        }
+        break;
+      }
       case "tool.rejected":
       case "tool.refused": {
         const reason = String(body.reason ?? "");
@@ -519,6 +528,7 @@ const PAST: Record<string, string> = {
   "page.pushed": "Page logged",
   "review.record": "Record written",
   "fixture.bitflip": "Bit flipped",
+  "voice.typed": "Answer was typed",
   "tool.rejected": "Release refused",
   "tool.refused": "Release refused",
   "tool.go": "Rollout started",

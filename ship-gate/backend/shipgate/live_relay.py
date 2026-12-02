@@ -47,7 +47,7 @@ ERROR_TEXT = "model failed. Gate stays held."
 PROVIDER = "gemini-live"
 GO_WORDS = ("go", "confirm", "ship", "haan", "kar do", "karo", "chalao", "approve")
 
-_STATE: dict = {"started": 0, "succeeded": False, "active": set()}
+_STATE: dict = {"started": 0, "succeeded": False, "active": set(), "day": "", "seconds_used": 0.0}
 
 
 # Switches
@@ -96,6 +96,42 @@ def max_sessions() -> int:
     return int(_number("SHIPGATE_LIVE_MAX_SESSIONS", 20))
 
 
+def max_seconds_day() -> float:
+    """Live seconds allowed per UTC day across all callers. Each session reserves its time up front."""
+    return _number("SHIPGATE_LIVE_MAX_SECONDS_DAY", 1800)
+
+
+def _roll_day() -> None:
+    from shipgate.limits import utc_day
+
+    today = utc_day()
+    if _STATE["day"] != today:
+        _STATE["day"] = today
+        _STATE["seconds_used"] = 0.0
+
+
+def seconds_remaining_today() -> float:
+    _roll_day()
+    return max(0.0, round(max_seconds_day() - float(_STATE["seconds_used"]), 3))
+
+
+def reserve_seconds() -> float:
+    """Reserve up to one session's time from today's budget. 0 means the day is spent."""
+    remaining = seconds_remaining_today()
+    if remaining < min(1.0, max_seconds()):
+        return 0.0
+    allotted = min(max_seconds(), remaining)
+    _STATE["seconds_used"] = float(_STATE["seconds_used"]) + allotted
+    return allotted
+
+
+def release_seconds(allotted: float, used: float) -> None:
+    """Give back the unused part of a reservation."""
+    _roll_day()
+    refund = max(0.0, allotted - max(0.0, used))
+    _STATE["seconds_used"] = max(0.0, float(_STATE["seconds_used"]) - refund)
+
+
 def sessions_started() -> int:
     return int(_STATE["started"])
 
@@ -109,6 +145,8 @@ def reset_live_state() -> None:
     _STATE["started"] = 0
     _STATE["succeeded"] = False
     _STATE["active"] = set()
+    _STATE["day"] = ""
+    _STATE["seconds_used"] = 0.0
 
 
 def relay_status() -> dict:
@@ -406,6 +444,7 @@ class LiveRelay:
         self.live = None
         self.gate_id = ""
         self.started_at = time.monotonic()
+        self.allotted = max_seconds()
         # Loudness, pitch and pause aggregates for decision signals. Never keeps the audio.
         from shipgate.decision_signals import VoiceMeter
 
@@ -456,6 +495,13 @@ class LiveRelay:
             await self.send_json({"type": "error", "code": "cap", "text": "Live session cap reached. Gate stays held."})
             self._audit("live.refused", {"reason": "session cap", "cap": max_sessions()})
             return
+        allotted = reserve_seconds()
+        if allotted <= 0:
+            await self.send_json({"type": "error", "code": "cap", "text": "Daily Live voice limit reached. Gate stays held."})
+            self._audit("live.refused", {"reason": "daily seconds cap", "cap_seconds": max_seconds_day()})
+            return
+        self.allotted = allotted
+        self.started_at = time.monotonic()
         _STATE["started"] += 1
         _STATE["active"].add(self.session_id)
         reason = "ended"
@@ -486,6 +532,7 @@ class LiveRelay:
                 pass
         finally:
             _STATE["active"].discard(self.session_id)
+            release_seconds(self.allotted, time.monotonic() - self.started_at)
             gate = self._gate()
             self._audit(
                 "live.closed",
@@ -495,7 +542,7 @@ class LiveRelay:
     async def _pump(self) -> str:
         phone = asyncio.create_task(self._from_phone())
         model = asyncio.create_task(self._from_model())
-        done, pending = await asyncio.wait({phone, model}, timeout=max_seconds(), return_when=asyncio.FIRST_COMPLETED)
+        done, pending = await asyncio.wait({phone, model}, timeout=self.allotted, return_when=asyncio.FIRST_COMPLETED)
         for task in pending:
             task.cancel()
         for task in pending:
@@ -504,7 +551,7 @@ class LiveRelay:
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
         if not done:
-            await self.send_json({"type": "closed", "reason": "time cap", "max_seconds": max_seconds()})
+            await self.send_json({"type": "closed", "reason": "time cap", "max_seconds": self.allotted})
             return "time cap"
         task = done.pop()
         error = task.exception()

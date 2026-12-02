@@ -1,56 +1,117 @@
 # Ship Gate
 
-Ship Gate is one product. You say "ship <service>". It runs the install checklist, holds the change, and pages the phone with why. A reviewer checks the spoken reason before a confirm counts, and that confirm is bound to the build digest. Google Cloud is the plumbing underneath: Cloud Deploy, Binary Authorization, and Cloud Logging. The install gate is the headline. Every change is voiced. Nothing auto-passes. Silence keeps it held. This tree is not deployed.
+**Your release waits for your spoken reason, and your yes only counts for those exact bytes.**
 
-Owner: Akash K Raju. Prototype target: Sunday 6 Dec 2026, 11:59 PM IST.
+Ship Gate is for the on call approver who is away from the desk, on a phone, speaking English or Hinglish. A risky change is held. The phone says why. A spoken "go" counts only after a reviewer accepts the spoken reason, and only for the build digest that was read out.
 
-The tree the design describes as `ship-gate/` is the `ship-gate/` directory in this repository. The two-minute words are in `ship-gate/docs/demo-script.md`. The commands a person would run later are in `ship-gate/docs/go-live.md`. They were not run here.
+Entry for Build with Google Gemini, problem statement 04, Real World Voice AI. State of this page: 3 Dec 2026, 00:10 IST.
 
-## What is real
+## Try it
 
-- The FastAPI gate, hash-chained audit log, in-memory tarball scan, metadata triage, phantom-URL checks, evidence bundle, citation check, and voice state machine.
-- PATH shims for `npm` and `npx` that resolve with `npm --dry-run --json --ignore-scripts`, ask the gate, and install only on an exact `allow`. If the API is down, resolution fails, or the decision is anything else, nothing is installed.
-- A Vite console that can stop or pause. It cannot release.
-- An Expo phone screen where hold, allow once, swap, go, widen, and silence are decided. Desktop stop and desktop pause both make the phone ask why. Pause still freezes the rollout.
-- A payments demo, local CI scripts, and an end-to-end harness. Timings in the harness are from the fake model.
+* **Live link:** https://ship-gate-387831123481.us-central1.run.app
+* **Demo video:** [VIDEO URL]
 
-## What is fake
+What to click:
 
-`SHIPGATE_LLM` defaults to `fake`. Logs, `/healthz`, and the console say **fake-LLM**. That provider is a deterministic local function. It is not Gemini, not Gemini Live, and not a stand-in that we describe as live.
+1. Open the link in Chrome on a laptop. This is the console. Press **Try it** for the guided tour. You can also leave `ship demo-payments` in the box and press **Ask the phone**. A held gate opens with the findings.
+2. Open `/phone` in Chrome on an Android phone, or in Chrome on the same laptop. Allow the microphone. The page says why the release is held and asks why you need it.
+3. Say a reason. Then say "go" with the first characters of the hash. A bare "go" with no accepted reason is refused.
 
-`google-genai` is an optional extra. `generate_content` uses the verified name `gemini-3.8-flash` and is not a Live session: `live_gemini` stays false. Paid calls stay off unless `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. This build sets neither, and it does not call a paid endpoint. If Gemini is selected without paid calls, the gate fail-closes and labels the result `gemini-disabled`.
+What is live and what is fixture at the link:
 
-`google-adk` is an optional extra. When that package imports, ship and widen are registered as blocking tools. The local tools still run. No model client is constructed. The extra is not installed in the default `uv sync`.
-
-The phone has a scripted-audio path for tests and a device-relay path for an EAS dev build. The relay is the backend. The app does not hold a Google credential. No microphone was captured here, and no Live socket was opened. A temporary shield loads only when someone says load it with that shield's hash. Gemini Enterprise registration is described as Gemini Enterprise-ready, not integrated, until a person sends it. `docs/production.md` inside `ship-gate/` lists what is wired and what Akash still has to switch on.
-
-## What is live and what is local
-
-| Piece | State |
+| Line | Data |
 | --- | --- |
-| CI | Local pipeline (`ship-gate/scripts/ci_pipeline.py`, `ship-gate/scripts/run_ci_locally.py`). Not GitHub Actions. `.github/workflows/shipgate-gate.yml` is waiting on a GitHub repo and has not been run. The job does not boot a runner-local API and does not require an immediate allow before the wait. A later Actions run also needs `SHIPGATE_API_URL` and `SHIPGATE_CI_HMAC_SECRET` set on that repo. Neither is set. The file has still not been run. |
-| Live | Wired, off. No Live session has been opened. |
-| Governance | Local JSONL chain and an export in Cloud Audit Logs field shape. The one Google product slot is empty. |
-| Economics | Modelled from the 26 Nov 2026 price sheet. Volumes are ASSUMPTION. Not a bill. |
+| `ship demo-payments` | Live. Reads `esbuild@0.28.2` from the npm registry and asks OSV.dev. Gemini writes the investigation. |
+| `install <name>@<version>` | Live. Any exact npm version. |
+| `install lodahs`, `push config bot-features`, `push content sensor-rules`, `ship web-checkout` | Fixture replays. All names and data are fictional. The console labels them. |
 
-## What is not deployed
+The first request can take a few seconds while Cloud Run starts an instance. `/api/v1/health` shows which model and which flags the running revision uses.
 
-No GCP project, no Cloud Run service, no GitHub repository, no live GitHub Actions run, no npm publish. `.github/workflows/shipgate-gate.yml` calls `ship-gate/scripts/ci_pipeline.py` without booting an API, and it has not been run on GitHub Actions. The job does not boot a runner-local API and does not require an immediate allow before the wait. A later Actions run also needs `SHIPGATE_API_URL` and `SHIPGATE_CI_HMAC_SECRET` set on that repo. Neither is set. The file has still not been run. The files under `ship-gate/demo-service/.github/` are the same kind of unrun shape. `ship-gate/scripts/run_ci_locally.py` and `ship-gate/scripts/ci_pipeline.py` are what actually run, locally.
+## How it works
 
-Live GitHub Actions, live Gemini, and Cloud Run stay blocked on Akash: GCP credits, and an explicit okay to create the GitHub repository.
+The loop the problem statement asks for, mapped to the code:
 
-## Safety choices that are already in force
+| Step | What does it | Where |
+| --- | --- | --- |
+| Voice | The phone page streams audio to a Gemini Live relay on the server. The phone holds no Google credential. | `ship-gate/backend/shipgate/live_relay.py`, `static/phone.js` |
+| Understanding | Gemini Live has five tools: `get_hold_reasons`, `submit_reason`, `say_go`, `hold`, `stop`. There is no ship tool. The model cannot release anything. | `live_relay.py` |
+| Gemini reasoning | Gemini (`gemini-3.8-flash`) investigates the change from fenced evidence and must cite excerpt lines. A reviewer checks the spoken reason against the findings. | `llm.py`, `evidence.py`, `reviewer.py` |
+| Action | A policy floor decides the route. The model can only tighten it. The server binds the go to the build digest and hashes the bytes again before rollout. One changed bit is refused with HTTP 409. | `policy_floor.py`, `engine.py` |
+| Measurable outcome | Every step lands in a hash chained audit log. Each entry is also written to Cloud Logging. Latency and cost are read from that record. | `chain.py`, `audit_sink.py`, `latency_panel.py`, `decision_cost.py` |
 
-- Silence holds a pending gate and rolls back a rollout that is already moving.
-- A spoken go, allow once, or widen is bound to the artefact SHA-256. The release tool hashes the bytes again. A one-bit change is rejected.
-- Tarball inspection stays in memory. Caps: 5 MB compressed, 20 MB decompressed, 1 MB per file, 300 members. Paths with `..`, absolute paths, and links are refused. Package code is not executed.
-- URL dependencies are classified and not fetched. There is no DNS lookup.
-- Outside tests, dependency advisory lookup uses OSV.dev `querybatch` (GHSA aliases included). A failed lookup does not release. Tests pin `SHIPGATE_ADVISORY_MODE=fixture`.
-- Unknown provider, unknown utterance, unreachable API, or failed resolution does not release.
-- CVE-2026-114938 is recorded as High, CVSS 8.1, from NVD, OpenJDK, and CERT-EU. It was not in OSV.dev as of 19 Nov 2026. The demo image is `eclipse-temurin:21.0.9_10-jdk`, which Docker Hub listed on 29 Nov 2026. The image was not pulled. Severity stays High.
-- The runtime Java shield (step 29) is not in this build.
+Silence keeps a gate held and rolls back a rollout that is already moving. An unknown answer, a timeout or an unreachable service holds. Nothing in that list releases.
 
-## Run it
+## What it gates
+
+Each row is built to catch a moment. None of this claims a past incident would have gone differently.
+
+| Change type | Built to catch the moment when | Class of incident | Data in the demo |
+| --- | --- | --- | --- |
+| Dependency | a release pulls a version that is hours old, runs code at install time, or carries a known flaw | package hijacks and known CVEs ([CISA on Log4j](https://www.cisa.gov/news-events/news/apache-log4j-vulnerability-guidance), [CISA on the Sep 2025 npm compromise](https://www.cisa.gov/news-events/alerts/2025/09/23/widespread-supply-chain-compromise-impacting-npm-ecosystem)) | live npm and OSV.dev |
+| Config push | a generated config file changes size or shape and is about to reach the whole network at once | config file grew past its limit ([post mortem](https://blog.cloudflare.com/18-november-2025-outage/)) | fixture |
+| Content update | a content update is about to go to every machine at once, and its fields do not match what the reader reads | content file and reader disagree on fields ([root cause analysis](https://www.crowdstrike.com/wp-content/uploads/2024/08/Channel-File-291-Incident-Root-Cause-Analysis-08.06.2024.pdf)) | fixture |
+| Release | a switch is flipped while one server still runs old code | partial deploy ([SEC order](https://www.sec.gov/litigation/admin/2013/34-70694.pdf)) | fixture fleet |
+
+More in [docs/handover/01-product-requirements.md](docs/handover/01-product-requirements.md), section F10: outside script hosts on a web page and CI workflow changes, with the checks and what is not built.
+
+## Proof
+
+**Package eval, 51 of 51.** Real npm packages, read live from the npm registry and OSV.dev on 2 Dec 2026. Code graders, no model scoring. The tests replay the recordings offline.
+
+| Group | Passed | Blocked | Held | Allowed |
+| --- | --- | --- | --- | --- |
+| Known vulnerable versions | 14 of 14 | 4 | 10 | 0 |
+| Known malicious versions | 17 of 17 | 17 | 0 | 0 |
+| Lookalike names | 6 of 6 | 5 | 1 | 0 |
+| Genuine install scripts | 7 of 7 | 0 | 7 | 0 |
+| Clean genuine packages | 7 of 7 | 0 | 7 | 0 |
+
+Scorecard: [ship-gate/eval/results/2026-12-02-live.md](ship-gate/eval/results/2026-12-02-live.md). Method and limits: [ship-gate/eval/README.md](ship-gate/eval/README.md). The corpus is a sample of about 50 cases, not a benchmark. Detection of vulnerable and malicious versions depends on OSV.dev.
+
+**Tests.** 402 pass (`cd ship-gate/backend && uv run pytest`, run 3 Dec 2026).
+
+**Verified on Cloud Run:**
+
+* Console at `/` and phone page at `/phone` served from one URL (3 Dec 2026).
+* Gemini text investigation with `gemini-3.8-flash` on Vertex AI, location `global`, on the live `esbuild@0.28.2` release line (3 Dec 2026).
+* Cloud Logging audit sink writing hash chained entries to log `shipgate-audit` (3 Dec 2026).
+* Live npm registry and OSV.dev lookups (2 Dec 2026).
+
+**Not measured yet:**
+
+* A real Gemini Live voice session with a person. The relay and the five tools are built and tested with a fake session. No person has spoken to it yet.
+* A GitHub Actions run against the live service. The workflow exists and has not run.
+* Latency per voice turn and cost per decision. Both read "not measured" until real sessions exist.
+
+## The judges' three asks
+
+| Ask | Where it is answered | State |
+| --- | --- | --- |
+| A live CI/CD test with measured voice latency | Console, **Judges’ asks** view. Workflow: `.github/workflows/ship-gate-release.yml`. It builds, opens a gate through a signed webhook, and waits for the spoken go. | Built. Not run on GitHub Actions yet. Latency n is 0. |
+| Governance and audit | Console, **Proof** view: the audit chain, chain verify, and the Cloud Logging entry ids for the gate. In Logs Explorer: `logName="projects/ship-gate/logs/shipgate-audit"`. | Cloud Logging sink verified. This is the Gemini Live API and function calling on Gemini Enterprise Agent Platform, with audit in Cloud Logging. It is not a Gemini Enterprise governance integration. |
+| Clear unit economics | Console, **Judges’ asks** view, and [ship-gate/docs/unit-economics.md](ship-gate/docs/unit-economics.md). | ASSUMPTION until measured. Modelled on Vertex list prices read on 2 Dec 2026: about $0.041 per decision (one 60 s Gemini Live call with 4 turns, one Gemini investigation call, one reviewer call). The arithmetic for every line is in `GET /api/v1/economics`. No measured cost per decision yet. |
+
+## Honesty
+
+**Real:** the gate and its state machine, the reviewer step, the digest bound go and the one bit refusal, the hash chained audit log, the Cloud Logging sink, the live npm and OSV.dev lookups, the Gemini text investigation, the 51 case eval.
+
+**Fixture:** the config, content, web script and lookalike replays. The fleet that reports digests is a set of fixture targets. `demo-payments` is a fictional service. Cloud Deploy and Binary Authorization are stubs behind flags and call no Google API.
+
+**Not yet run:** a Gemini Live session with a person, a GitHub Actions run against the live service, measured latency and cost.
+
+Other things to know:
+
+* **Voice is not identity.** Ship Gate does not recognise speakers. The approver is a declared field. The security claim is narrower: a stolen CI token cannot answer a live spoken question about this change.
+* **Decision signals only tighten, and they are disclosed.** The server measures speech facts such as pauses and hedge words. A low certainty band adds one more question before a go counts. Signals never approve, never loosen, and never label emotion. The rule is fixed, has no model in it, and is shown in the console.
+* **One automatic path.** A machine generated config push that passes the shape check and has a canary ring enters the 10 percent ring with no page, and is audited. A health spike still pages the phone. Content and code never take this path.
+* **Local default is the stub.** `SHIPGATE_LLM` defaults to `fake`, a deterministic function labelled `fake-LLM`. It is never presented as Gemini. Gemini runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. The Cloud Run service sets both.
+* **The demo API has no login.** Anyone with the link can open a gate, within per address rate limits and daily caps on paid Gemini calls and Live seconds. When a cap is hit the gate holds and the phone falls back to browser speech. That is acceptable for a demo link and not for production.
+* **State is in memory.** A restart clears gates and the local chain file. Entries already in Cloud Logging stay.
+* There are no customers and no pricing. Adoption is a bet we have not tested.
+
+## Run it locally
+
+Needs Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and Node.js.
 
 ```bash
 cd ship-gate/backend
@@ -59,38 +120,37 @@ uv run pytest
 uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741
 ```
 
-In another shell:
-
 ```bash
 cd ship-gate/packages/web-console
 npm install
 npm run dev
 ```
 
-The console is a local Vite app. It is not deployed. It proxies `/api` to the API port above, so start the API on 8741.
+The console is at `http://127.0.0.1:8742`. The phone page is at `http://127.0.0.1:8741/phone`. This runs the stub model and fixtures, with no network calls and no spend.
+
+Replay the eval offline:
 
 ```bash
-cd ship-gate/packages/mobile-expo
-npm run typecheck
+cd ship-gate/backend
+uv run python ../eval/run_eval.py
 ```
 
-```bash
-cd ship-gate
-python3 scripts/run_e2e.py
-python3 scripts/run_latency_bench.py
-python3 scripts/run_ci_locally.py --boot
-```
+## Deploy
 
-Put the shim directory first on `PATH` (`ship-gate/packages/install-guard/bin`) or set `SHIPGATE_REAL_NPM` to the real npm binary. `SHIPGATE_API_URL` defaults to the local API on port 8741.
+One Cloud Run service serves the API, the console and the phone page. Commands, environment variables and the switches for Gemini, Gemini Live and the Cloud Logging sink are in [SETUP.md](SETUP.md).
 
-## Layout
+## Repo map
 
 ```
-ship-gate/backend/          FastAPI gate
-ship-gate/packages/install-guard/
-ship-gate/packages/web-console/
-ship-gate/packages/mobile-expo/
-ship-gate/demo-service/     payments demo, CODEOWNERS, mock JDK image
-ship-gate/scripts/          local CI, latency bench, replays, e2e harness
-ship-gate/docs/             handoff notes and unit economics
+ship-gate/backend/               FastAPI gate, reviewer, policy floor, audit chain, Live relay, phone page
+ship-gate/packages/web-console/  Console (Vite, React)
+ship-gate/packages/install-guard/ npm and npx shims that ask the gate before an install
+ship-gate/eval/                  Package eval: corpus, runner, recordings, results
+ship-gate/config/                Change policy thresholds and the price file
+ship-gate/fixtures/              Fictional demo data
+ship-gate/docs/                  Unit economics, production notes
+.github/workflows/               Release workflow that waits for the spoken go
+docs/handover/                   Design docs: requirements, architecture, prompts, API, evaluation
+SETUP.md                         Run, test and deploy
+HANDOVER.md                      Current state, known bugs, open decisions
 ```

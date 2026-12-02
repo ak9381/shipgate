@@ -358,7 +358,7 @@ def main() -> int:
         _, econ = request_json("GET", API + "/api/v1/economics")
         report.check(
             "economics totals",
-            econ.get("result", {}).get("monthly_total_usd") == 2.20875 and econ.get("result", {}).get("per_dev_usd") == 0.220875,
+            econ.get("result", {}).get("monthly_total_usd") == 1.6021875 and econ.get("result", {}).get("per_dev_usd") == 0.16021875,
         )
         export = urllib_export(API)
         report.check(

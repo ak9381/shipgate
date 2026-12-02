@@ -19,10 +19,16 @@ export async function readJson<T>(path: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-export async function postJson<T>(path: string, body?: unknown): Promise<{ ok: boolean; status: number; body: T | null }> {
+export async function postJson<T>(
+  path: string,
+  body?: unknown,
+  extraHeaders?: Record<string, string>,
+): Promise<{ ok: boolean; status: number; body: T | null }> {
+  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
+  if (body !== undefined) headers["content-type"] = "application/json";
   const response = await fetch(apiUrl(path), {
     method: "POST",
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let parsed: T | null = null;
@@ -46,6 +52,9 @@ export type Health = {
   reviewer_label?: string;
   registry_live?: boolean;
   demo_package?: string;
+  /* Optional link to the demo video. Hidden when absent. */
+  video_url?: string;
+  limits?: { fixture_flip_needs_demo_key?: boolean };
 };
 
 /* /api/v1/health first; /healthz is reserved on Cloud Run but still works locally. */

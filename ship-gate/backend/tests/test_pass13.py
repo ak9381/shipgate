@@ -141,8 +141,9 @@ def test_device_mark_and_unmeasured_report(client, tmp_path):
 
 def test_measured_economics_stay_empty_and_modelled_totals_stay(client):
     body = client.get("/api/v1/economics").json()
-    assert body["result"]["monthly_total_usd"] == 2.20875
-    assert body["result"]["per_dev_usd"] == 0.220875
+    assert body["result"]["monthly_total_usd"] == 1.6021875
+    assert body["result"]["per_dev_usd"] == 0.16021875
+    assert body["per_decision"]["usd"] == 0.04066875
     assert body["measured"]["n"] == 0
     assert body["measured"]["label"] == "not measured"
     assert body["measured"]["usd"] is None

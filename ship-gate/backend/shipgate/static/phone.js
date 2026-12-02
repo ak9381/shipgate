@@ -1135,6 +1135,7 @@ async function handleUtterance(heard, tag, timing = null) {
   const text = normalise(heard);
   const body = { text, artefact_sha256: state.boundSha };
   if (timing) body.timing = timing;
+  if (tag === "typed") body.channel = "typed"; // typed answers are labelled typed in the audit
   let res;
   try {
     res = await api(`/api/v1/voice/${state.sessionId}/utterance`, { method: "POST", body: JSON.stringify(body) });

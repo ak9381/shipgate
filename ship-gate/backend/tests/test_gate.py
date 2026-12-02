@@ -494,10 +494,10 @@ def test_latency_cohort_and_economics(client):
     assert gate["latency"]["cohort"] == "local-scripted-fake"
     assert gate["latency"]["t4_hash_verified_release_ns"] is None
     body = quote()
-    assert body["result"]["monthly_total_usd"] == 2.20875
-    assert body["result"]["per_dev_usd"] == 0.220875
-    assert body["result"]["monthly_total_2027_usd"] == 2.34
-    assert body["result"]["per_dev_2027_usd"] == 0.234
+    assert body["result"]["monthly_total_usd"] == 1.6021875
+    assert body["result"]["per_dev_usd"] == 0.16021875
+    assert body["result"]["monthly_total_2027_usd"] == 1.741875
+    assert body["result"]["per_dev_2027_usd"] == 0.1741875
     blob = str(body)
     assert re.search(r"roi|saving|seat|payback", blob, re.I) is None
     assert _percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50) == 5
