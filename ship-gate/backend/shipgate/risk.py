@@ -15,6 +15,31 @@ def _rule(finding) -> str:
     return str(getattr(finding, "rule_id", "") or "")
 
 
+# Checks that only restate the process ("a person must decide") rather than what was found.
+_PROCESS_RULES = {"preinstall-9", "preinstall-14", "preinstall-17"}
+
+
+def _summary(finding) -> str:
+    if isinstance(finding, dict):
+        return str(finding.get("summary") or finding.get("reason") or "")
+    return str(getattr(finding, "summary", "") or "")
+
+
+def _plain_reasons(items: list) -> str:
+    """Speak what was found, in plain words, never bare rule ids. At most two findings."""
+    found = [item for item in items if _rule(item) not in _PROCESS_RULES]
+    texts: list[str] = []
+    for item in found:
+        text = _summary(item).strip().rstrip(".")
+        if text and text not in texts:
+            texts.append(text)
+        if len(texts) == 2:
+            break
+    if texts:
+        return ". ".join(texts) + "."
+    return "A check needs a person to decide before this goes out."
+
+
 def tier_from_signals(findings: list, signals: dict | None = None) -> dict:
     signals = signals or {}
     reasons: list[str] = []
@@ -28,7 +53,7 @@ def tier_from_signals(findings: list, signals: dict | None = None) -> dict:
     if blast and blast != "limited":
         reasons.append("blast radius is " + blast)
     if highs or mediums:
-        reasons.append("checks need a person: " + ", ".join(_rule(item) for item in (highs + mediums)[:4]))
+        reasons.append(_plain_reasons(highs + mediums))
     headline = str(signals.get("headline") or "").strip()
     if headline and (highs or mediums):
         # One plain sentence from the check that tripped. The phone speaks it instead of rule ids.
