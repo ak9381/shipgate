@@ -14,7 +14,7 @@ Event: Build with Google Gemini (Hack2skill), problem statement 04, Real-World V
 
 - Public repo: `ak9381/shipgate` on GitHub, branch `main`. No licence file, on purpose (see open decisions).
 - Last commit: `a00bd7f` ("Package eval harness (51 real npm cases), sharper detection, CI path, console fixes").
-- Tests: **402 passed** (`cd ship-gate/backend && uv run pytest`, about 15 seconds), run on 3 Dec.
+- Tests: **435 passed** (`cd ship-gate/backend && uv run pytest`, about 15 seconds), run on 3 Dec.
 - Deployed on Cloud Run: service `ship-gate`, project `ship-gate`, region `us-central1`, unauthenticated. URL: https://ship-gate-387831123481.us-central1.run.app. One URL serves the API, the console at `/` and the phone page at `/phone`. Health is `/api/v1/health`.
 - The running revision was built from `b4dc7e8`, so it is behind `main`. On 3 Dec `/api/v1/eval/latest` answered 404 there. Redeploy `main` to serve the eval scorecard.
 - The service runs `SHIPGATE_LLM=gemini` with the Gemini reviewer and the Live relay flag on. Health on 3 Dec: `llm: gemini`, `reviewer_label: gemini-reviewer`, `live_enabled: true`, `live_sessions_started: 0`.

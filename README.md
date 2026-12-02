@@ -68,7 +68,7 @@ More in [docs/handover/01-product-requirements.md](docs/handover/01-product-requ
 
 Scorecard: [ship-gate/eval/results/2026-12-02-live.md](ship-gate/eval/results/2026-12-02-live.md). Method and limits: [ship-gate/eval/README.md](ship-gate/eval/README.md). The corpus is a sample of about 50 cases, not a benchmark. Detection of vulnerable and malicious versions depends on OSV.dev.
 
-**Tests.** 402 pass (`cd ship-gate/backend && uv run pytest`, run 3 Dec 2026).
+**Tests.** 435 pass (`cd ship-gate/backend && uv run pytest`, run 3 Dec 2026).
 
 **Verified on Cloud Run:**
 
