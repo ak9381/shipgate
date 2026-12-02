@@ -3,24 +3,35 @@
 // no Google credential). Browser: the browser's own Web Speech API, which is not Gemini. Live is used only
 // when /api/v1/health says live_enabled, and "Gemini" is shown only after the relay sends ready.
 // Every failure holds: nothing here can release without the backend's go and hash check.
+// View: a release is calling you. Caller on top, one flap word, captions, call controls under the thumb.
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  app: $("app"), chips: $("chips"), board: $("board"), flap: $("flap"),
-  service: $("service"), digest: $("digest"), gateLine: $("gateLine"),
-  youLine: $("youLine"), youFinal: $("youFinal"), youInterim: $("youInterim"), youTag: $("youTag"),
-  statusLine: $("statusLine"), monoLine: $("monoLine"), toast: $("toast"),
-  typed: $("typed"), typedInput: $("typedInput"), note: $("note"),
-  orbLabel: $("orbLabel"), primary: $("primary"),
-  honest: $("honest"), lang: $("lang"), langNote: $("langNote"),
-  certLine: $("certLine"), certChip: $("certChip"), signalsNote: $("signalsNote"),
-  runMode: $("runMode"), runNote: $("runNote"), runModel: $("runModel"), runTurn: $("runTurn"), runClock: $("runClock"),
+  app: $("app"), board: $("board"), flap: $("flap"),
+  runMode: $("runMode"), runNote: $("runNote"),
+  service: $("service"), timer: $("timer"), change: $("change"),
+  steprow: $("steprow"), stepWhy: $("stepWhy"), stepReview: $("stepReview"), stepGo: $("stepGo"),
+  certChip: $("certChip"), certText: $("certText"),
+  captions: $("captions"), prev0: $("prev0"), prev1: $("prev1"),
+  who: $("who"), whoName: $("whoName"), whoChip: $("whoChip"),
+  gateLine: $("gateLine"), youLine: $("youLine"), youFinal: $("youFinal"), youInterim: $("youInterim"), sub: $("sub"),
+  receipt: $("receipt"), saidHash: $("saidHash"), nowRow: $("nowRow"), nowLabel: $("nowLabel"), nowHash: $("nowHash"),
+  rfootL: $("rfootL"), rfootR: $("rfootR"),
+  toast: $("toast"), toastText: $("toastText"),
+  typed: $("typed"), typedInput: $("typedInput"),
+  floor: $("floor"), floorBtn: $("floorBtn"), meter: $("meter"), orbLabel: $("orbLabel"), countdown: $("countdown"),
+  bar: $("bar"), lang: $("lang"), langCode: $("langCode"), langAuto: $("langAuto"),
+  primary: $("primary"), pillIcon: $("pillIcon"), pillText: $("pillText"),
+  ended: $("ended"), endedIcon: $("endedIcon"), endedText: $("endedText"), endedR: $("endedR"),
+  signalsNote: $("signalsNote"),
+  scrim: $("scrim"), sheet: $("sheet"), sigList: $("sigList"), sheetClose: $("sheetClose"),
 };
 
 const params = new URLSearchParams(location.search);
 const HARNESS = params.get("harness") === "1";
 const POLL_MS = 1500;
 const FLAP_CELLS = 7;
+const SETTLE_HOLD_MS = 5000; // a final screen stays this long before the next waiting gate takes over
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 const LANGS = {
@@ -31,20 +42,28 @@ const LANGS = {
 // Lines the phone itself authors. Backend prompts are spoken as they arrive.
 const COPY = {
   en: {
-    passed: "Reviewer passed. Now say go.",
+    passed: "Reason passed. Say go.",
     notUnderstood: "Not understood. Say why, go, or hold.",
     held: "Held. Nothing ships.",
     stopped: "Stopped. Nothing ships.",
-    shipping: "Bound. Shipping now.",
     saved: "Reason saved.",
+    silence: "Silence holds it. Nothing ships.",
+    silenceWhy: "No reason spoken. The stop stands.",
+    bareGo: "Bare go refused. Say why first.",
+    bareGoSay: "Say why this change is needed first.",
+    bound: "Go bound to this build.",
+    changed: "Build changed after your yes.",
+    refused: "Refused. Nothing shipped.",
   },
   hi: {
-    passed: "Reviewer passed. Ab go bolo.",
+    passed: "Reason pass. Ab go bolo.",
     notUnderstood: "Samajh nahi aaya. Why, go, ya hold bolo.",
     held: "Hold ho gaya. Kuch ship nahi hoga.",
     stopped: "Ruk gaya. Kuch ship nahi hoga.",
-    shipping: "Bound. Ab ship ho raha hai.",
     saved: "Reason save ho gaya.",
+    bareGo: "Sirf go nahi chalega. Pehle why bolo.",
+    bareGoSay: "Sirf go nahi chalega. Pehle why bolo.",
+    changed: "Aapki yes ke baad build badal gaya.",
   },
 };
 
@@ -55,6 +74,15 @@ const DEVANAGARI = [
   ["होल्ड", "hold"], ["गो", "go"], ["मत", "mat"], ["नहीं", "nahi"], ["नही", "nahi"],
   ["वाइडन", "widen"], ["क्योंकि", "because"], ["कीजिए", "karo"], ["जाओ", "jao"],
 ];
+
+const ICONS = {
+  ear: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.5"/>',
+  pause: '<path d="M8.5 5v14M15.5 5v14"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+};
 
 const state = {
   lang: readLang(),
@@ -68,12 +96,16 @@ const state = {
   phase: "idle",
   unlocked: false,
   reviewerPassed: false,
+  review: "", // "" | "asks" | "passed" | "escalated": what the reviewer last said, for the step strip
+  reasonSent: false,
+  endKind: "", // "silence" | "hold" | "stop" | "saved" | "closed" | "error"
   remaining: null,
   remainingAt: 0,
   silenceSent: false,
   ws: null,
   wsTries: 0,
   rec: null,
+  recEndedAt: 0,
   turnOpen: false,
   restarts: 0,
   micDenied: false,
@@ -83,6 +115,9 @@ const state = {
   toastTimer: 0,
   speakToken: 0,
   settledAt: 0,
+  holdUntil: 0,
+  callStart: 0,
+  callEnd: 0,
   mode: "browser", // "browser" | "live"
   liveFailed: false, // relay refused or broke for this session: stay on browser speech
   acked: false, // alert_ack sent for this session (it starts the silence countdown on the server)
@@ -91,6 +126,13 @@ const state = {
   heardAt: 0,
   heardMarks: [],
   certBand: "",
+  // Captions
+  floor: "gate", // "gate" | "reviewer" | "you"
+  gateText: "",
+  youText: "",
+  youTag: "",
+  history: [],
+  wakeLock: null,
 };
 
 /* ---------- small helpers ---------- */
@@ -108,6 +150,11 @@ const copy = (key) => COPY[state.lang][key] || COPY.en[key];
 const short = (sha) => (sha ? String(sha).slice(0, 8) : "");
 const wsBase = () => `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}`;
 const nowNs = () => Math.round((performance.timeOrigin + performance.now()) * 1e6);
+const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+const clock = () => new Date().toLocaleTimeString("en-GB", { hour12: false });
+const capFirst = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+const buzz = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* no haptics */ } };
+const asking = () => Boolean(state.session && state.session.state === "asking_why");
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -119,15 +166,17 @@ async function api(path, opts = {}) {
   return { ok: res.ok, status: res.status, body };
 }
 
+function setIcon(svg, name) {
+  svg.innerHTML = name ? ICONS[name] : "";
+}
+
 /* ---------- split-flap status cell ---------- */
 
 let flapWord = "";
+let flapDoneAt = 0; // performance.now when the current flip finishes, for the receipt that follows it
 function setFlap(word, tone, struck = false) {
   el.board.dataset.tone = tone;
-  el.board.dataset.struck = struck ? "true" : "false";
   el.flap.setAttribute("aria-label", `Gate state ${word}`);
-  if (word === flapWord && el.flap.children.length) return;
-  const padded = word.padEnd(FLAP_CELLS, " ").slice(0, FLAP_CELLS);
   if (!el.flap.children.length) {
     for (let i = 0; i < FLAP_CELLS; i++) {
       const tile = document.createElement("span");
@@ -137,22 +186,34 @@ function setFlap(word, tone, struck = false) {
       el.flap.appendChild(tile);
     }
   }
-  const animate = flapWord !== "" && !reduceMotion.matches;
-  [...el.flap.children].forEach((tile, i) => {
-    const inner = tile.firstChild;
-    const ch = padded[i] === " " ? "" : padded[i];
-    if (inner.textContent === ch) return;
-    inner.textContent = ch;
-    if (!animate) return;
-    tile.classList.remove("flip");
-    inner.style.animationDelay = `${i * 40}ms`;
-    void tile.offsetWidth; // restart the animation
-    tile.classList.add("flip");
-  });
+  const animate = flapWord !== "" && word !== flapWord && !reduceMotion.matches;
+  const padded = word.padEnd(FLAP_CELLS, " ").slice(0, FLAP_CELLS);
+  let last = -1;
+  if (word !== flapWord) {
+    [...el.flap.children].forEach((tile, i) => {
+      const inner = tile.firstChild;
+      const ch = padded[i] === " " ? "" : padded[i];
+      if (inner.textContent === ch) return;
+      inner.textContent = ch;
+      last = i;
+      if (!animate) return;
+      tile.classList.remove("flip");
+      inner.style.animationDelay = `${i * 40}ms`;
+      void tile.offsetWidth; // restart the animation
+      tile.classList.add("flip");
+    });
+  }
+  const flipMs = animate && last >= 0 ? last * 40 + 180 : 0;
+  if (word !== flapWord) flapDoneAt = performance.now() + flipMs;
+  el.flap.style.setProperty("--strike-delay", `${flipMs}ms`);
+  el.board.dataset.struck = struck ? "true" : "false";
   flapWord = word;
 }
 
 function flapFromGate() {
+  // Outcomes the phone has just seen win over an older poll.
+  if (state.phase === "refused") return setFlap("REFUSED", "red", true);
+  if (state.phase === "bound" || state.phase === "done") return setFlap("BOUND", "green");
   const g = state.gate;
   if (!g) return setFlap("IDLE", "idle");
   const status = g.status || "";
@@ -165,168 +226,589 @@ function flapFromGate() {
   return setFlap("HELD", "amber");
 }
 
-/* ---------- view ---------- */
-
-const ORB = { speaking: "Speaking", listening: "Listening", checking: "Checking", connecting: "Connecting" };
-const ORB_ANIM = { connecting: "checking" };
+/* ---------- phases ---------- */
 
 const SETTLED = ["idle", "held", "refused", "closed", "done"];
+const ENDED = ["held", "refused", "closed", "done", "bound"];
 const OPEN_PHASES = ["paged", "connecting", "speaking", "listening", "nomic"];
 
 function setPhase(phase) {
-  if (SETTLED.includes(phase) && !SETTLED.includes(state.phase)) state.settledAt = performance.now();
+  const was = state.phase;
+  if (SETTLED.includes(phase) && !SETTLED.includes(was)) state.settledAt = performance.now();
+  if (ENDED.includes(phase) && !ENDED.includes(was) && state.callStart && !state.callEnd) state.callEnd = performance.now();
   state.phase = phase;
   el.app.dataset.phase = phase;
-  const orb = ORB[phase] ? (ORB_ANIM[phase] || phase) : "";
-  if (orb) el.app.dataset.orb = orb; else delete el.app.dataset.orb;
-  el.orbLabel.textContent = ORB[phase] || "";
+  if (ENDED.includes(phase) || phase === "idle") releaseWake();
   renderPrimary();
+  renderFloor();
+  renderEnded();
+  renderSteps();
+  renderWho();
+  renderTimer();
+  el.signalsNote.hidden = phase !== "paged";
 }
 
-function renderPrimary() {
+/* ---------- primary pill ---------- */
+
+function setPill(text, kind, icon = "", ring = false) {
   const b = el.primary;
-  b.hidden = false;
-  b.disabled = false;
-  delete b.dataset.kind;
-  switch (state.phase) {
-    case "idle": b.textContent = "Waiting"; b.disabled = true; break;
-    case "paged": b.textContent = state.session && state.session.state === "asking_why" ? "Answer" : "Hear why"; break;
-    case "connecting": b.textContent = "Connecting"; b.disabled = true; break;
-    case "speaking": b.textContent = "Tap to interrupt"; break;
-    case "listening":
-      if (state.session && state.session.state === "asking_why") { b.hidden = true; break; }
-      b.textContent = "Hold"; b.dataset.kind = "hold"; break;
-    case "checking": b.textContent = "Checking"; b.disabled = true; break;
-    case "nomic":
-      if (state.session && state.session.state === "asking_why") { b.hidden = true; break; }
-      b.textContent = "Hold"; b.dataset.kind = "hold"; break;
-    default: b.hidden = true;
+  const changed = el.pillText.textContent !== text;
+  el.pillText.textContent = text;
+  setIcon(el.pillIcon, icon);
+  b.dataset.kind = kind;
+  b.disabled = kind === "off";
+  if (ring) b.dataset.ring = ""; else delete b.dataset.ring;
+  if (changed) {
+    // 160 ms cross fade with a 2 px blur. The button never changes size.
+    b.classList.add("swap");
+    void b.offsetWidth;
+    b.classList.remove("swap");
   }
 }
 
-function setGateLine(text) { el.gateLine.textContent = shortenHashes(text); }
+function renderPrimary() {
+  const ended = ENDED.includes(state.phase);
+  el.bar.hidden = ended;
+  switch (state.phase) {
+    case "idle": setPill("Waiting", "off"); break;
+    case "paged": setPill(asking() ? "Answer" : "Hear why", "filled", "ear", true); break;
+    case "connecting": setPill("Connecting", "off"); break;
+    case "speaking": setPill("Interrupt", "filled", "stop"); break;
+    case "listening":
+    case "nomic":
+      // A stop asks why: there is nothing to hold, so the pill rests as "Listening" and the bar never jumps.
+      if (asking()) setPill("Listening", "off");
+      else setPill("Hold", "tonal", "pause");
+      break;
+    case "checking": setPill("Checking", "off"); break;
+    default: setPill("", "off");
+  }
+}
+
+/* ---------- floor strip: voice meter, who has the floor, silence countdown ---------- */
+
+function liveAudio() { return state.mode === "live" && Boolean(live.ctx); }
+
+// Is anything listening right now? Browser: an open turn with a recogniser running (or restarting).
+function micOn() {
+  if (state.mode === "live") return Boolean(live.ws && live.ready);
+  if (!state.turnOpen) return false;
+  return Boolean(state.rec) || performance.now() - state.recEndedAt < 1200;
+}
+
+function expectingReason() {
+  return !state.reviewerPassed && !asking();
+}
+
+function floorView() {
+  switch (state.phase) {
+    case "paged": return { kind: "flat", label: "Needs your voice" };
+    case "connecting": return { kind: "dots", label: "Connecting" };
+    case "checking": return { kind: "dots", label: expectingReason() ? "Reviewer checking" : "Checking" };
+    case "speaking": return { kind: liveAudio() ? "level" : "wave", label: "Gate speaking" };
+    case "listening":
+      if (!micOn()) return { kind: "still", label: "Tap to talk", tap: true };
+      return { kind: liveAudio() ? "level" : "wave", label: "Listening" };
+    case "nomic": return { kind: "still", label: "Mic blocked" };
+    default: return null;
+  }
+}
+
+function renderFloor() {
+  const v = floorView();
+  el.floor.hidden = !v;
+  if (!v) return;
+  if (el.meter.dataset.kind !== v.kind) el.meter.dataset.kind = v.kind;
+  if (el.orbLabel.textContent !== v.label) el.orbLabel.textContent = v.label;
+  if (v.tap) {
+    el.floorBtn.dataset.tap = "";
+    el.floorBtn.tabIndex = 0;
+    el.floorBtn.setAttribute("aria-label", "Microphone is off. Tap to talk");
+  } else {
+    delete el.floorBtn.dataset.tap;
+    el.floorBtn.tabIndex = -1;
+    el.floorBtn.removeAttribute("aria-label");
+  }
+  renderCountdown();
+}
+
+function renderCountdown() {
+  const left = silenceLeft();
+  const show = left != null && OPEN_PHASES.includes(state.phase) && state.phase !== "paged";
+  const text = show ? `holds in ${mmss(Math.ceil(left))}` : "";
+  if (el.countdown.textContent !== text) el.countdown.textContent = text;
+  if (show && left < 5) el.countdown.dataset.tone = "amber"; else delete el.countdown.dataset.tone;
+}
+
+/* ---------- ended row ---------- */
+
+function renderEnded() {
+  const p = state.phase;
+  const on = ENDED.includes(p);
+  el.ended.hidden = !on;
+  if (!on) return;
+  let icon = "pause";
+  let text = "Held";
+  let tone = "amber";
+  if (p === "bound" || p === "done") { icon = "check"; text = "Shipping"; tone = "green"; }
+  else if (p === "refused") { icon = "x"; text = "Nothing shipped"; tone = "red"; }
+  else if (p === "closed") {
+    if (state.endKind === "saved") { icon = "check"; text = "Saved"; tone = ""; }
+    else { icon = "pause"; text = "Closed"; tone = ""; }
+  }
+  setIcon(el.endedIcon, icon);
+  el.endedText.textContent = text;
+  if (tone) el.ended.dataset.tone = tone; else delete el.ended.dataset.tone;
+  renderTimer();
+}
+
+/* ---------- call timer: from the first tap, frozen when the call ends ---------- */
+
+function renderTimer() {
+  let text = "";
+  if (state.gate) {
+    if (!state.callStart) text = "waiting";
+    else text = mmss(((state.callEnd || performance.now()) - state.callStart) / 1000);
+  }
+  if (el.timer.textContent !== text) el.timer.textContent = text;
+  const ended = state.callStart ? `ended ${mmss(((state.callEnd || performance.now()) - state.callStart) / 1000)}` : "ended";
+  if (el.endedR.textContent !== ended) el.endedR.textContent = ended;
+}
+
+/* ---------- step strip: Why, Review, Go ---------- */
+
+function setStep(node, s, label) {
+  if (s) node.dataset.s = s; else delete node.dataset.s;
+  const em = node.querySelector("em");
+  if (em.textContent !== label) em.textContent = label;
+  const words = { now: "current", ok: "passed", no: "refused", "": "pending" };
+  node.setAttribute("aria-label", `${label}: ${words[s || ""]}`);
+}
+
+function renderSteps() {
+  const g = state.gate;
+  const status = (g && g.status) || "";
+  const hide = !g || state.phase === "idle" || asking() || ["stopped", "paused"].includes(status)
+    || (state.session && state.session.alert_reason === "health_spike");
+  el.steprow.hidden = hide;
+  renderCert();
+  if (hide) return;
+  const p = state.phase;
+  const checkingReason = p === "checking" && expectingReason();
+  const whyDone = state.reasonSent || state.reviewerPassed || state.review !== "" || checkingReason;
+  setStep(el.stepWhy, whyDone ? "ok" : "now", "Why");
+  let rv = "";
+  let rvLabel = "Review";
+  if (state.reviewerPassed) rv = "ok";
+  else if (state.review === "escalated") { rv = "no"; rvLabel = "Escalated"; }
+  else if (state.review === "asks") { rv = "now"; rvLabel = "Review asks"; }
+  else if (checkingReason || state.reasonSent) rv = "now";
+  setStep(el.stepReview, rv, rvLabel);
+  let go = "";
+  if (p === "bound" || p === "done") go = "ok";
+  else if (p === "refused") go = "no";
+  else if (state.reviewerPassed) go = "now";
+  setStep(el.stepGo, go, "Go");
+}
+
+// A bare go is not a new screen: the Why bar pulses once, a red snackbar says why.
+function bareGoRefused() {
+  toast(copy("bareGo"), "red");
+  buzz(30);
+  el.stepWhy.classList.remove("pulse");
+  void el.stepWhy.offsetWidth;
+  el.stepWhy.classList.add("pulse");
+}
+
+/* ---------- captions: the speaker with the floor is the hero ---------- */
 
 // A 64-character digest is unreadable aloud and on a phone. Show and say the first 8.
 function shortenHashes(text) {
   return String(text || "").replace(/\b[0-9a-f]{16,}\b/gi, (h) => h.slice(0, 8));
 }
 
+function enter(node) {
+  node.classList.remove("enter");
+  void node.offsetWidth;
+  node.classList.add("enter");
+}
+
+// When the floor changes, the old hero drops to a previous line. Two previous lines at most.
+function takeFloor(who) {
+  if (state.floor === who) return;
+  const outgoing = state.floor === "you" ? state.youText : state.gateText;
+  if (outgoing) {
+    const label = state.floor === "you" ? "You" : state.floor === "reviewer" ? "Reviewer" : "Gate";
+    const last = state.history[state.history.length - 1];
+    if (!last || last.text !== outgoing) state.history.push({ label, text: outgoing });
+    if (state.history.length > 2) state.history.shift();
+  }
+  if (state.floor === "you") { state.youText = ""; state.youTag = ""; el.youFinal.textContent = ""; el.youInterim.textContent = ""; }
+  state.floor = who;
+  el.captions.dataset.floor = who;
+  renderHistory();
+}
+
+function renderHistory() {
+  const h = state.history;
+  [el.prev0, el.prev1].forEach((node, i) => {
+    const item = h[h.length - 2 + i];
+    node.hidden = !item;
+    node.classList.toggle("old", i === 0 && h.length === 2);
+    if (!item) { node.textContent = ""; return; }
+    const b = document.createElement("b");
+    b.textContent = item.label;
+    node.replaceChildren(b, ` · ${item.text}`);
+  });
+}
+
+function clearCaptions() {
+  state.history = [];
+  state.floor = "gate";
+  state.gateText = "";
+  state.youText = "";
+  state.youTag = "";
+  el.captions.dataset.floor = "gate";
+  el.gateLine.textContent = "";
+  el.youFinal.textContent = "";
+  el.youInterim.textContent = "";
+  renderHistory();
+  renderHeroes();
+}
+
+function setGateLine(text, who = "gate") {
+  const t = capFirst(shortenHashes(text).trim());
+  takeFloor(who);
+  if (t === state.gateText && el.gateLine.textContent === t) { renderWho(); return; }
+  state.gateText = t;
+  el.gateLine.textContent = t;
+  if (t) enter(el.gateLine);
+  renderHeroes();
+  renderWho();
+}
+
+// Browser mode karaoke: words already spoken are ink, words to come are faint.
+function markSpoken(text, upto) {
+  if (state.gateText !== text || el.gateLine.hidden) return;
+  const cut = Math.max(0, Math.min(text.length, upto));
+  const said = document.createTextNode(text.slice(0, cut));
+  const rest = document.createElement("span");
+  rest.className = "next";
+  rest.textContent = text.slice(cut);
+  el.gateLine.replaceChildren(said, rest);
+}
+function unmarkSpoken() {
+  if (el.gateLine.querySelector(".next")) el.gateLine.textContent = state.gateText;
+}
+
 function setYou(final, interim = "", tag = "") {
-  el.youLine.hidden = !final && !interim;
-  el.youFinal.textContent = final;
-  el.youInterim.textContent = interim ? (final ? " " : "") + interim : "";
-  el.youTag.hidden = !tag;
-  el.youTag.textContent = tag;
+  if (!final && !interim) {
+    if (state.floor === "you") {
+      state.youText = "";
+      el.youFinal.textContent = "";
+      el.youInterim.textContent = "";
+      // Nothing said yet: the gate line keeps the floor.
+      state.floor = state.gateText ? "gate" : "you";
+      el.captions.dataset.floor = state.floor;
+      renderHeroes();
+      renderWho();
+    }
+    return;
+  }
+  const wasFloor = state.floor === "you" && Boolean(state.youText);
+  takeFloor("you");
+  state.youText = capFirst(`${final}${interim ? (final ? " " : "") + interim : ""}`.trim());
+  state.youTag = tag;
+  el.youFinal.textContent = capFirst(final);
+  el.youInterim.textContent = interim ? (final ? " " : "") + (final ? interim : capFirst(interim)) : "";
+  if (!wasFloor) enter(el.youLine);
+  renderHeroes();
+  renderWho();
 }
 
-function setStatus(text, tone = "") {
-  el.statusLine.textContent = text;
-  if (tone) el.statusLine.dataset.tone = tone; else delete el.statusLine.dataset.tone;
+function renderHeroes() {
+  const you = state.floor === "you";
+  el.youLine.hidden = !you;
+  el.gateLine.hidden = you || !state.gateText;
 }
 
-function setMono(text) {
-  el.monoLine.hidden = !text;
-  el.monoLine.textContent = text;
+function gateVoice() {
+  return state.mode === "live" && live.ready ? "Gemini Live" : "browser speech";
 }
 
-function showNote(text) {
-  el.note.hidden = !text;
-  el.note.textContent = text;
+function reviewerChip() {
+  const label = String(state.reviewerLabel || "").split(/\.\s/)[0].trim();
+  return label.slice(0, 26);
 }
+
+function renderWho() {
+  const quiet = ["idle", "paged", "connecting", ...ENDED].includes(state.phase);
+  const f = state.floor;
+  const hasText = f === "you" ? Boolean(state.youText) : Boolean(state.gateText);
+  el.who.hidden = quiet || !hasText;
+  if (el.who.hidden) return;
+  let name = "Gate";
+  let chip = gateVoice();
+  if (f === "reviewer") { name = "Reviewer"; chip = reviewerChip(); }
+  if (f === "you") { name = "You"; chip = state.youTag; }
+  el.whoName.textContent = name;
+  el.whoChip.hidden = !chip;
+  el.whoChip.textContent = chip;
+}
+
+function setSub(text) {
+  el.sub.hidden = !text;
+  el.sub.textContent = text || "";
+}
+
+/* ---------- snackbar ---------- */
 
 function toast(text, tone = "") {
   clearTimeout(state.toastTimer);
-  el.toast.hidden = false;
-  el.toast.textContent = text;
+  if (!text) { hideToast(); return; }
+  el.toastText.textContent = text;
   if (tone) el.toast.dataset.tone = tone; else delete el.toast.dataset.tone;
-  state.toastTimer = setTimeout(() => { el.toast.hidden = true; }, 4500);
+  el.toast.hidden = false;
+  void el.toast.offsetWidth;
+  el.toast.classList.add("show");
+  state.toastTimer = setTimeout(hideToast, 4500);
+}
+function hideToast() {
+  el.toast.classList.remove("show");
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => { el.toast.hidden = true; }, 170);
 }
 
-function renderChips() {
-  const chips = [];
-  const h = state.health;
-  const label = (state.gate && state.gate.provider_label) || (h && h.provider_label) || "";
-  if (label) chips.push(label === "fake" ? "fake-LLM" : label);
-  const live = Boolean((state.gate && state.gate.live_gemini) || (h && h.live_gemini));
-  if (h || state.gate) chips.push(live ? "live Gemini" : "not live Gemini");
-  if (state.reviewerLabel) chips.push(state.reviewerLabel);
-  el.chips.replaceChildren(...chips.map((t) => {
-    const s = document.createElement("span");
-    s.className = "chip";
-    s.textContent = t;
-    return s;
+/* ---------- receipt card: one box for bound and refused ---------- */
+
+function hashGroups(node, sha, against = "") {
+  const s = short(sha);
+  const groups = [s.slice(0, 4), s.slice(4, 8)];
+  const other = short(against);
+  const diff = Boolean(other) && other !== s;
+  node.classList.toggle("diff", diff);
+  node.replaceChildren(...groups.map((g, i) => {
+    const u = document.createElement("u");
+    u.textContent = g;
+    if (diff && other.slice(i * 4, i * 4 + 4) === g) u.className = "same";
+    return u;
   }));
+  node.setAttribute("aria-label", s.split("").join(" "));
+}
+
+// kind: "bound" | "changed" | "refused". Never draws a hash the backend did not send.
+function showReceipt(kind, { said = "", now = "", status = 0, reason = "" } = {}) {
+  const r = el.receipt;
+  r.dataset.tone = kind === "bound" ? "green" : "red";
+  const delay = Math.max(0, flapDoneAt - performance.now()) + 120;
+  r.style.setProperty("--receipt-delay", reduceMotion.matches ? "0ms" : `${Math.round(delay)}ms`);
+  const rowSaid = el.saidHash.parentElement;
+  if (kind === "refused") {
+    rowSaid.className = "rrow reason";
+    rowSaid.firstElementChild.textContent = capFirst(reason.replace(/\.$/, "")) + ".";
+    el.saidHash.hidden = true;
+    el.nowRow.hidden = true;
+  } else {
+    rowSaid.className = "rrow";
+    rowSaid.firstElementChild.textContent = "You said yes to";
+    el.saidHash.hidden = !said;
+    if (said) hashGroups(el.saidHash, said);
+    el.nowRow.hidden = !now;
+    if (now) hashGroups(el.nowHash, now, kind === "changed" ? said : "");
+  }
+  let foot = clock();
+  if (kind === "bound" && now && now === said) foot += " · same bytes";
+  if (kind === "changed") foot += ` · ${status === 409 ? "409 " : ""}hash mismatch`;
+  el.rfootL.textContent = foot;
+  el.rfootR.replaceChildren();
+  if (kind === "bound") {
+    const chip = certChip();
+    if (chip) el.rfootR.appendChild(chip);
+  } else el.rfootR.textContent = "Ship Gate check";
+  r.hidden = false;
+  // Restart the entrance.
+  r.style.animation = "none";
+  void r.offsetWidth;
+  r.style.animation = "";
+}
+
+function hideReceipt() { el.receipt.hidden = true; }
+
+/* ---------- certainty chip and the Signals sheet ---------- */
+
+function certBand() {
+  const sig = state.gate && state.gate.signals;
+  const fromGate = sig && sig.certainty && sig.certainty.n > 0 ? sig.certainty.band : "";
+  const band = state.certBand || fromGate || "";
+  return ["low", "medium", "high"].includes(band) ? band : "";
+}
+
+function fillCert(node, textNode, band) {
+  node.dataset.n = String({ low: 1, medium: 2, high: 3 }[band]);
+  textNode.textContent = `certainty ${band}`;
+  node.setAttribute("aria-label", `Certainty ${band}. A reading, not a verdict. Open signals`);
+}
+
+function certChip() {
+  const band = certBand();
+  if (!band) return null;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "cert";
+  b.setAttribute("aria-haspopup", "dialog");
+  b.innerHTML = '<span class="pips" aria-hidden="true"><i></i><i></i><i></i></span><span></span>';
+  fillCert(b, b.lastChild, band);
+  b.addEventListener("click", () => openSheet(b));
+  return b;
 }
 
 // Certainty band from the transparent rule, shown only after a reason was checked.
 function renderCert() {
-  const sig = state.gate && state.gate.signals;
-  const fromGate = sig && sig.certainty && sig.certainty.n > 0 ? sig.certainty.band : "";
-  const band = state.certBand || fromGate || "";
-  const show = Boolean(state.gate) && ["low", "medium", "high"].includes(band);
-  el.certLine.hidden = !show;
-  el.certChip.textContent = show ? `certainty ${band}` : "";
-  if (show) el.certChip.dataset.band = band; else delete el.certChip.dataset.band;
-  el.signalsNote.hidden = !state.gate;
+  const band = certBand();
+  const show = Boolean(state.gate) && Boolean(band) && !el.steprow.hidden
+    && !["bound", "done", "refused"].includes(state.phase) && state.reviewerPassed;
+  el.certChip.hidden = !show;
+  if (show) fillCert(el.certChip, el.certText, band);
+}
+
+function sigRow(label, value) {
+  const dt = document.createElement("dt");
+  dt.textContent = label;
+  const dd = document.createElement("dd");
+  dd.textContent = value == null || value === "" ? "not measured" : String(value);
+  return [dt, dd];
+}
+
+function renderSheet() {
+  const s = (state.gate && state.gate.signals) || {};
+  const sec = (v) => (typeof v === "number" ? `${v} s` : null);
+  const rows = [
+    sigRow("Certainty", certBand() || null),
+    sigRow("First words", sec(s.response && s.response.first_words_s)),
+    sigRow("Question to answer", sec(s.question_to_answer && s.question_to_answer.median_s)),
+    sigRow("Speech rate", s.speech_rate && typeof s.speech_rate.wps_mean === "number" ? `${s.speech_rate.wps_mean} words/s` : null),
+    sigRow("Pauses", s.pauses && s.pauses.count != null ? `${s.pauses.count}${s.pauses.longest_s != null ? `, longest ${s.pauses.longest_s} s` : ""}` : null),
+    sigRow("Hedging words", s.wording && s.wording.n ? s.wording.hedges : null),
+    sigRow("Follow-ups", typeof s.followups === "number" ? s.followups : null),
+  ];
+  el.sigList.replaceChildren(...rows.flat());
+}
+
+let sheetOpener = null;
+function openSheet(opener) {
+  if (!el.sheet.hidden) return;
+  sheetOpener = opener || el.certChip;
+  renderSheet();
+  el.scrim.hidden = false;
+  el.sheet.hidden = false;
+  // Back closes the sheet through a history entry of its own. The page itself never touches history.
+  try { history.pushState({ shipgateSheet: true }, ""); } catch { /* ignore */ }
+  el.sheetClose.focus();
+}
+function closeSheet(fromPop = false) {
+  if (el.sheet.hidden) return;
+  el.sheet.hidden = true;
+  el.scrim.hidden = true;
+  if (!fromPop && history.state && history.state.shipgateSheet) { try { history.back(); } catch { /* ignore */ } }
+  if (sheetOpener && sheetOpener.isConnected) sheetOpener.focus();
+}
+addEventListener("popstate", () => closeSheet(true));
+el.certChip.addEventListener("click", () => openSheet(el.certChip));
+el.sheetClose.addEventListener("click", () => closeSheet());
+el.scrim.addEventListener("click", () => closeSheet());
+addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
+
+/* ---------- header: honesty line, caller, change line ---------- */
+
+function packageFacts(g) {
+  const p = g && g.package;
+  let name = "";
+  let version = "";
+  if (p && typeof p === "object") { name = p.name || ""; version = p.version || ""; }
+  else if (typeof p === "string") name = p;
+  const spec = String((g && g.package_source && g.package_source.package) || "");
+  const at = spec.lastIndexOf("@");
+  if (at > 0) {
+    if (!name) name = spec.slice(0, at);
+    if (!version && spec.slice(0, at) === name) version = spec.slice(at + 1);
+  }
+  return { name, version };
 }
 
 function renderHeader() {
   const g = state.gate;
-  el.service.textContent = g ? (g.repo || g.package?.name || g.kind || "Release") : "No gate";
-  el.digest.hidden = !g;
-  el.digest.textContent = g ? short(state.boundSha || g.artefact_sha256) : "";
+  const { name, version } = packageFacts(g);
+  el.service.textContent = g ? (g.repo || name || g.kind || "Release") : "No release waiting";
+  el.change.hidden = !g;
+  if (g) {
+    const parts = [];
+    if (name) {
+      parts.push(`${name} `);
+      if (version) { const em = document.createElement("em"); em.textContent = version; parts.push(em); }
+    }
+    const build = short(state.boundSha || g.artefact_sha256);
+    if (build) {
+      if (parts.length) parts.push(" · ");
+      parts.push("build ");
+      const em = document.createElement("em");
+      em.textContent = build;
+      parts.push(em);
+    }
+    el.change.replaceChildren(...parts);
+    el.change.hidden = !parts.length;
+  }
   flapFromGate();
-  renderChips();
-  renderCert();
+  renderSteps();
   renderRunbar();
+  renderTimer();
 }
 
-// One plain sentence for why it is held: the check's headline, else the tier reason. Never a rule id.
+// One plain sentence for why it is held: the check's headline, else the tier reason,
+// else the first finding. Never a rule id.
 function plainLine(g = state.gate) {
-  const text = String((g && (g.headline || (g.tier && g.tier.reason))) || "").trim();
+  const first = g && Array.isArray(g.findings) && g.findings[0] ? g.findings[0].summary : "";
+  const text = String((g && (g.headline || (g.tier && g.tier.reason) || first)) || "").trim();
   if (!text) return "";
-  const s = text.charAt(0).toUpperCase() + text.slice(1);
+  const s = capFirst(shortenHashes(text));
   return /[.!?]$/.test(s) ? s : `${s}.`;
 }
 
-/* ---------- label bar: what is real on this screen. Derived from data, never hand-set. ---------- */
+/* ---------- honesty line: what is real on this screen. Derived from data, never hand-set. ---------- */
 
 function renderRunbar() {
   const g = state.gate;
   const h = state.health || {};
   const liveRan = Boolean(g && g.live && g.live.succeeded);
+  const liveNow = state.mode === "live" && live.ready;
   let mode = "NO GATE";
   let note = "";
   if (g) {
+    const events = Array.isArray(g.audit_events) ? g.audit_events : [];
+    const turns = Number((g.live && g.live.turns) || 0)
+      || events.filter((e) => ["voice.decision", "reviewer.verdict", "voice.why"].includes(e.kind)).length;
     const data = g.package_source && g.package_source.kind;
-    if (data === "fixture") { mode = "REPLAY"; note = "fictional data"; }
-    else if (liveRan) { mode = "REAL RUN"; note = data === "live" ? "live npm" : ""; }
-    else { mode = "TEST RUN"; note = "no Gemini Live"; }
+    const label = g.provider_label || h.provider_label || "fake-LLM";
+    if (data === "fixture") {
+      // Fictional data first, then what the voice is, so a replay never hides which voice ran.
+      mode = "REPLAY";
+      if (liveNow || (liveRan && !state.liveFailed)) note = "Gemini Live · fictional data";
+      else if (state.liveFailed) note = "fictional · browser speech";
+      else if (h.live_enabled && state.mode !== "live") note = "fictional · Gemini Live ready";
+      else if (state.mode === "live") note = "fictional · Live connecting";
+      else if (/fake/i.test(label)) note = "fictional · fake model";
+      else note = "fictional · not Gemini";
+    }
+    else if (liveNow || (liveRan && !state.liveFailed)) { mode = "REAL RUN"; note = `Gemini Live · turn ${turns}`; }
+    else if (state.liveFailed) { mode = "TEST RUN"; note = "browser speech, not Gemini"; }
+    else if (h.live_enabled && state.mode !== "live") { mode = "NOT STARTED"; note = "Gemini Live ready"; }
+    else if (state.mode === "live") { mode = "NOT STARTED"; note = "Gemini Live connecting"; }
+    else if (/fake/i.test(label)) { mode = "TEST RUN"; note = "fake model, not Gemini"; }
+    else { mode = "TEST RUN"; note = "browser speech, not Gemini"; }
+    if (note.length > 34) note = note.replace(/ · turn \d+$/, "");
   }
-  let model;
-  if (state.mode === "live" && live.model) model = `Gemini Live · ${live.model}`;
-  else if (liveRan && h.live_gemini) model = `Gemini Live · ${h.live_model || "model unknown"}`;
-  else if (state.liveFailed) model = "Gemini Live failed · held";
-  else {
-    const label = (g && g.provider_label) || h.provider_label || "fake-LLM";
-    model = /fake/i.test(label) ? "fake-LLM · not Gemini" : `${label} · not Live`;
-  }
-  el.runMode.textContent = mode;
+  if (el.runMode.textContent !== mode) el.runMode.textContent = mode;
   el.runMode.dataset.mode = mode.replace(" ", "-").toLowerCase();
-  el.runNote.textContent = note;
-  el.runModel.textContent = model;
-  if (!g) { el.runTurn.textContent = ""; el.runClock.textContent = ""; return; }
-  const events = Array.isArray(g.audit_events) ? g.audit_events : [];
-  const turns = Number((g.live && g.live.turns) || 0)
-    || events.filter((e) => ["voice.decision", "reviewer.verdict", "voice.why"].includes(e.kind)).length;
-  el.runTurn.textContent = `turn ${turns}`;
-  const start = Date.parse(g.created_at || "");
-  if (Number.isNaN(start)) { el.runClock.textContent = ""; return; }
-  const settled = SETTLED.includes(state.phase) || state.phase === "bound";
-  const lastTs = events.length ? Date.parse(events[events.length - 1].ts || "") : NaN;
-  const end = settled && !Number.isNaN(lastTs) ? lastTs : Date.now();
-  const sec = Math.max(0, Math.round((end - start) / 1000));
-  el.runClock.textContent = `run ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+  if (el.runNote.textContent !== note) el.runNote.textContent = note;
 }
 
 function readReviewerLabel(source) {
@@ -336,9 +818,27 @@ function readReviewerLabel(source) {
     || (source.review_record && source.review_record.reviewer && source.review_record.reviewer.label) || "";
   if (label) {
     state.reviewerLabel = String(label).replace(/\.$/, "");
-    renderChips();
+    renderWho();
   }
 }
+
+/* ---------- wake lock: the screen stays on while a call is open ---------- */
+
+async function holdWake() {
+  if (state.wakeLock || !("wakeLock" in navigator)) return;
+  try {
+    state.wakeLock = await navigator.wakeLock.request("screen");
+    state.wakeLock.addEventListener("release", () => { state.wakeLock = null; });
+  } catch { state.wakeLock = null; }
+}
+function releaseWake() {
+  const w = state.wakeLock;
+  state.wakeLock = null;
+  if (w) w.release().catch(() => {});
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state.callStart && !state.callEnd && OPEN_PHASES.includes(state.phase)) holdWake();
+});
 
 /* ---------- device marks (sent, never displayed) ---------- */
 
@@ -368,13 +868,10 @@ function silenceLeft() {
 }
 
 function tickSilence() {
+  renderFloor();
   const left = silenceLeft();
   const open = OPEN_PHASES.includes(state.phase);
   if (left == null || !open) return;
-  if (!(state.phase === "listening" && state.reviewerPassed)) {
-    const why = state.session && state.session.state === "asking_why";
-    setStatus(`${why ? "Silence closes this" : "Silence holds it"} in ${Math.ceil(left)}s.`, "amber");
-  }
   if (left <= 0 && !state.silenceSent && state.sessionId) {
     state.silenceSent = true;
     api(`/api/v1/voice/${state.sessionId}/silence`, { method: "POST" })
@@ -383,14 +880,17 @@ function tickSilence() {
   }
 }
 
-function onSilence() {
+// Silence holds the gate. The HELD screen stays a few seconds before the next waiting gate takes over.
+function onSilence(why = asking()) {
   endLive("silence");
   stopListening();
   cancelSpeech();
   setRemaining(null);
-  const why = state.session && state.session.state === "asking_why";
+  state.endKind = "silence";
+  state.holdUntil = performance.now() + SETTLE_HOLD_MS;
   setPhase("held");
-  setStatus(why ? "No reason spoken. The stop stands." : "Silence held it.", "amber");
+  setGateLine(why ? copy("silenceWhy") : copy("silence"));
+  buzz(30);
   refreshGate();
 }
 
@@ -451,7 +951,7 @@ const voiceOut = (() => {
     picked: () => ({ en: picked.en && picked.en.name, hi: picked.hi && picked.hi.name }),
     cancel() { if (synth) synth.cancel(); },
     // Calls onend exactly once, whether the browser fires end, error, or nothing at all.
-    speak(text, lang, { onstart, onend }) {
+    speak(text, lang, { onstart, onend, onboundary }) {
       if (!synth) { onend(); return; }
       if (!voices.length) load();
       let done = false;
@@ -464,6 +964,7 @@ const voiceOut = (() => {
       u.rate = 1.0;
       u.pitch = 1.0;
       u.onstart = () => onstart && onstart();
+      if (onboundary) u.onboundary = onboundary;
       u.onend = finish;
       u.onerror = finish;
       synth.speak(u);
@@ -481,35 +982,45 @@ const voiceOut = (() => {
 function cancelSpeech() {
   state.speakToken++;
   voiceOut.cancel();
+  unmarkSpoken();
 }
 
 // Speak, then open a listening turn. Interrupting skips straight to listening.
-// With listen: false the phase stays as it is (a final line), and only the orb shows speech.
-function speakThenListen(raw, { listen = true, caption = raw } = {}) {
+// With listen: false the phase stays as it is (a final line).
+function speakThenListen(raw, { listen = true, caption = raw, who = "gate" } = {}) {
   const text = shortenHashes(raw);
   // In Live mode Gemini is the only voice. Lines the phone authors are shown, never spoken by the browser.
   if (state.mode === "live") {
     if (live.ws) live.lockCaptions = true;
-    setGateLine(shortenHashes(caption));
+    setGateLine(caption, who);
     setPhase(state.phase);
     return;
   }
-  setGateLine(shortenHashes(caption));
+  setGateLine(caption, who);
+  const shown = state.gateText;
   const token = ++state.speakToken;
   const after = () => {
     if (token !== state.speakToken) return;
     state.speakToken++;
+    unmarkSpoken();
     if (listen) { promptSpoken(); startListening(); }
     else setPhase(state.phase);
   };
   if (!voiceOut.available() || !state.unlocked) { after(); return; }
   stopListening();
   if (listen) setPhase("speaking");
-  else { el.app.dataset.orb = "speaking"; el.orbLabel.textContent = ORB.speaking; }
+  // Karaoke only when the caption is exactly what is spoken, and only once the browser reports word boundaries.
+  const karaoke = capFirst(text.trim()) === shown;
   try {
     voiceOut.speak(text, LANGS[state.lang].say, {
       onstart: () => mark("t1_alert_spoken_on_phone_ns"),
       onend: after,
+      onboundary: karaoke ? (e) => {
+        if (token !== state.speakToken) return;
+        const i = e.charIndex || 0;
+        const len = e.charLength || (text.slice(i).match(/^\S+/) || [""])[0].length;
+        markSpoken(shown, i + len);
+      } : null,
     });
   } catch {
     after();
@@ -522,7 +1033,7 @@ const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition |
 
 function noMic(line) {
   state.turnOpen = false;
-  showNote(line);
+  toast(line, "amber");
   setPhase("nomic");
   if (HARNESS) { el.typed.hidden = false; }
 }
@@ -530,7 +1041,7 @@ function noMic(line) {
 function startListening() {
   if (!state.sessionId) return;
   if (!Recognition) return noMic("This browser cannot listen. Use Chrome on Android.");
-  if (state.micDenied) return noMic("Microphone is blocked for this page.");
+  if (state.micDenied) return noMic("Mic blocked. Allow it in site settings.");
   stopListening();
   state.turnOpen = true;
   state.listenAt = performance.now();
@@ -579,24 +1090,26 @@ function openRecognition() {
     const code = event.error || "";
     if (code === "not-allowed" || code === "service-not-allowed") {
       state.micDenied = true;
-      noMic("Microphone is blocked for this page.");
+      noMic("Mic blocked. Allow it in site settings.");
     } else if (code === "network") {
-      showNote("Listening needs a network connection.");
+      toast("Listening needs a network connection. Still held.", "amber");
     } else if (code === "language-not-supported") {
-      showNote("This language is not available here.");
+      toast("This language is not available here.", "amber");
     }
   };
   rec.onend = () => {
-    if (state.rec === rec) state.rec = null;
-    if (!state.turnOpen || state.phase !== "listening") return;
+    if (state.rec === rec) { state.rec = null; state.recEndedAt = performance.now(); }
+    if (!state.turnOpen || state.phase !== "listening") { renderFloor(); return; }
     state.restarts++;
-    if (state.restarts > 40) { state.turnOpen = false; return; }
+    // Give up after many empty restarts. The floor then says "Tap to talk", never a false "Listening".
+    if (state.restarts > 40) { state.turnOpen = false; renderFloor(); return; }
     setTimeout(() => {
       if (state.turnOpen && state.phase === "listening" && !state.rec) openRecognition();
     }, 200);
   };
   state.rec = rec;
   try { rec.start(); } catch { /* start while running: onend restarts */ }
+  renderFloor();
 }
 
 function stopListening() {
@@ -619,8 +1132,6 @@ async function handleUtterance(heard, tag, timing = null) {
   stopListening();
   setYou(heard, "", tag);
   setPhase("checking");
-  setStatus("Checking.");
-  setMono("");
   const text = normalise(heard);
   const body = { text, artefact_sha256: state.boundSha };
   if (timing) body.timing = timing;
@@ -631,8 +1142,9 @@ async function handleUtterance(heard, tag, timing = null) {
     res = { ok: false, status: 0, body: null };
   }
   if (!res.ok || !res.body) {
+    state.endKind = "error";
     setPhase("held");
-    setStatus(res.status === 404 ? "This session is gone. Nothing ships." : "Gate unreachable. Nothing ships.", "red");
+    toast(res.status === 404 ? "This session is gone. Nothing ships." : "Gate unreachable. Nothing ships.", "red");
     return;
   }
   await onReply(res.body);
@@ -646,96 +1158,115 @@ async function onReply(r) {
 
   if (intent === "reason" && r.reviewer) {
     const rv = r.reviewer;
+    state.reasonSent = true;
     state.certBand = (rv.certainty && rv.certainty.band) || "";
-    renderCert();
     if (rv.verdict === "pass") {
       state.reviewerPassed = true;
-      setStatus("Reviewer passed.", "green");
+      state.review = "passed";
+      buzz(30);
       speakThenListen(copy("passed"));
       return;
     }
     if (rv.verdict === "escalate") {
+      state.review = "escalated";
+      state.endKind = "hold";
       setPhase("held");
-      speakThenListen(rv.question || "Escalated to a second approver.", { listen: false });
-      setStatus("Escalated. Still held.", "amber");
+      speakThenListen(rv.question || "Escalated to a second approver.", { listen: false, who: "reviewer" });
+      toast("Escalated. Still held.", "amber");
       return;
     }
-    setStatus("Reviewer asks again.", "amber");
-    speakThenListen(rv.question || "Say the concrete change again.");
+    state.review = "asks";
+    buzz(30);
+    speakThenListen(rv.question || "Say the concrete change again.", { who: "reviewer" });
     return;
   }
 
   if (intent === "why") {
+    state.endKind = "saved";
     setPhase("closed");
-    setStatus(copy("saved"));
     speakThenListen(copy("saved"), { listen: false });
     return;
   }
 
   if (intent === "barge") {
+    state.endKind = "stop";
     setPhase("held");
-    setStatus(copy("stopped"), "amber");
     speakThenListen(copy("stopped"), { listen: false });
     mark("t4_ship_or_hold_ns");
     return;
   }
 
   if ((intent === "go" || intent === "widen") && r.accepted) {
-    setFlap("BOUND", "green");
-    setPhase("bound");
-    toast(`Bound to ${short(state.boundSha)}`);
-    setStatus(copy("shipping"), "green");
+    bound();
     await callTool(intent === "go" ? "ship" : "widen");
     return;
   }
 
   if (r.reason === "reviewer has not passed") {
-    setStatus("Say why first.", "amber");
-    speakThenListen("Say why this change is needed first.");
+    bareGoRefused();
+    speakThenListen(copy("bareGoSay"));
     return;
   }
 
   if ((intent === "go" || intent === "allow_once" || intent === "widen") && !r.accepted) {
-    refuse(String(r.reason || "refused"), r);
+    await refuse(String(r.reason || "refused"), r);
     return;
   }
 
   if (intent === "hold" && r.accepted) {
+    state.endKind = "hold";
     setPhase("held");
-    setStatus(copy("held"), "amber");
     speakThenListen(copy("held"), { listen: false });
     mark("t4_ship_or_hold_ns");
     return;
   }
 
   if (r.reason === "session closed") {
+    state.endKind = "closed";
     setPhase("closed");
-    setStatus("This session is closed.");
+    setGateLine("This session is closed.");
     return;
   }
 
   if (intent === "unknown" || !intent) {
-    setStatus("Not understood.", "amber");
     speakThenListen(copy("notUnderstood"));
     return;
   }
 
   // Anything else: say what the gate said, keep the turn open.
-  setStatus(r.accepted ? "Recorded." : "Not accepted.", r.accepted ? "" : "amber");
+  if (!r.accepted) toast("Not accepted. Still held.", "amber");
   speakThenListen(promptText() || copy("notUnderstood"));
 }
 
-function refuse(reason, r = {}) {
+// Go accepted: the flap flips to BOUND and the receipt follows it.
+function bound() {
   stopListening();
-  setFlap("REFUSED", "red", true);
+  setPhase("bound");
+  flapFromGate();
+  buzz(40);
+  const now = (state.gate && state.gate.recomputed_sha256) || "";
+  showReceipt("bound", { said: state.boundSha, now });
+  setGateLine(copy("bound"));
+  setSub("");
+}
+
+async function refuse(reason, r = {}, status = 0) {
+  stopListening();
   setPhase("refused");
+  flapFromGate();
+  buzz([60, 60, 140]);
   const changed = /hash|changed|digest|mismatch|match/i.test(reason);
-  const line = changed ? "Build changed after your yes." : `Refused: ${reason}.`;
-  setStatus(line, "red");
-  const bound = r.bound || state.boundSha;
-  const now = r.recomputed || (state.gate && state.gate.recomputed_sha256) || "";
-  if (changed && now && now !== bound) setMono(`said ${short(bound)}  now ${short(now)}`);
-  speakThenListen(line, { listen: false, caption: changed ? "Refused. The build is not the one you heard." : "Refused." });
+  const said = r.bound || state.boundSha;
+  let now = r.recomputed || "";
+  if (changed && !now) {
+    await refreshGate();
+    now = (state.gate && state.gate.recomputed_sha256) || "";
+  }
+  if (changed && now && now !== said) showReceipt("changed", { said, now, status });
+  else showReceipt("refused", { reason: changed ? "The build is not the one you heard" : reason });
+  setSub("");
+  const line = changed ? copy("changed") : copy("refused");
+  speakThenListen(line, { listen: false });
 }
 
 async function callTool(path) {
@@ -752,16 +1283,18 @@ async function callTool(path) {
   const b = res.body || {};
   if (res.ok && b.accepted) {
     if (state.gate) state.gate.status = b.status || state.gate.status;
-    setFlap("BOUND", "green");
     setPhase("done");
+    flapFromGate();
+    const sha = b.artefact_sha256 || "";
+    if (sha) showReceipt("bound", { said: state.boundSha, now: sha });
     const pct = b.rollout && typeof b.rollout.percent === "number" ? b.rollout.percent : null;
     const line = pct != null ? `Rollout started at ${pct}%.` : "Rollout started.";
-    setStatus(line, "green");
-    speakThenListen(line, { listen: false, caption: `Shipped ${short(b.artefact_sha256 || state.boundSha)}.` });
+    setSub(line);
+    speakThenListen(line, { listen: false, caption: copy("bound") });
     return;
   }
   if (res.status === 0) return refuse("gate unreachable");
-  refuse(String(b.reason || `status ${res.status}`), b);
+  return refuse(String(b.reason || `status ${res.status}`), b, res.status);
 }
 
 /* ---------- voice socket helpers ---------- */
@@ -868,11 +1401,9 @@ function liveWanted() {
 }
 
 function renderVoiceMode() {
-  let line = "Speech by this browser. Not Gemini.";
-  if (state.mode === "live") line = live.model ? `Voice: Gemini Live (${live.model})` : "Voice: connecting.";
-  el.honest.textContent = line;
   syncLang();
   renderRunbar();
+  renderWho();
 }
 
 async function startLive() {
@@ -881,14 +1412,13 @@ async function startLive() {
   live.model = "";
   renderVoiceMode();
   setPhase("connecting");
-  setStatus("");
   let ctx;
   try {
     ctx = new AudioContext({ latencyHint: "interactive" });
     live.ctx = ctx;
     ctx.resume().catch(() => {});
   } catch {
-    return fallbackToBrowser("Live voice cannot start here. Using browser speech.");
+    return fallbackToBrowser("Gemini Live failed. Still held.");
   }
   let stream;
   try {
@@ -897,7 +1427,7 @@ async function startLive() {
     });
   } catch (err) {
     if (err && (err.name === "NotAllowedError" || err.name === "SecurityError")) state.micDenied = true;
-    return fallbackToBrowser(state.micDenied ? "Microphone is blocked for this page." : "No microphone. Using browser speech.");
+    return fallbackToBrowser(state.micDenied ? "Mic blocked. Allow it in site settings." : "No microphone. Still held.");
   }
   if (sid !== state.sessionId || live.ctx !== ctx) { stream.getTracks().forEach((t) => t.stop()); return; }
   live.stream = stream;
@@ -915,7 +1445,7 @@ async function startLive() {
     live.outGain.connect(live.analyser);
     live.analyser.connect(ctx.destination);
   } catch {
-    return fallbackToBrowser("Live voice cannot start here. Using browser speech.");
+    return fallbackToBrowser("Gemini Live failed. Still held.");
   }
   if (sid !== state.sessionId) return endLive("moved");
   openLiveSocket(sid);
@@ -924,13 +1454,13 @@ async function startLive() {
 function openLiveSocket(sid) {
   let ws;
   try { ws = new WebSocket(`${wsBase()}/ws/live/${sid}`); } catch {
-    return fallbackToBrowser("Live voice unreachable. Using browser speech.");
+    return fallbackToBrowser("Gemini Live unreachable. Still held.");
   }
   ws.binaryType = "arraybuffer";
   live.ws = ws;
   live.ready = false;
   live.readyTimer = setTimeout(() => {
-    if (live.ws === ws && !live.ready) fallbackToBrowser("Live voice did not answer. Using browser speech.");
+    if (live.ws === ws && !live.ready) fallbackToBrowser("Gemini Live did not answer. Still held.");
   }, READY_TIMEOUT_MS);
   ws.onmessage = (event) => {
     if (live.ws !== ws) return;
@@ -942,7 +1472,7 @@ function openLiveSocket(sid) {
   ws.onclose = () => {
     if (live.ws !== ws) return;
     live.ws = null;
-    if (OPEN_PHASES.includes(state.phase)) fallbackToBrowser("Live voice dropped. Using browser speech.");
+    if (OPEN_PHASES.includes(state.phase)) fallbackToBrowser("Gemini Live dropped. Still held.");
     else teardownAudio();
   };
 }
@@ -972,21 +1502,22 @@ function onLiveMessage(m) {
     case "interrupted":
       flushPlayback();
       finishGateLine();
+      buzz(20);
       break;
     case "tool":
       onLiveTool(m);
       break;
     case "relay_off":
-      fallbackToBrowser("Live voice is off. Using browser speech.");
+      fallbackToBrowser("Gemini Live is off. Still held.");
       break;
     case "error":
-      if (m.code === "cap") fallbackToBrowser("Live voice limit reached. Using browser speech.");
-      else fallbackToBrowser("Live voice failed. Using browser speech. Still held.");
+      if (m.code === "cap") fallbackToBrowser("Live voice limit reached. Still held.");
+      else fallbackToBrowser("Gemini Live failed. Still held.");
       break;
     case "closed":
       if (m.reason === "end") break;
       if (OPEN_PHASES.includes(state.phase)) {
-        fallbackToBrowser(m.reason === "time cap" ? "Live time cap reached. Using browser speech." : "Live voice closed. Using browser speech.");
+        fallbackToBrowser(m.reason === "time cap" ? "Live voice limit reached. Still held." : "Gemini Live closed. Still held.");
       } else endLive("closed");
       break;
     default:
@@ -1026,9 +1557,9 @@ function flushPlayback() {
   live.outLevel = 0;
 }
 
-// Called every 50 ms: notices when the gate's audio has drained, and feeds the orb.
+// Called every 50 ms: notices when the gate's audio has drained, and feeds the voice meter.
 function liveTick() {
-  if (!live.ctx) { if (el.app.dataset.level != null) { delete el.app.dataset.level; el.app.style.removeProperty("--level"); } return; }
+  if (!live.ctx) return;
   const playing = live.sources.size > 0;
   if (playing && live.analyser) {
     const buf = new Float32Array(live.analyser.fftSize);
@@ -1038,13 +1569,9 @@ function liveTick() {
     live.outLevel = Math.min(1, Math.sqrt(sq / buf.length) * 5);
   } else live.outLevel = 0;
   if (live.gateSpoke && !playing && performance.now() - live.lastAudioAt > TURN_GAP_MS) onGateTurnEnd();
-  if (state.phase !== "speaking" && state.phase !== "listening") {
-    delete el.app.dataset.level;
-    return;
-  }
+  if (state.phase !== "speaking" && state.phase !== "listening") return;
   const level = state.phase === "speaking" ? live.outLevel : live.inLevel;
-  el.app.dataset.level = "";
-  el.app.style.setProperty("--level", level.toFixed(2));
+  el.meter.style.setProperty("--level", level.toFixed(2));
 }
 
 function onGateTurnEnd() {
@@ -1085,43 +1612,75 @@ function finishYouLine() {
   if (!live.youInterim && !live.youFinal) return;
   live.youFinal = clean(`${live.youFinal} ${live.youInterim}`);
   live.youInterim = "";
-  setYou(live.youFinal, "");
+  setYou(live.youFinal, "", state.youTag);
 }
 
 function finishGateLine() {
   if (live.lastWho === "gate") live.lastWho = "gate-done";
 }
 
-const TOOL_OK = {
-  submit_reason: () => "Reason sent to reviewer",
-  say_go: () => `Go bound to ${short(state.boundSha)}`,
-  hold: () => "Held. Nothing ships.",
-  stop: () => "Stopped. Nothing ships.",
-};
+// In Live mode the relay's tool message says only that a reason was sent. The verdict is on the gate:
+// read it back (the server records it before the tool message goes out) and drive the step strip from it.
+function applyReviewerVerdict(verdict) {
+  const v = String(verdict || "");
+  if (!v) return;
+  if (v === "pass") {
+    if (!state.reviewerPassed) buzz(30);
+    state.reviewerPassed = true;
+    state.review = "passed";
+  } else if (v === "escalate") {
+    state.review = "escalated";
+  } else if (state.review !== "asks") {
+    state.review = "asks";
+    buzz(30);
+  }
+  renderSteps();
+}
+
+async function readLiveVerdict() {
+  await refreshGate();
+  const rv = state.gate && state.gate.reviewer;
+  if (rv && rv.verdict) applyReviewerVerdict(rv.verdict);
+  else setTimeout(async () => {
+    await refreshGate();
+    const again = state.gate && state.gate.reviewer;
+    if (again && again.verdict) applyReviewerVerdict(again.verdict);
+  }, 1200);
+}
 
 function onLiveTool(m) {
   const name = String(m.name || "");
   if (name === "get_hold_reasons" && m.accepted) return;
   if (!m.accepted) {
     const reason = String(m.reason || "refused").replace(/\.\s.*$/, "").replace(/\.$/, "");
-    toast(`Refused: ${reason}`, "red");
     if (name === "say_go") mark("t3_decision_recognised_ns");
+    if (name === "say_go" && !state.reviewerPassed && (m.code === "reviewer_not_passed" || /review|reason|why/i.test(reason))) {
+      bareGoRefused();
+      return;
+    }
+    toast(`Refused: ${reason}. Still held.`, "red");
     return;
   }
-  toast((TOOL_OK[name] || (() => name))(), name === "hold" || name === "stop" ? "amber" : "");
-  if (name === "submit_reason") return;
+  if (name === "submit_reason") {
+    state.reasonSent = true;
+    toast("Reason sent to reviewer.");
+    renderSteps();
+    if (m.verdict) applyReviewerVerdict(m.verdict);
+    else readLiveVerdict();
+    return;
+  }
   mark("t3_decision_recognised_ns");
   if (name === "say_go") {
     // The model cannot ship. The phone asks the ship tool, which re-hashes the bytes, exactly as in browser mode.
-    setFlap("BOUND", "green");
-    setPhase("bound");
-    setStatus(copy("shipping"), "green");
+    if (!state.reviewerPassed) { state.reviewerPassed = true; state.review = "passed"; }
+    bound();
     endLiveAfterTurn();
     callTool("ship");
     return;
   }
+  state.endKind = name === "stop" ? "stop" : "hold";
   setPhase("held");
-  setStatus(copy(name === "stop" ? "stopped" : "held"), "amber");
+  setGateLine(copy(name === "stop" ? "stopped" : "held"));
   mark("t4_ship_or_hold_ns");
   endLiveAfterTurn();
   refreshGate();
@@ -1164,8 +1723,10 @@ async function liveHold() {
   try {
     res = await api(`/api/v1/voice/${state.sessionId}/utterance`, { method: "POST", body: JSON.stringify({ text: "hold", artefact_sha256: state.boundSha }) });
   } catch { res = { ok: false }; }
+  state.endKind = res.ok ? "hold" : "error";
   setPhase("held");
-  setStatus(res.ok ? copy("held") : "Gate unreachable. Nothing ships.", res.ok ? "amber" : "red");
+  if (res.ok) setGateLine(copy("held"));
+  else toast("Gate unreachable. Nothing ships.", "red");
   mark("t4_ship_or_hold_ns");
   refreshGate();
 }
@@ -1182,9 +1743,10 @@ function teardownAudio() {
     ctx: null, stream: null, node: null, srcNode: null, outGain: null, analyser: null,
     gateSpoke: false, muteGate: false, endAfterTurn: false, inLevel: 0, outLevel: 0,
   });
+  el.meter.style.removeProperty("--level");
 }
 
-// Close the Live session. The model's name stays on the honesty line: that conversation was Gemini.
+// Close the Live session. The honesty line still says Gemini Live ran: that conversation was Gemini.
 function endLive(why = "end") {
   const ws = live.ws;
   live.ws = null;
@@ -1197,17 +1759,18 @@ function endLive(why = "end") {
   Object.assign(live, { firstTurnDone: false, lockCaptions: false, lastWho: "", gateText: "", youFinal: "", youInterim: "" });
 }
 
-// The relay is off or broke. One line, browser speech from here on, and the gate stays held.
+// The relay is off or broke. One snackbar, browser speech from here on, and the gate stays held.
 function fallbackToBrowser(line) {
   endLive("fallback");
   state.liveFailed = true;
   state.mode = "browser";
   live.model = "";
   renderVoiceMode();
-  showNote(line);
+  toast(line, "amber");
+  buzz(30);
   if (!OPEN_PHASES.includes(state.phase) || !state.sessionId) return;
   const sess = state.session || {};
-  const say = state.reviewerPassed ? copy("passed") : (promptText() || el.gateLine.textContent);
+  const say = state.reviewerPassed ? copy("passed") : (promptText() || state.gateText);
   if (sess.state === "closed") return;
   speakThenListen(say, { caption: state.reviewerPassed ? say : (plainLine() || say) });
   if (Recognition) unlockMic();
@@ -1255,6 +1818,7 @@ function openSocket() {
         break;
       case "reviewer":
         readReviewerLabel(m);
+        if (m.verdict && state.mode === "live") applyReviewerVerdict(m.verdict);
         break;
       case "gate":
         if (m.gate) { state.gate = m.gate; readReviewerLabel(m.gate); renderHeader(); }
@@ -1279,6 +1843,8 @@ function closeSocket() {
   if (ws) { try { ws.close(); } catch { /* ignore */ } }
 }
 
+const SILENCE_CLOSE = /silence|no reason was spoken/i;
+
 function applySession(s) {
   const prev = state.lastSessionState;
   state.session = { ...(state.session || {}), ...s };
@@ -1288,16 +1854,22 @@ function applySession(s) {
   readReviewerLabel(s);
   renderHeader();
   if (s.state === "closed" && prev && prev !== "closed" && OPEN_PHASES.includes(state.phase)) {
+    // The server's own countdown ran out: show it as a silence hold, not a bare close.
+    if (SILENCE_CLOSE.test(String(s.prompt || ""))) {
+      onSilence(/no reason was spoken/i.test(String(s.prompt || "")));
+      return;
+    }
     endLive("session closed");
     stopListening();
     cancelSpeech();
+    state.endKind = "closed";
     setPhase("closed");
     setGateLine(s.prompt || "This session is closed.");
-    setStatus("");
   }
 }
 
 function onAlert(m) {
+  setSub("");
   leaveLiveForBrowser();
   const prompt = m.prompt_short || m.prompt || "Rollout errors jumped. Stay quiet to roll back. Do not widen.";
   if (typeof m.silence_remaining_s === "number") setRemaining(m.silence_remaining_s);
@@ -1305,20 +1877,25 @@ function onAlert(m) {
   state.session = { ...(state.session || {}), state: "awaiting_decision", alert_reason: m.reason || "health_spike", prompt };
   renderHeader();
   setYou("", "");
-  setMono("");
+  hideReceipt();
+  buzz([80, 120, 80]);
   if (state.unlocked) speakThenListen(prompt);
   else { setGateLine(prompt); setPhase("paged"); }
 }
 
 function onAskWhy(m) {
+  setSub("");
   leaveLiveForBrowser();
   const prompt = m.prompt_short || m.prompt || "Why?";
   state.silenceSent = false;
   state.reviewerPassed = false;
+  state.review = "";
+  state.reasonSent = false;
   state.session = { ...(state.session || {}), state: "asking_why", prompt };
   refreshGate();
   setYou("", "");
-  setMono("");
+  hideReceipt();
+  buzz([80, 120, 80]);
   if (state.unlocked) speakThenListen(prompt);
   else { setGateLine(prompt); setPhase("paged"); }
 }
@@ -1345,16 +1922,23 @@ function lockOn(g) {
   state.liveFailed = false;
   state.acked = false;
   live.model = "";
-  renderVoiceMode();
   stopListening();
   cancelSpeech();
   closeSocket();
+  closeSheet();
   state.gate = g;
   state.gateId = g.id;
   state.sessionId = g.session_id;
   state.session = g.session || null;
   state.boundSha = g.artefact_sha256 || "";
-  state.reviewerPassed = Boolean(g.session && g.review_record && g.review_record.reviewer && g.review_record.reviewer.verdict === "pass");
+  const rv = g.reviewer && g.reviewer.verdict;
+  state.reviewerPassed = Boolean(g.session && g.review_record && g.review_record.reviewer && g.review_record.reviewer.verdict === "pass") || rv === "pass";
+  state.review = state.reviewerPassed ? "passed" : rv === "escalate" ? "escalated" : rv ? "asks" : "";
+  state.reasonSent = Boolean(rv);
+  state.endKind = "";
+  state.callStart = 0;
+  state.callEnd = 0;
+  state.holdUntil = 0;
   state.certBand = "";
   state.silenceSent = false;
   state.marks = new Set();
@@ -1363,14 +1947,16 @@ function lockOn(g) {
   state.wsTries = 0;
   setRemaining(g.session ? g.session.silence_remaining_s : null);
   readReviewerLabel(g);
-  renderHeader();
-  setYou("", "");
-  setMono("");
-  showNote("");
+  renderVoiceMode();
+  hideReceipt();
+  hideToast();
+  setSub("");
+  clearCaptions();
   el.typed.hidden = !HARNESS;
-  setGateLine(plainLine(g) || promptText() || "A release is held for you.");
-  setStatus("");
   setPhase("paged");
+  renderHeader();
+  setGateLine(plainLine(g) || promptText() || "A release is held for you.");
+  buzz([80, 120, 80]);
   openSocket();
 }
 
@@ -1379,15 +1965,18 @@ function goIdle() {
   stopListening();
   cancelSpeech();
   closeSocket();
-  Object.assign(state, { gate: null, gateId: "", sessionId: "", session: null, boundSha: "", reviewerPassed: false, certBand: "" });
+  closeSheet();
+  Object.assign(state, {
+    gate: null, gateId: "", sessionId: "", session: null, boundSha: "", reviewerPassed: false, review: "",
+    reasonSent: false, certBand: "", endKind: "", callStart: 0, callEnd: 0,
+  });
   setRemaining(null);
-  renderHeader();
-  setYou("", "");
-  setMono("");
-  setGateLine("No gate waiting.");
-  setStatus("");
+  hideReceipt();
+  clearCaptions();
+  setSub("Ship Gate calls this phone when a release needs your voice.");
   el.typed.hidden = true;
   setPhase("idle");
+  renderHeader();
 }
 
 async function refreshGate() {
@@ -1402,18 +1991,20 @@ async function refreshGate() {
   } catch { /* poll will retry */ }
 }
 
+let unreachable = false;
 async function poll() {
   try {
     const r = await api("/api/v1/gates");
     if (!r.ok || !r.body) throw new Error("gates");
-    if (state.phase === "idle") setStatus("");
+    if (unreachable) { unreachable = false; hideToast(); }
     const gates = Array.isArray(r.body.gates) ? r.body.gates : [];
     const next = pickGate(gates);
     const mine = state.gateId ? gates.find((g) => g.id === state.gateId) : null;
-    // Leave a final line on screen for a few seconds before moving to the next gate.
-    const settled = state.phase === "idle" || (SETTLED.includes(state.phase) && performance.now() - state.settledAt > 5000);
+    // Leave a final screen up for a few seconds before moving to the next gate. Nothing jumps a fresh HELD.
+    const holding = performance.now() < state.holdUntil;
+    const settled = state.phase === "idle" || (SETTLED.includes(state.phase) && performance.now() - state.settledAt > SETTLE_HOLD_MS);
     const jump = next && urgent(next) && !(mine && urgent(mine));
-    if (next && next.id !== state.gateId && (settled || jump || !mine)) {
+    if (!holding && next && next.id !== state.gateId && (settled || jump || !mine)) {
       lockOn(next);
     } else if (mine) {
       if (mine.session_id && mine.session_id !== state.sessionId) {
@@ -1424,13 +2015,16 @@ async function poll() {
         readReviewerLabel(mine);
         renderHeader();
       }
-    } else if (!next && !mine && state.gateId) {
+    } else if (!holding && !next && !mine && state.gateId) {
       goIdle();
     } else if (!next && state.phase === "idle") {
       renderHeader();
     }
   } catch {
-    if (state.phase === "idle") setStatus("Gate unreachable. Nothing will be released.", "red");
+    if (!unreachable) {
+      unreachable = true;
+      toast("Gate unreachable. Nothing ships.", "red");
+    }
   }
 }
 
@@ -1440,10 +2034,9 @@ async function loadHealth() {
     if (r.ok && r.body) {
       state.health = r.body;
       readReviewerLabel(r.body);
-      renderChips();
       renderVoiceMode();
     }
-  } catch { /* chips stay empty until the API answers */ }
+  } catch { /* the honesty line stays as it is until the API answers */ }
 }
 
 /* ---------- controls ---------- */
@@ -1462,18 +2055,21 @@ el.primary.addEventListener("click", async () => {
   switch (state.phase) {
     case "paged": {
       state.unlocked = true;
+      if (!state.callStart) state.callStart = performance.now();
+      holdWake();
       if (liveWanted()) {
         // AudioContext and getUserMedia start inside the tap so the browser counts them as user-started.
         startLive();
         break;
       }
       // Speak inside the tap so the browser counts it as user-started audio. The caption stays the plain why.
-      speakThenListen(promptText() || el.gateLine.textContent, { caption: plainLine() || promptText() || el.gateLine.textContent });
+      speakThenListen(promptText() || state.gateText, { caption: plainLine() || promptText() || state.gateText });
       if (Recognition) unlockMic();
       break;
     }
     case "speaking":
       // Stops this phone's speech only. The session stays open; the server records the tap.
+      buzz(20);
       sendStopSpeaking();
       if (state.mode === "live" && live.ws) { liveInterrupt(); break; }
       cancelSpeech();
@@ -1482,6 +2078,7 @@ el.primary.addEventListener("click", async () => {
       break;
     case "listening":
     case "nomic":
+      if (asking()) break;
       if (state.mode === "live" && live.ws) { liveHold(); break; }
       handleUtterance("hold", "tapped");
       break;
@@ -1490,23 +2087,28 @@ el.primary.addEventListener("click", async () => {
   }
 });
 
-document.querySelectorAll(".lang button").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    state.lang = btn.dataset.lang === "hi" ? "hi" : "en";
-    saveLang(state.lang);
-    syncLang();
-    if (state.phase === "listening") startListening();
-  });
+// The mic stopped on its own: the floor says "Tap to talk" and a tap opens it again.
+el.floorBtn.addEventListener("click", () => {
+  if (state.phase === "listening" && !micOn() && state.mode !== "live") startListening();
+});
+
+el.lang.addEventListener("click", () => {
+  if (el.lang.disabled) return;
+  state.lang = state.lang === "hi" ? "en" : "hi";
+  saveLang(state.lang);
+  syncLang();
+  if (state.phase === "listening") startListening();
 });
 
 function syncLang() {
   const liveOn = state.mode === "live" && Boolean(live.model);
-  document.querySelectorAll(".lang button").forEach((b) => {
-    b.setAttribute("aria-pressed", String(!liveOn && b.dataset.lang === state.lang));
-    b.disabled = liveOn;
-  });
-  el.lang.dataset.off = String(liveOn);
-  el.langNote.hidden = !liveOn;
+  const code = state.lang === "hi" ? "HI" : "EN";
+  el.langCode.textContent = code;
+  el.lang.disabled = liveOn;
+  el.langAuto.hidden = !liveOn;
+  el.lang.setAttribute("aria-label", liveOn
+    ? "Language switches by itself in Gemini Live"
+    : state.lang === "hi" ? "Language: Hinglish. Switch to English" : "Language: English. Switch to Hinglish");
   document.documentElement.lang = state.lang === "hi" ? "hi-IN" : "en-IN";
 }
 
@@ -1526,16 +2128,15 @@ el.typed.addEventListener("submit", (event) => {
 /* ---------- start ---------- */
 
 syncLang();
-renderVoiceMode();
 setFlap("IDLE", "idle");
-setPhase("idle");
-if (!Recognition) showNote("This browser cannot listen. Use Chrome on Android.");
+goIdle();
+if (!Recognition) toast("This browser cannot listen. Use Chrome on Android.", "amber");
 loadHealth();
 poll();
 setInterval(poll, POLL_MS);
 setInterval(tickSilence, 250);
 setInterval(loadHealth, 30000);
 setInterval(liveTick, 50);
-setInterval(renderRunbar, 1000);
-addEventListener("pagehide", () => endLive("leave"));
+setInterval(() => { renderRunbar(); renderTimer(); }, 1000);
+addEventListener("pagehide", () => { endLive("leave"); releaseWake(); });
 if (HARNESS) window.__shipgatePhone = { state, live: () => ({ ...live, sources: live.sources.size }) };

@@ -3,67 +3,97 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1d2733">
+  <meta name="theme-color" content="#0d1218">
+  <meta name="color-scheme" content="dark">
   <title>Ship Gate Phone</title>
-  <link rel="icon" href="data:,">
+  <link rel="manifest" href="/static/phone.webmanifest">
+  <link rel="icon" href="/static/phone-icon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/static/phone.css">
 </head>
 <body>
   <div class="app" id="app" data-phase="idle">
-    <header class="top">
-      <div class="runbar" id="runbar" role="status" aria-label="What is real on this screen">
-        <span class="runmode" id="runMode">NO GATE</span>
-        <span class="run-note" id="runNote"></span>
-        <span class="run-right"><span id="runTurn"></span><span class="run-clock" id="runClock"></span></span>
-        <span class="run-model" id="runModel"></span>
-      </div>
-      <div class="bar">
-        <span class="brand">Ship Gate</span>
-        <span class="chips" id="chips" aria-label="Honesty labels"></span>
-      </div>
-      <div class="board" id="board" data-tone="idle">
-        <div class="flap" id="flap" role="status" aria-live="polite" aria-label="Gate state"></div>
-        <div class="row">
-          <span class="service" id="service">No gate</span>
-          <span class="digest" id="digest" hidden></span>
-        </div>
-      </div>
+    <header class="appbar">
+      <span class="brand">Ship Gate</span>
+      <span class="real" id="runbar" role="status" aria-label="What is real on this screen">
+        <b id="runMode" data-mode="no-gate">NO GATE</b><span id="runNote"></span>
+      </span>
     </header>
 
-    <main class="captions" id="captions">
-      <p class="gate-line" id="gateLine">No gate waiting.</p>
-      <p class="you-line" id="youLine" hidden><span id="youFinal"></span><span class="interim" id="youInterim"></span><span class="tag" id="youTag" hidden></span></p>
-      <p class="status-line" id="statusLine" aria-live="polite"></p>
-      <p class="mono-line" id="monoLine" hidden></p>
-      <p class="cert-line" id="certLine" hidden><span class="chip cert" id="certChip"></span></p>
+    <section class="ident" id="ident" aria-label="Caller">
+      <h1 class="service" id="service">No release waiting</h1>
+      <span class="timer" id="timer" aria-label="Call time"></span>
+      <p class="change" id="change" hidden></p>
+    </section>
+
+    <section class="board" id="board" data-tone="idle">
+      <div class="flap" id="flap" role="status" aria-live="polite" aria-label="Gate state IDLE"></div>
+      <div class="steprow" id="steprow" hidden>
+        <ol class="steps" id="steps" aria-label="Steps">
+          <li class="step" id="stepWhy"><i></i><span><svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><svg class="ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><em>Why</em></span></li>
+          <li class="step" id="stepReview"><i></i><span><svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><svg class="ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><em>Review</em></span></li>
+          <li class="step" id="stepGo"><i></i><span><svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><svg class="ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><em>Go</em></span></li>
+        </ol>
+        <button type="button" class="cert" id="certChip" hidden aria-haspopup="dialog"><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span><span id="certText"></span></button>
+      </div>
+    </section>
+
+    <main class="captions" id="captions" data-floor="gate">
+      <div class="receipt" id="receipt" hidden>
+        <div class="rrow"><span>You said yes to</span><span class="hash" id="saidHash"></span></div>
+        <div class="rrow" id="nowRow"><span id="nowLabel">Build now</span><span class="hash" id="nowHash"></span></div>
+        <div class="rfoot"><span id="rfootL"></span><span id="rfootR"></span></div>
+      </div>
+      <div class="lines" id="lines">
+        <p class="prev" id="prev0" hidden></p>
+        <p class="prev" id="prev1" hidden></p>
+        <p class="who" id="who" hidden><span id="whoName">Gate</span><span class="chip" id="whoChip" hidden></span></p>
+        <p class="hero gate-line" id="gateLine"></p>
+        <p class="hero you-line" id="youLine" hidden><span id="youFinal"></span><span class="next" id="youInterim"></span></p>
+        <p class="sub" id="sub" hidden></p>
+      </div>
+      <div class="snack" id="toast" role="status" aria-live="polite" hidden>
+        <svg class="snack-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.3v.2"/></svg>
+        <span id="toastText"></span>
+      </div>
     </main>
 
-    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-
-    <footer class="controls">
+    <footer class="tray" id="tray">
       <form class="typed" id="typed" hidden>
         <label class="sr-only" for="typedInput">Typed reply</label>
         <input id="typedInput" name="typed" autocomplete="off" placeholder="Type a reply (harness)">
         <button type="submit" class="ghost">Send</button>
       </form>
-      <p class="note" id="note" hidden></p>
-      <div class="control-row">
-        <span class="orb-wrap"><span class="orb" id="orb" aria-hidden="true"></span><span class="orb-label" id="orbLabel"></span></span>
-        <div class="lang-wrap">
-          <div class="lang" id="lang" role="group" aria-label="Language" aria-describedby="langNote">
-            <button type="button" data-lang="en" aria-pressed="true">EN</button>
-            <button type="button" data-lang="hi" aria-pressed="false">Hinglish</button>
-          </div>
-          <span class="lang-note" id="langNote" hidden>Gemini switches by itself</span>
-        </div>
+      <div class="floor" id="floor" hidden>
+        <button type="button" class="floor-l" id="floorBtn" tabindex="-1">
+          <span class="meter" id="meter" data-kind="flat" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span id="orbLabel"></span>
+        </button>
+        <span class="floor-r" id="countdown"></span>
       </div>
-      <button type="button" class="primary" id="primary" disabled>Waiting</button>
-      <p class="signals-note" id="signalsNote" hidden>Your answer timing, pauses and wording are measured and shown to your team. Not identity, not emotion.</p>
-      <p class="honest" id="honest">Speech by this browser. Not Gemini.</p>
+      <div class="bar" id="bar">
+        <button type="button" class="round" id="lang" aria-label="Language: English. Switch to Hinglish"><span id="langCode">EN</span><small id="langAuto" hidden>auto</small></button>
+        <button type="button" class="pill" id="primary" data-kind="off" disabled>
+          <svg class="pill-ic" id="pillIcon" viewBox="0 0 24 24" aria-hidden="true"></svg><span id="pillText">Waiting</span>
+        </button>
+      </div>
+      <div class="ended" id="ended" hidden>
+        <span class="ended-l" id="endedL"><svg viewBox="0 0 24 24" aria-hidden="true" id="endedIcon"></svg><span id="endedText"></span></span>
+        <span class="ended-r" id="endedR"></span>
+      </div>
+      <p class="fine" id="signalsNote" hidden>Timing and wording are measured. Not identity.</p>
     </footer>
+
+    <div class="scrim" id="scrim" hidden></div>
+    <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+      <span class="grab" aria-hidden="true"></span>
+      <h2 id="sheetTitle">Signals</h2>
+      <dl class="sig" id="sigList"></dl>
+      <p class="sheet-note">Your answer timing, pauses and wording are measured and shown to your team. Not identity, not emotion. A fixed rule turns them into a certainty reading. It is not a verdict.</p>
+      <button type="button" class="pill tonal" id="sheetClose">Close</button>
+    </section>
   </div>
   <script type="module" src="/static/phone.js"></script>
 </body>
