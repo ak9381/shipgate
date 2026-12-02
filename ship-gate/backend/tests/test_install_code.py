@@ -209,7 +209,13 @@ def test_live_demo_gate_shows_the_specific_line(client, live):
     assert eight["decision"] == "hold"
     assert eight["summary"] == "Install script can download its platform binary from npm. No obfuscation found."
     assert eight["why"] == "Runs code at install time and fetches a binary, so a person must accept it."
-    assert all(item["evidence"].startswith("[E1:") for item in eight["signals"])
+    # Check 8's excerpt has its own E-id in the gate bundle, and every signal cites a line that is in it.
+    own = eight["excerpt"]["id"]
+    assert own != "E1"
+    assert all(item["evidence"].startswith(f"[{own}:") for item in eight["signals"])
+    bundle_lines = {line.split("] ", 1)[0] + "]" for line in gate["evidence"].splitlines() if line.startswith("[E")}
+    assert all(item["evidence"] in bundle_lines for item in eight["signals"])
+    assert eight["excerpt"]["text"].splitlines()[0] in gate["evidence"]
     finding = [item for item in gate["findings"] if item["rule_id"] == "preinstall-8"][0]
     assert "obfuscated" not in finding["summary"]
     assert opened["decision"] != "allow"

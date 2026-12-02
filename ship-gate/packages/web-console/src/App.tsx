@@ -19,6 +19,7 @@ import {
   type Replay,
 } from "./derive";
 import { SplitFlap } from "./SplitFlap";
+import { ApproversView, certaintyWord } from "./Signals";
 
 type Chain = { ok?: boolean; count?: number; note?: string; unverified_count?: number };
 type SourceLatency = { source: string; n: number; median_ms: number | null; p95_ms: number | null; label?: string };
@@ -112,6 +113,7 @@ export default function App() {
   const [line, setLine] = useState("ship demo-payments");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
+  const [view, setView] = useState<"board" | "approvers">("board");
 
   const refreshList = useCallback(async () => {
     try {
@@ -280,9 +282,22 @@ export default function App() {
           <span className="chip">{liveGemini ? "live Gemini" : "not live Gemini"}</span>
           {fakeReviewer ? <span className="chip">fake reviewer</span> : null}
         </span>
+        <nav className="views" aria-label="View">
+          <button type="button" className="view-tab" aria-pressed={view === "board"} onClick={() => setView("board")}>
+            Board
+          </button>
+          <button type="button" className="view-tab" aria-pressed={view === "approvers"} onClick={() => setView("approvers")}>
+            Approvers
+          </button>
+        </nav>
         <span className="watch">Watch only</span>
       </header>
 
+      {view === "approvers" ? (
+        <main className="main">
+          <ApproversView />
+        </main>
+      ) : (
       <main className="main">
         <form className="release" onSubmit={(event) => void askPhone(event)}>
           <label className="release-label" htmlFor="release-line">
@@ -331,6 +346,7 @@ export default function App() {
                 const isSelected = gate.id === selected;
                 const chips = findingChips(gate);
                 const canReject = flap.tone === "held" && gate.status !== "stopped";
+                const band = certaintyWord(gate.signals);
                 return (
                   <article key={gate.id} className={`row row-${flap.tone}${isSelected ? " is-selected" : ""}`}>
                     <div className="cell cell-service">
@@ -364,6 +380,11 @@ export default function App() {
                       <span className="state">
                         {stateLine(gate)}
                         {code ? <span className="code mono">{code}</span> : null}
+                        {band ? (
+                          <span className={`cchip band-${band}`} title="Certainty band, fixed rule. Not emotion." aria-label={`certainty ${band}`}>
+                            {band}
+                          </span>
+                        ) : null}
                       </span>
                     </div>
                     <div className="cell cell-digest">
@@ -599,6 +620,7 @@ export default function App() {
           </>
         )}
       </main>
+      )}
 
       <footer className="dock">
         <button className="btn btn-stop" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "stop")}>

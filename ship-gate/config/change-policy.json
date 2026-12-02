@@ -1,0 +1,15 @@
+{
+  "note": "Thresholds for the config shape check (e12). A push over any threshold holds and pages a person. Under all of them, a config push may take the automatic path, and only when a staged rollout follows. Content and code never take the automatic path.",
+  "auto_allow_config": true,
+  "config": {
+    "max_size_ratio": 1.5,
+    "max_entry_ratio": 1.5,
+    "max_keys_added": 5,
+    "max_keys_removed": 0,
+    "max_type_changes": 0,
+    "max_duplicate_keys": 0
+  },
+  "limits": {
+    "bot-features": {"max_entries": 200}
+  }
+}

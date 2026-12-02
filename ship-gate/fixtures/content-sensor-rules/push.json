@@ -1,0 +1,49 @@
+{
+ "note": "Fictional demo push. A content file, its reader manifest and its rollout plan.",
+ "change_kind": "content",
+ "name": "sensor-rules",
+ "service": "endpoint-sensor",
+ "content": "sensor-rules.json",
+ "reader": "reader.json",
+ "rollout": "rollout.json",
+ "blast": {
+  "impact": "global",
+  "reason": "every host with the sensor reads this file"
+ },
+ "fleet": {
+  "targets": [
+   {
+    "name": "edge-01",
+    "ring": 0
+   },
+   {
+    "name": "edge-02",
+    "ring": 0
+   },
+   {
+    "name": "edge-03",
+    "ring": 0
+   },
+   {
+    "name": "edge-04",
+    "ring": 0
+   },
+   {
+    "name": "edge-05",
+    "ring": 0
+   },
+   {
+    "name": "edge-06",
+    "ring": 0
+   },
+   {
+    "name": "edge-07",
+    "ring": 0
+   },
+   {
+    "name": "edge-08",
+    "ring": 0
+   }
+  ]
+ }
+}

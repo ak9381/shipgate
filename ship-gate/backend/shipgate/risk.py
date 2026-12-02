@@ -29,6 +29,10 @@ def tier_from_signals(findings: list, signals: dict | None = None) -> dict:
         reasons.append("blast radius is " + blast)
     if highs or mediums:
         reasons.append("checks need a person: " + ", ".join(_rule(item) for item in (highs + mediums)[:4]))
+    headline = str(signals.get("headline") or "").strip()
+    if headline and (highs or mediums):
+        # One plain sentence from the check that tripped. The phone speaks it instead of rule ids.
+        return {"level": "risky", "tier": "risky", "reason": headline, "phone": True}
     if reasons:
         return {"level": "risky", "tier": "risky", "reason": "; ".join(reasons), "phone": True}
     subject = signals.get("summary") or "this change"

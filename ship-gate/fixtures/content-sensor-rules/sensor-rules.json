@@ -1,0 +1,87 @@
+{
+ "kind": "content_update",
+ "name": "sensor-rules",
+ "note": "Fictional demo content file. Match rules for an endpoint sensor.",
+ "template_type": "ipc-match",
+ "fields_per_template": 21,
+ "instances": [
+  {
+   "id": "rule-0001",
+   "fields": [
+    "match:field_01",
+    "match:field_02",
+    "match:field_03",
+    "match:field_04",
+    "match:field_05",
+    "match:field_06",
+    "match:field_07",
+    "match:field_08",
+    "match:field_09",
+    "match:field_10",
+    "match:field_11",
+    "match:field_12",
+    "match:field_13",
+    "match:field_14",
+    "match:field_15",
+    "match:field_16",
+    "match:field_17",
+    "match:field_18",
+    "match:field_19",
+    "match:field_20",
+    "match:field_21"
+   ]
+  },
+  {
+   "id": "rule-0002",
+   "fields": [
+    "match:field_01",
+    "match:field_02",
+    "match:field_03",
+    "match:field_04",
+    "match:field_05",
+    "match:field_06",
+    "match:field_07",
+    "match:field_08",
+    "match:field_09",
+    "match:field_10",
+    "match:field_11",
+    "match:field_12",
+    "match:field_13",
+    "match:field_14",
+    "match:field_15",
+    "match:field_16",
+    "match:field_17",
+    "match:field_18",
+    "match:field_19",
+    "match:field_20",
+    "match:field_21"
+   ]
+  },
+  {
+   "id": "rule-0003",
+   "fields": [
+    "match:field_01",
+    "match:field_02",
+    "match:field_03",
+    "match:field_04",
+    "match:field_05",
+    "match:field_06",
+    "match:field_07",
+    "match:field_08",
+    "match:field_09",
+    "match:field_10",
+    "match:field_11",
+    "match:field_12",
+    "match:field_13",
+    "match:field_14",
+    "match:field_15",
+    "match:field_16",
+    "match:field_17",
+    "match:field_18",
+    "match:field_19",
+    "match:field_20",
+    "match:field_21"
+   ]
+  }
+ ]
+}

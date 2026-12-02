@@ -11,6 +11,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
+from shipgate.change_checks import check_external_scripts
 from shipgate.triage import typosquat
 
 PUBLIC_NPM = {"registry.npmjs.org", "registry.yarnpkg.com"}
@@ -251,8 +252,61 @@ def repo_workflow_report(root) -> dict:
     return check_workflows({"workflows": items})
 
 
+SELF_HOSTED = re.compile(r"(?m)^\s*runs-on:.*\bself-hosted\b")
+READS_SECRET = re.compile(r"\$\{\{\s*secrets\.")
+CALLS_NETWORK = re.compile(r"\b(curl|wget|Invoke-WebRequest|nc|scp)\b|https?://", re.I)
+
+
+def _workflow_files(body: dict) -> list[dict]:
+    """Workflow files in the change: [{path, text, new}]. From workflow_files or a CI files map."""
+    from shipgate.change_kinds import is_workflow_path
+
+    found = []
+    for item in body.get("workflow_files") or []:
+        if isinstance(item, dict) and item.get("path"):
+            found.append({"path": str(item["path"]), "text": str(item.get("text") or ""), "new": bool(item.get("new"))})
+    files = body.get("files") if isinstance(body.get("files"), dict) else {}
+    previous = body.get("previous_workflow_paths")
+    added = {str(path) for path in (body.get("added_files") or [])}
+    for path, text in files.items():
+        if is_workflow_path(path):
+            new = str(path) in added or (isinstance(previous, list) and str(path) not in previous)
+            found.append({"path": str(path), "text": str(text or ""), "new": new})
+    return found
+
+
+def workflow_file_reasons(files: list[dict]) -> tuple[str, list[str]]:
+    """(decision, plain sentences) for workflow files: new file, self-hosted runner, tag pins, secrets sent out."""
+    reasons: list[str] = []
+    decision = "allow"
+    for item in files:
+        path, text = item["path"], item["text"]
+        name = path.rsplit("/", 1)[-1]
+        if "pull_request_target" in text:
+            return "block", [f"Workflow {name} uses pull_request_target."]
+        if item.get("new"):
+            reasons.append(f"New workflow file {name}.")
+        if SELF_HOSTED.search(text):
+            reasons.append(f"Workflow {name} runs on a self-hosted runner.")
+        unpinned = [uses for uses in workflow_uses(text) if not uses.startswith(("./", "docker://")) and not SHA_PIN.search(uses)]
+        if unpinned:
+            reasons.append(f"Workflow {name} uses {unpinned[0]} by a tag, not a commit SHA.")
+        if READS_SECRET.search(text) and CALLS_NETWORK.search(text.replace("${{", "")):
+            reasons.append(f"Workflow {name} reads secrets and calls the network.")
+    if reasons:
+        decision = "hold"
+    return decision, reasons
+
+
 def check_workflows(body: dict) -> dict:
+    files = _workflow_files(body)
+    if files:
+        decision, reasons = workflow_file_reasons(files)
+        if decision != "allow":
+            return _check("e3", "workflow pins", decision, " ".join(reasons))
     if "workflows" not in body:
+        if files:
+            return _check("e3", "workflow pins", "allow", "workflow files are pinned, hosted, and do not send secrets out")
         return _check("e3", "workflow pins", "block", "workflow uses were not supplied; fail closed")
     for item in body.get("workflows") or []:
         uses = str(item.get("uses") or "")
@@ -380,6 +434,27 @@ def check_manifest_confusion(body: dict) -> dict:
 
 
 def check_known_vulns(body: dict) -> dict:
+    from shipgate import registry_live
+
+    if registry_live.enabled() and body.get("package_name") and body.get("version"):
+        # SHIPGATE_REGISTRY=live: ask OSV.dev for this exact coordinate. Read only. Any error holds.
+        from shipgate.advisories import OSVError, osv_query
+
+        name, version = str(body["package_name"]), str(body["version"])
+        ecosystem = str(body.get("ecosystem") or "npm")
+        try:
+            vulns = osv_query(ecosystem, name, version)
+        except OSVError as exc:
+            return _check("11", "known vulns", "hold", f"advisory lookup failed ({exc}); fail closed", live=True)
+        if not vulns:
+            return _check("11", "known vulns", "allow", f"OSV lists no known vulnerability for {name}@{version}", live=True)
+        cves = sorted({alias for item in vulns for alias in item["aliases"] if alias.startswith("CVE-")})
+        named = cves or sorted(item["id"] for item in vulns)
+        shown = ", ".join(named[:3]) + (f" and {len(named) - 3} more" if len(named) > 3 else "")
+        noun = "vulnerability" if len(vulns) == 1 else "vulnerabilities"
+        item = _check("11", "known vulns", "hold", f"OSV lists {len(vulns)} known {noun} for {name}@{version}: {shown}.", live=True)
+        item["advisories"] = vulns[:20]
+        return item
     live = os.environ.get("SHIPGATE_ADVISORY_MODE", "fixture").strip().lower() == "live"
     if live:
         return _check("11", "known vulns", "block", "live OSV or NVD lookup is not called from this process; fail closed", live=True)
@@ -474,6 +549,12 @@ INSTALL_CHECKS = (
 )
 
 
+def _osv_live(body: dict) -> bool:
+    from shipgate import registry_live
+
+    return registry_live.enabled() and bool(body.get("package_name")) and bool(body.get("version"))
+
+
 def _rank(decision: str) -> int:
     return {"allow": 0, "hold": 1, "block": 2}.get(decision, 2)
 
@@ -516,6 +597,7 @@ def evaluate(body: dict, now: datetime | None = None) -> dict:
                 check_manifest_confusion(subject),
                 check_source_tarball(subject),
                 check_script_policy(subject),
+                check_external_scripts(subject),
             ]
         )
     if phase == "merge":
@@ -528,6 +610,9 @@ def evaluate(body: dict, now: datetime | None = None) -> dict:
                 "an added package failed an install check" if failing else "added packages passed the install checks",
             )
         )
+        checks.append(check_known_vulns(body))
+    elif _osv_live(body):
+        # Live registry mode: check 11 asks OSV for the package itself. Fixture mode is unchanged.
         checks.append(check_known_vulns(body))
     if phase == "release":
         checks.extend(

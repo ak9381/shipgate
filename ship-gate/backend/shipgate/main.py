@@ -87,6 +87,10 @@ class CIIn(BaseModel):
     artefact_b64: str | None = None
     t0_ci_trigger_ns: int | None = None
     blame_root: str | None = None
+    # Change-type checks: which files are new, the workflow paths before this change, and page script hosts seen before.
+    added_files: list[str] = Field(default_factory=list)
+    previous_workflow_paths: list[str] | None = None
+    known_script_hosts: list[str] = Field(default_factory=list)
 
 
 class UtteranceIn(BaseModel):
@@ -94,6 +98,8 @@ class UtteranceIn(BaseModel):
     artefact_sha256: str | None = None
     scripted_intent: str | None = None
     speaker: str | None = None
+    # Optional phone timing for decision signals: response_ms, speech_ms, marks [[ms, words], ...].
+    timing: dict | None = None
 
 
 class HealthIn(BaseModel):
@@ -243,6 +249,31 @@ def cost(releases_per_month: float | None = None) -> dict:
     return body
 
 
+@app.get("/api/v1/signals/decisions")
+def signals_decisions() -> dict:
+    """Measured speech facts per voice decision, newest first, with n. Not identity, not emotion."""
+    from shipgate.decision_signals import listing
+
+    return listing()
+
+
+@app.get("/api/v1/gates/{gate_id}/signals")
+def gate_signals(gate_id: str) -> dict:
+    from shipgate.decision_signals import gate_signals as compute
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return compute(gate)
+
+
+@app.get("/api/v1/approvers/{approver_id}/signals")
+def approver_signals(approver_id: str) -> dict:
+    from shipgate.decision_signals import approver_summary
+
+    return approver_summary(approver_id.strip().lstrip("@").lower())
+
+
 @app.get("/api/v1/gates/{gate_id}")
 def get_gate(gate_id: str) -> dict:
     gate = store.get_gate(gate_id)
@@ -280,6 +311,19 @@ def rollout_health(gate_id: str, body: HealthIn) -> dict:
     result = engine.rollout_health(gate_id, body.error_rate, body.baseline_error_rate)
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")
+    return result
+
+
+@app.post("/api/v1/gates/{gate_id}/fleet/report")
+def fleet_report(gate_id: str, body: dict = Body(...)) -> dict:
+    """A rollout target reports the build digest it runs. Widen waits until the current ring matches."""
+    from shipgate.fleet import report_for
+
+    result = report_for(gate_id, str(body.get("target") or ""), str(body.get("digest") or ""))
+    if result.get("status_code") == 404:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("reason") or "fail closed")
     return result
 
 
@@ -390,6 +434,9 @@ async def utterance(session_id: str, request: Request) -> dict:
 
     body = UtteranceIn.model_validate(await request.json())
     identified = principal_from(request.headers)
+    from shipgate.decision_signals import note_utterance
+
+    note_utterance(session_id, body.text, body.timing, channel="http")
     result = engine.speak(
         session_id,
         body.text,
@@ -655,6 +702,9 @@ async def voice_ws(websocket: WebSocket, session_id: str) -> None:
                 elif kind not in SPEECH_TYPES:
                     await websocket.send_json({"type": "error", "text": "unknown message"})
                 else:
+                    from shipgate.decision_signals import note_utterance
+
+                    note_utterance(session_id, message.get("text") or "", message.get("timing"), channel="voice-websocket")
                     result = engine.speak(
                         session_id,
                         message.get("text") or "",

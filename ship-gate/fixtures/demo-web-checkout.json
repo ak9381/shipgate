@@ -1,0 +1,53 @@
+{
+  "note": "Fictional demo release. The page template adds a script from a new outside host.",
+  "change_kind": "web-script",
+  "ecosystem": "npm",
+  "phase": "install",
+  "package_name": "checkout-ui",
+  "version": "4.2.0",
+  "description": "Fictional demo package. Checkout page templates for the web-checkout service.",
+  "published_at": "2026-10-01T00:00:00+00:00",
+  "scripts": {},
+  "native_build": false,
+  "publisher": "web-platform",
+  "previous_publisher": "web-platform",
+  "added_dependencies": [],
+  "advisory_ids": [],
+  "resolved": "https://registry.npmjs.org/checkout-ui/-/checkout-ui-4.2.0.tgz",
+  "file_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "source_excerpt": "module.exports = function render(cart) { return cart.items.length }",
+  "diff_text": "--- a/templates/checkout.html\n+++ b/templates/checkout.html\n@@ -8,6 +8,7 @@\n   <link rel=\"stylesheet\" href=\"/static/checkout.css\">\n   <script src=\"https://static.web-checkout.example/js/cart.4f2a.js\" integrity=\"sha384-fixtureAAAA\" crossorigin=\"anonymous\"></script>\n+  <script src=\"https://cdn.quickshim.example/v3/shim.min.js\"></script>\n   <script src=\"/static/checkout.js\"></script>\n </head>\n",
+  "known_script_hosts": [
+    "static.web-checkout.example"
+  ],
+  "manifest_integrity": {
+    "checkout-ui@4.2.0": "sha512-fixture"
+  },
+  "lock_integrity": {
+    "checkout-ui@4.2.0": "sha512-fixture"
+  },
+  "workflows": [
+    {
+      "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+      "on": [
+        "push"
+      ],
+      "permissions": "contents: read"
+    }
+  ],
+  "provenance": "verified",
+  "dockerfile": "FROM python:3.12.1\nUSER nobody\n",
+  "licence": "MIT",
+  "deprecated": false,
+  "yanked": false,
+  "published_metadata": {
+    "name": "checkout-ui",
+    "version": "4.2.0"
+  },
+  "tarball_metadata": {
+    "name": "checkout-ui",
+    "version": "4.2.0"
+  },
+  "service": "web-checkout",
+  "image_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

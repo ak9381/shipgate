@@ -1,0 +1,9 @@
+{
+ "note": "Fictional reader manifest. The fields the sensor reads per template type.",
+ "reader": "the sensor",
+ "version": "4.2.0",
+ "reads": {
+  "ipc-match": 20,
+  "file-match": 12
+ }
+}

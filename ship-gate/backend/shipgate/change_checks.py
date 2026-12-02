@@ -1,0 +1,319 @@
+"""Checks for change types that are not packages: config pushes, content pushes and page scripts.
+
+e12 config shape: a new config or feature file against its last good version.
+e13 content fields: the fields a content template defines against the fields its reader reads.
+e14 canary ring: a push must name a bounded canary ring before it goes everywhere (reuses triage.fleet_canary_findings).
+e15 external scripts: a page diff that adds a script from a new host, or without an integrity hash.
+
+Each check returns the same shape as preinstall checks: {id, name, decision, reason, live}.
+The reason is one plain sentence a phone can speak. Anything unreadable fails closed.
+File contents are data. Nothing in them is executed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlparse
+
+POLICY_PATH = Path(__file__).resolve().parents[2] / "config" / "change-policy.json"
+DEFAULT_THRESHOLDS = {
+    "max_size_ratio": 1.5,
+    "max_entry_ratio": 1.5,
+    "max_keys_added": 5,
+    "max_keys_removed": 0,
+    "max_type_changes": 0,
+    "max_duplicate_keys": 0,
+}
+NEW_IDS = ("e12", "e13", "e14", "e15")
+
+
+def _check(number: str, name: str, decision: str, reason: str, **extra) -> dict:
+    return {"id": number, "name": name, "decision": decision, "reason": reason, "live": False, **extra}
+
+
+def load_policy() -> dict | None:
+    """The thresholds file. None when it cannot be read, and callers then fail closed."""
+    path = Path(os.environ.get("SHIPGATE_CHANGE_POLICY") or POLICY_PATH)
+    try:
+        policy = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return policy if isinstance(policy, dict) else None
+
+
+def auto_allow_config(policy: dict | None) -> bool:
+    """The one automatic allow: config only, default on. SHIPGATE_AUTO_ALLOW_CONFIG=0 turns it off."""
+    flag = os.environ.get("SHIPGATE_AUTO_ALLOW_CONFIG", "").strip()
+    if flag in {"0", "false", "off"}:
+        return False
+    if policy is None:
+        return False
+    return bool(policy.get("auto_allow_config", True))
+
+
+# ---------------------------------------------------------------- e12 config shape
+
+
+def _json_type(value: object) -> str:
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, dict):
+        return "object"
+    return "null"
+
+
+def _entries(doc: dict) -> list | None:
+    key = str(doc.get("entries_key") or "features")
+    entries = doc.get(key)
+    return entries if isinstance(entries, list) else None
+
+
+def _entry_name(entry: object, index: int) -> str:
+    if isinstance(entry, dict) and entry.get("name") is not None:
+        return str(entry["name"])
+    return f"#{index}"
+
+
+def _shape(entries: list) -> dict[str, dict[str, str]]:
+    shape: dict[str, dict[str, str]] = {}
+    for index, entry in enumerate(entries):
+        fields = {key: _json_type(value) for key, value in entry.items()} if isinstance(entry, dict) else {"value": _json_type(entry)}
+        shape.setdefault(_entry_name(entry, index), fields)
+    return shape
+
+
+def _names(items: list[str], limit: int = 3) -> str:
+    shown = ", ".join(items[:limit])
+    return shown + (f" and {len(items) - limit} more" if len(items) > limit else "")
+
+
+def check_config_shape(new_text: str | None, last_text: str | None, name: str, declared_limit: int | None = None, policy: dict | None = None) -> dict:
+    """Compare a config file to its last good version. Any threshold trip holds with plain words."""
+    if policy is None:
+        return _check("e12", "config shape", "block", "The change policy file could not be read; fail closed.")
+    thresholds = {**DEFAULT_THRESHOLDS, **(policy.get("config") or {})}
+    try:
+        new_doc = json.loads(new_text or "")
+    except ValueError:
+        return _check("e12", "config shape", "block", "The new config file is not readable JSON; fail closed.")
+    if last_text is None:
+        return _check("e12", "config shape", "hold", "There is no last good version to compare with, so a person must look.")
+    try:
+        last_doc = json.loads(last_text)
+    except ValueError:
+        return _check("e12", "config shape", "hold", "The last good config file is not readable JSON, so a person must look.")
+    if not isinstance(new_doc, dict) or not isinstance(last_doc, dict):
+        return _check("e12", "config shape", "block", "The config file is not a JSON object; fail closed.")
+    new_entries, last_entries = _entries(new_doc), _entries(last_doc)
+    if new_entries is None or last_entries is None:
+        return _check("e12", "config shape", "block", "The config file has no entry list to count; fail closed.")
+    label = "Feature file" if new_doc.get("kind") == "feature_config" else "Config file"
+    limits = (policy.get("limits") or {}).get(name) or {}
+    limit = declared_limit if declared_limit is not None else limits.get("max_entries")
+    n, m = len(new_entries), len(last_entries)
+    size_ratio = len((new_text or "").encode()) / max(len(last_text.encode()), 1)
+    entry_ratio = n / max(m, 1)
+    new_names = [_entry_name(entry, i) for i, entry in enumerate(new_entries)]
+    last_names = [_entry_name(entry, i) for i, entry in enumerate(last_entries)]
+    duplicates = sorted({item for item in new_names if new_names.count(item) > 1})
+    added = sorted(set(new_names) - set(last_names))
+    removed = sorted(set(last_names) - set(new_names))
+    new_shape, last_shape = _shape(new_entries), _shape(last_entries)
+    type_changes = []
+    for key in sorted(set(new_shape) & set(last_shape)):
+        for field_name in sorted(set(new_shape[key]) | set(last_shape[key])):
+            before, after = last_shape[key].get(field_name, "missing"), new_shape[key].get(field_name, "missing")
+            if before != after:
+                type_changes.append(f"{key}.{field_name} from {before} to {after}")
+    top_added = sorted(set(new_doc) - set(last_doc))
+    top_removed = sorted(set(last_doc) - set(new_doc))
+
+    sentences: list[str] = []
+    over_limit = limit is not None and n > int(limit)
+    grew = entry_ratio > float(thresholds["max_entry_ratio"]) or size_ratio > float(thresholds["max_size_ratio"])
+    if over_limit or grew:
+        if 1.9 <= entry_ratio <= 2.1 or 1.9 <= size_ratio <= 2.1:
+            verb = "doubled"
+        elif grew:
+            verb = f"grew {max(entry_ratio, size_ratio):.1f} times"
+        else:
+            verb = "is over its limit"
+        limit_part = f", limit {limit}" if limit is not None else ""
+        sentences.append(f"{label} {verb}: {n} entries{limit_part}. Last good had {m}.")
+    if limit is None:
+        sentences.append(f"No entry limit is declared for {name}, so the size cannot be checked.")
+    if len(duplicates) > int(thresholds["max_duplicate_keys"]):
+        sentences.append(f"{len(duplicates)} entry names appear more than once.")
+    if len(removed) > int(thresholds["max_keys_removed"]):
+        sentences.append(f"It removes {len(removed)} entries: {_names(removed)}.")
+    if len(added) > int(thresholds["max_keys_added"]):
+        sentences.append(f"It adds {len(added)} new entries: {_names(added)}.")
+    if len(type_changes) > int(thresholds["max_type_changes"]):
+        sentences.append(f"It changes a type: {_names(type_changes, 2)}.")
+    if top_added or top_removed:
+        sentences.append("Its top-level keys changed: " + _names([f"+{item}" for item in top_added] + [f"-{item}" for item in top_removed]) + ".")
+    shape = {
+        "entries": n,
+        "last_good_entries": m,
+        "limit": limit,
+        "size_ratio": round(size_ratio, 2),
+        "entry_ratio": round(entry_ratio, 2),
+        "added": added,
+        "removed": removed,
+        "duplicates": len(duplicates),
+        "type_changes": type_changes,
+        "thresholds": thresholds,
+    }
+    if sentences:
+        # The phone speaks the first finding only. The full reason stays on the check and in the audit.
+        return _check("e12", "config shape", "hold", " ".join(sentences), shape=shape, headline=sentences[0])
+    return _check(
+        "e12",
+        "config shape",
+        "allow",
+        f"{label} shape is within limits: {n} entries, limit {limit}. Last good had {m}.",
+        shape=shape,
+    )
+
+
+# ---------------------------------------------------------------- e13 content fields
+
+
+def check_content_fields(content_text: str | None, consumer_text: str | None) -> dict:
+    """The template's declared field count must equal what the reader reads. A mismatch blocks."""
+    try:
+        content = json.loads(content_text or "")
+    except ValueError:
+        return _check("e13", "content fields", "block", "The content file is not readable JSON; fail closed.")
+    try:
+        consumer = json.loads(consumer_text or "")
+    except ValueError:
+        return _check("e13", "content fields", "block", "The reader manifest is missing or unreadable; fail closed.")
+    if not isinstance(content, dict) or not isinstance(consumer, dict):
+        return _check("e13", "content fields", "block", "The content file or reader manifest is not a JSON object; fail closed.")
+    template = str(content.get("template_type") or "")
+    declared = content.get("fields_per_template")
+    reader = str(consumer.get("reader") or "the reader")
+    reads = consumer.get("reads") if isinstance(consumer.get("reads"), dict) else {}
+    if not template or not isinstance(declared, int):
+        return _check("e13", "content fields", "block", "The content file does not declare its template type and field count; fail closed.")
+    expected = reads.get(template)
+    if not isinstance(expected, int):
+        return _check("e13", "content fields", "block", f"{reader.capitalize()} has no reader for template type {template}.")
+    for index, instance in enumerate(content.get("instances") or []):
+        fields = instance.get("fields") if isinstance(instance, dict) else None
+        ident = str(instance.get("id") if isinstance(instance, dict) else f"#{index}")
+        if not isinstance(fields, list):
+            return _check("e13", "content fields", "block", f"Instance {ident} has no field list; fail closed.")
+        if len(fields) != declared:
+            return _check("e13", "content fields", "block", f"Instance {ident} has {len(fields)} fields; the template defines {declared}.")
+    counts = {"template_type": template, "defined": declared, "read": expected, "reader": reader}
+    if declared != expected:
+        return _check("e13", "content fields", "block", f"Template defines {declared} fields; {reader} reads {expected}.", fields=counts)
+    return _check("e13", "content fields", "allow", f"Template defines {declared} fields; {reader} reads {expected}.", fields=counts)
+
+
+# ---------------------------------------------------------------- e14 canary ring
+
+
+def check_canary_ring(plan_text: str | None, path: str = "rollout.json") -> dict:
+    """A push must name a bounded canary ring. Reuses the fleet-canary rule from triage."""
+    from shipgate.triage import fleet_canary_findings
+
+    if not plan_text:
+        return _check("e14", "canary ring", "hold", "There is no rollout plan, so this would go everywhere at once.")
+    try:
+        plan = json.loads(plan_text)
+    except ValueError:
+        return _check("e14", "canary ring", "hold", "The rollout plan is not readable JSON; fail closed.")
+    if not isinstance(plan, dict) or plan.get("kind") != "fleet_config" or not plan.get("region"):
+        return _check("e14", "canary ring", "hold", "The rollout plan does not name a region and a canary ring; fail closed.")
+    found = fleet_canary_findings({path: plan_text})
+    if found:
+        return _check("e14", "canary ring", "hold", f"It goes to every machine in {plan['region']} at once. There is no canary ring.", plan=plan)
+    return _check("e14", "canary ring", "allow", f"A canary ring of {plan.get('canary_percent')} percent goes first.", plan=plan)
+
+
+# ---------------------------------------------------------------- e15 external scripts
+
+_SCRIPT = re.compile(r"<script\b([^>]*)>", re.I)
+_SRC = re.compile(r"""\bsrc\s*=\s*["']?([^"'\s>]+)""", re.I)
+_INTEGRITY = re.compile(r"\bintegrity\s*=\s*[\"']?sha(256|384|512)-", re.I)
+
+
+def _added_text(diff: str) -> str:
+    lines = diff.splitlines()
+    looks_like_diff = any(line.startswith(("@@", "+++", "---")) for line in lines)
+    if not looks_like_diff:
+        return diff
+    return "\n".join(line[1:] for line in lines if line.startswith("+") and not line.startswith("+++"))
+
+
+def script_hosts(text: str) -> list[dict]:
+    """External script tags in text: [{host, src, integrity}]. Relative paths are the page's own host and skipped."""
+    found = []
+    for match in _SCRIPT.finditer(text):
+        attrs = match.group(1)
+        src = _SRC.search(attrs)
+        if not src:
+            continue
+        url = src.group(1)
+        if url.startswith("//"):
+            url = "https:" + url
+        host = urlparse(url).netloc.lower()
+        if not host:
+            continue
+        found.append({"host": host, "src": url[:200], "integrity": bool(_INTEGRITY.search(attrs))})
+    return found
+
+
+def check_external_scripts(body: dict) -> dict:
+    """Hold when a diff adds a script from a host not seen before, or one without an integrity hash."""
+    diff = str(body.get("diff_text") or "")
+    added = script_hosts(_added_text(diff))
+    if not added:
+        return _check("e15", "external scripts", "allow", "No external script is added.")
+    known = {str(item).lower() for item in (body.get("known_script_hosts") or [])}
+    for item in added:
+        new = item["host"] not in known
+        if new and not item["integrity"]:
+            reason = f"Page adds a script from {item['host']}, a host not seen before, with no integrity hash."
+        elif new:
+            reason = f"Page adds a script from {item['host']}, a host not seen before."
+        elif not item["integrity"]:
+            reason = f"Page adds a script from {item['host']} with no integrity hash."
+        else:
+            continue
+        return _check("e15", "external scripts", "hold", reason, scripts=added)
+    return _check("e15", "external scripts", "allow", "Added scripts come from known hosts and carry an integrity hash.", scripts=added)
+
+
+# ---------------------------------------------------------------- CI payload
+
+
+def ci_findings(body: dict) -> list:
+    """Findings for a CI payload: workflow files (e3) and page templates that add a script (e15)."""
+    from shipgate.change_kinds import is_workflow_path
+    from shipgate.models import Finding
+    from shipgate.preinstall import _workflow_files, workflow_file_reasons
+
+    files = body.get("files") if isinstance(body.get("files"), dict) else {}
+    found = []
+    decision, reasons = workflow_file_reasons(_workflow_files(body))
+    if decision != "allow":
+        found.append(Finding("preinstall-e3", "block" if decision == "block" else "high", " ".join(reasons), "workflow pins"))
+    pages = "\n".join(str(text or "") for path, text in files.items() if not is_workflow_path(path) and "<script" in str(text or "").lower())
+    if pages:
+        page = check_external_scripts({"diff_text": pages, "known_script_hosts": body.get("known_script_hosts") or []})
+        if page["decision"] != "allow":
+            found.append(Finding("preinstall-e15", "high", page["reason"], "external scripts"))
+    return found

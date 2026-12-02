@@ -369,6 +369,17 @@ body {
   cursor: pointer;
 }
 
+/* Decision signals: one disclosure line and one chip. Measured facts, not emotion. */
+.cert-line { margin-top: 10px !important; }
+.cert[data-band="low"] { color: var(--amber); border-color: var(--amber); }
+.signals-note {
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--muted);  text-wrap: pretty;
+}
+
 .honest {
   margin: 0;
   text-align: center;

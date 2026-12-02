@@ -7,6 +7,7 @@ It was not in OSV.dev as of 19 Nov 2026. This module never labels it critical.
 from __future__ import annotations
 
 import logging
+import os
 
 import httpx
 
@@ -276,3 +277,63 @@ def nvd_note() -> dict:
         record["live_error"] = type(exc).__name__
         log.warning("NVD lookup failed; keeping the local High record: %s", exc)
     return record
+
+
+# ---------------------------------------------------------------- check 11: one exact coordinate on OSV.dev
+
+OSV_QUERY = "https://api.osv.dev/v1/query"
+OSV_ECOSYSTEMS = {"npm": "npm", "pypi": "PyPI", "maven": "Maven", "gradle": "Maven", "go": "Go", "cargo": "crates.io"}
+OSV_MAX_BYTES = 8 * 1024 * 1024
+
+
+class OSVError(Exception):
+    """OSV lookup failed. Check 11 holds."""
+
+
+def _osv_post(payload: dict) -> dict:
+    """Default OSV call. POST, read only, short timeout, byte cap. Raises on any error."""
+    try:
+        seconds = max(int(os.environ.get("SHIPGATE_OSV_TIMEOUT_MS", "5000")), 100) / 1000.0
+    except ValueError:
+        seconds = 5.0
+    response = httpx.post(OSV_QUERY, json=payload, timeout=seconds, follow_redirects=False)
+    response.raise_for_status()
+    if len(response.content) > OSV_MAX_BYTES:
+        raise OSVError("reply is over the byte cap")
+    return response.json()
+
+
+_osv_fetcher = None
+
+
+def set_osv_fetcher(fetcher) -> None:
+    """Tests install a fake here: fetcher(payload) -> dict. None restores the real call."""
+    global _osv_fetcher
+    _osv_fetcher = fetcher
+
+
+def osv_query(ecosystem: str, name: str, version: str) -> list[dict]:
+    """Known vulns for one exact version: [{id, aliases, summary}]. Raises OSVError on any failure."""
+    osv_ecosystem = OSV_ECOSYSTEMS.get(str(ecosystem).lower())
+    if not osv_ecosystem:
+        raise OSVError(f"ecosystem {ecosystem} is not mapped to OSV")
+    payload = {"package": {"name": name, "ecosystem": osv_ecosystem}, "version": version}
+    try:
+        reply = (_osv_fetcher or _osv_post)(payload)
+    except OSVError:
+        raise
+    except Exception as exc:
+        raise OSVError(type(exc).__name__) from exc
+    if not isinstance(reply, dict):
+        raise OSVError("reply is not an object")
+    vulns = reply.get("vulns") or []
+    if not isinstance(vulns, list):
+        raise OSVError("reply has no vulns list")
+    found = []
+    for item in vulns:
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        aliases = [str(alias)[:40] for alias in (item.get("aliases") or []) if isinstance(alias, str)]
+        # OSV text is untrusted data. Only ids and a clipped summary are kept.
+        found.append({"id": str(item["id"])[:40], "aliases": aliases, "summary": str(item.get("summary") or "")[:200]})
+    return found

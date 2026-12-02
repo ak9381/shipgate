@@ -89,6 +89,25 @@ Each criterion is something a person can check. "Test" names the pytest file tha
 - `POST /api/v1/gates/{id}/rollout/health` with an error rate of 5 percent or more and 3 times the baseline raises an alert on the phone. Quiet rolls back. A spoken hold rolls back. Widen and allow once are refused during the alert.
 - Test: `test_pass5.py`.
 
+### F10. Change types gated
+
+Each gate has a `change_kind` and a one-line `incident_class` in the snapshot (`change_kinds.py`). The kind comes from the release line (`ship <service>`, `install <pkg>@<ver>`, `push config <name>`, `push content <name>`) or from the files in a CI payload. The checks are built to catch the moment named below. They do not claim any past incident would have been stopped. All demo data is fictional fixtures.
+
+| Kind | Check | Built to catch the moment when | Class of incident (source) |
+| --- | --- | --- | --- |
+| config | e12 config shape (size ratio, entry count vs a declared limit, entries added or removed, type changes, duplicate names; thresholds in `config/change-policy.json`), e14 canary ring | a generated config file changes size or shape and is about to reach the whole network at once | Cloudflare, 18 Nov 2025: the bot feature file doubled in size past its 200 feature limit (https://blog.cloudflare.com/18-november-2025-outage/) |
+| content | e13 content fields (template field count vs the reader manifest; a mismatch blocks), e14 canary ring, widen waits for a healthy canary | a content update is about to go to every machine at once, and its fields do not match what the reader reads | CrowdStrike Channel File 291, 19 Jul 2024: the template type defined 21 fields, the sensor supplied 20 (https://www.crowdstrike.com/wp-content/uploads/2024/08/Channel-File-291-Incident-Root-Cause-Analysis-08.06.2024.pdf) |
+| web-script | e15 external scripts (a new outside `<script src>` host, or one with no `integrity` hash) | a page starts loading code from a host you do not control and did not pin | polyfill.io, Jun 2024 (https://sansec.io/research/polyfill-supply-chain-attack) |
+| workflow | e3 extended (new workflow file, `runs-on: self-hosted`, an action by tag, a workflow that reads secrets and calls the network) | a pipeline runs a third-party action by a tag, or a new workflow appears | tj-actions/changed-files, Mar 2025 (https://github.com/advisories/GHSA-mrrh-fwg8-r2c3); Shai-Hulud persistence workflow, Sep 2025 (https://unit42.paloaltonetworks.com/npm-supply-chain-attack/) |
+| dependency | checks 1 to 8, e1 to e11; check 11 asks OSV.dev in live registry mode | a release still carries a library with a known critical flaw, or pulls a version only hours old | Log4Shell, CVE-2021-44228 (https://www.cisa.gov/news-events/news/apache-log4j-vulnerability-guidance) |
+| release | widen guard: every target in the current ring must report the approved digest | a switch is flipped while one server still runs old code | Knight Capital, 1 Aug 2012 (https://www.sec.gov/litigation/admin/2013/34-70694.pdf) |
+
+- Voice on every risky change. The one automatic allow is a `push config` that passes e12 and has a canary ring (flag `SHIPGATE_AUTO_ALLOW_CONFIG`, default on). It enters the 10 percent canary ring with no page and is audited as `change.auto_allowed`. A health spike still pages the phone. Content and code never take this path. This is for machine-generated files pushed every few minutes, where a person cannot answer each push.
+- The phone speaks one plain sentence from the check that tripped, for example "Feature file doubled: 260 entries, limit 200. Last good had 130."
+- Demo replays: `push config bot-features`, `push content sensor-rules`, `ship web-checkout`.
+- Test: `test_change_types.py`.
+- Not built: a sandbox parse of content by the real reader, a host ownership feed, a per-feature kill switch, reproducible build compare. The fleet digests are fixture targets reported through `POST /api/v1/gates/{id}/fleet/report`; no real host reports today.
+
 ## The ONE wow moment
 
 **"Talk your way past it, and it says no."**

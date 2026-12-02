@@ -1,0 +1,55 @@
+{
+ "note": "Fictional demo push. A generated feature file and its last good version.",
+ "change_kind": "config",
+ "name": "bot-features",
+ "service": "edge-proxy",
+ "last_good": "last-good.json",
+ "new": "new.json",
+ "max_entries": 200,
+ "limit_declared_by": "bot scorer reader, fixture",
+ "rollout": {
+  "kind": "fleet_config",
+  "region": "all-regions",
+  "canary_percent": 5
+ },
+ "blast": {
+  "impact": "global",
+  "reason": "every proxy reads this file"
+ },
+ "fleet": {
+  "targets": [
+   {
+    "name": "edge-01",
+    "ring": 0
+   },
+   {
+    "name": "edge-02",
+    "ring": 0
+   },
+   {
+    "name": "edge-03",
+    "ring": 0
+   },
+   {
+    "name": "edge-04",
+    "ring": 0
+   },
+   {
+    "name": "edge-05",
+    "ring": 0
+   },
+   {
+    "name": "edge-06",
+    "ring": 0
+   },
+   {
+    "name": "edge-07",
+    "ring": 0
+   },
+   {
+    "name": "edge-08",
+    "ring": 0
+   }
+  ]
+ }
+}

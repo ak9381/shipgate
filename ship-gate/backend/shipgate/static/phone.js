@@ -13,6 +13,7 @@ const el = {
   typed: $("typed"), typedInput: $("typedInput"), note: $("note"),
   orbLabel: $("orbLabel"), primary: $("primary"),
   honest: $("honest"), lang: $("lang"), langNote: $("langNote"),
+  certLine: $("certLine"), certChip: $("certChip"), signalsNote: $("signalsNote"),
 };
 
 const params = new URLSearchParams(location.search);
@@ -84,6 +85,11 @@ const state = {
   mode: "browser", // "browser" | "live"
   liveFailed: false, // relay refused or broke for this session: stay on browser speech
   acked: false, // alert_ack sent for this session (it starts the silence countdown on the server)
+  // Decision signals timing for one listening turn (performance.now ms). Sent with the utterance.
+  listenAt: 0,
+  heardAt: 0,
+  heardMarks: [],
+  certBand: "",
 };
 
 /* ---------- small helpers ---------- */
@@ -251,6 +257,18 @@ function renderChips() {
   }));
 }
 
+// Certainty band from the transparent rule, shown only after a reason was checked.
+function renderCert() {
+  const sig = state.gate && state.gate.signals;
+  const fromGate = sig && sig.certainty && sig.certainty.n > 0 ? sig.certainty.band : "";
+  const band = state.certBand || fromGate || "";
+  const show = Boolean(state.gate) && ["low", "medium", "high"].includes(band);
+  el.certLine.hidden = !show;
+  el.certChip.textContent = show ? `certainty ${band}` : "";
+  if (show) el.certChip.dataset.band = band; else delete el.certChip.dataset.band;
+  el.signalsNote.hidden = !state.gate;
+}
+
 function renderHeader() {
   const g = state.gate;
   el.service.textContent = g ? (g.repo || g.package?.name || g.kind || "Release") : "No gate";
@@ -258,6 +276,7 @@ function renderHeader() {
   el.digest.textContent = g ? short(state.boundSha || g.artefact_sha256) : "";
   flapFromGate();
   renderChips();
+  renderCert();
 }
 
 function readReviewerLabel(source) {
@@ -464,6 +483,9 @@ function startListening() {
   if (state.micDenied) return noMic("Microphone is blocked for this page.");
   stopListening();
   state.turnOpen = true;
+  state.listenAt = performance.now();
+  state.heardAt = 0;
+  state.heardMarks = [];
   state.restarts = 0;
   setPhase("listening");
   setYou("", "");
@@ -486,11 +508,21 @@ function openRecognition() {
       else interim += r[0].transcript;
     }
     setYou(finalText.trim(), interim.trim());
+    const t = performance.now();
+    if (!state.heardAt) state.heardAt = t;
+    const words = `${finalText} ${interim}`.trim().split(/\s+/).filter(Boolean).length;
+    if (state.heardMarks.length < 400) state.heardMarks.push([Math.round(t - state.heardAt), words]);
     if (finalText.trim() && state.turnOpen) {
       state.turnOpen = false;
       mark("t3_decision_recognised_ns");
       try { rec.stop(); } catch { /* already stopped */ }
-      handleUtterance(finalText.trim(), "");
+      const timing = {
+        source: "browser-speech",
+        response_ms: state.listenAt ? Math.round(state.heardAt - state.listenAt) : null,
+        speech_ms: Math.round(t - state.heardAt),
+        marks: state.heardMarks,
+      };
+      handleUtterance(finalText.trim(), "", timing);
     }
   };
   rec.onerror = (event) => {
@@ -532,7 +564,7 @@ function normalise(text) {
   return out.replace(/\s+/g, " ").trim();
 }
 
-async function handleUtterance(heard, tag) {
+async function handleUtterance(heard, tag, timing = null) {
   if (!state.sessionId) return;
   stopListening();
   setYou(heard, "", tag);
@@ -541,6 +573,7 @@ async function handleUtterance(heard, tag) {
   setMono("");
   const text = normalise(heard);
   const body = { text, artefact_sha256: state.boundSha };
+  if (timing) body.timing = timing;
   let res;
   try {
     res = await api(`/api/v1/voice/${state.sessionId}/utterance`, { method: "POST", body: JSON.stringify(body) });
@@ -563,6 +596,8 @@ async function onReply(r) {
 
   if (intent === "reason" && r.reviewer) {
     const rv = r.reviewer;
+    state.certBand = (rv.certainty && rv.certainty.band) || "";
+    renderCert();
     if (rv.verdict === "pass") {
       state.reviewerPassed = true;
       setStatus("Reviewer passed.", "green");
@@ -1269,6 +1304,7 @@ function lockOn(g) {
   state.session = g.session || null;
   state.boundSha = g.artefact_sha256 || "";
   state.reviewerPassed = Boolean(g.session && g.review_record && g.review_record.reviewer && g.review_record.reviewer.verdict === "pass");
+  state.certBand = "";
   state.silenceSent = false;
   state.marks = new Set();
   state.lastSessionState = (g.session && g.session.state) || "";
@@ -1292,7 +1328,7 @@ function goIdle() {
   stopListening();
   cancelSpeech();
   closeSocket();
-  Object.assign(state, { gate: null, gateId: "", sessionId: "", session: null, boundSha: "", reviewerPassed: false });
+  Object.assign(state, { gate: null, gateId: "", sessionId: "", session: null, boundSha: "", reviewerPassed: false, certBand: "" });
   setRemaining(null);
   renderHeader();
   setYou("", "");

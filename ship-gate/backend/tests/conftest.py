@@ -22,3 +22,13 @@ def client():
     with TestClient(app) as test_client:
         yield test_client
     store.reset()
+
+
+@pytest.fixture(autouse=True)
+def _no_live_osv():
+    """Live-registry tests must not reach OSV.dev. A test that wants OSV installs its own fake."""
+    from shipgate import advisories
+
+    advisories.set_osv_fetcher(lambda payload: {"vulns": []})
+    yield
+    advisories.set_osv_fetcher(None)

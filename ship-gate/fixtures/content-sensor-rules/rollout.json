@@ -1,0 +1,5 @@
+{
+ "kind": "fleet_config",
+ "region": "all-hosts",
+ "canary_percent": 100
+}

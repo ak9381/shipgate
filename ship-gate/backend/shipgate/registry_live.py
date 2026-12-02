@@ -23,7 +23,7 @@ TARBALL_MAX = 5 * 1024 * 1024
 TEXT_MAX = 300
 INSTALL_HOOKS = ("preinstall", "install", "postinstall", "prepare")
 # Checks whose input comes from the registry read. The rest describe the service and stay fixture data.
-LIVE_CHECK_IDS = {"1", "2", "3", "4", "6", "7", "8", "e2", "e4", "e6", "e7", "e8", "e9", "e11"}
+LIVE_CHECK_IDS = {"1", "2", "3", "4", "6", "7", "8", "11", "e2", "e4", "e6", "e7", "e8", "e9", "e11"}
 _NAME = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 

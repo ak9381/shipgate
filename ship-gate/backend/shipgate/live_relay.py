@@ -406,6 +406,10 @@ class LiveRelay:
         self.live = None
         self.gate_id = ""
         self.started_at = time.monotonic()
+        # Loudness, pitch and pause aggregates for decision signals. Never keeps the audio.
+        from shipgate.decision_signals import VoiceMeter
+
+        self.meter = VoiceMeter()
 
     async def send_json(self, message: dict) -> None:
         async with self.send_lock:
@@ -551,6 +555,7 @@ class LiveRelay:
         if not pcm:
             return
         self.turn.audio_in_bytes += len(pcm)
+        self.meter.feed(pcm)
         self.turn.last_audio_in = time.monotonic()
         await self.live.send_realtime_input(audio={"data": pcm, "mime_type": IN_MIME})
 
@@ -628,9 +633,14 @@ class LiveRelay:
         for call in calls:
             name = str(getattr(call, "name", "") or "")
             args = dict(getattr(call, "args", None) or {})
+            if name == "submit_reason" and heard.strip():
+                from shipgate.decision_signals import note_live_reason
+
+                note_live_reason(self.session_id, heard.strip(), self.meter)
             result = handle_live_tool(name, args, self.session_id, heard)
             if name in {"submit_reason", "say_go"}:
                 self.heard = []
+                self.meter = type(self.meter)()
             self.turn.tools.append(name)
             responses.append({"id": getattr(call, "id", None), "name": name, "response": fenced(result, self.nonce)})
             await self.send_json({"type": "tool", "name": name, "accepted": bool(result.get("accepted")), "reason": result.get("reason")})
@@ -646,6 +656,7 @@ class LiveRelay:
     def _finish_turn(self) -> None:
         turn = self.turn
         self.turn = _Turn()
+        self.meter.mark_prompt_end()
         latency_ms = None
         source = ""
         if turn.first_audio_out is not None and turn.user:

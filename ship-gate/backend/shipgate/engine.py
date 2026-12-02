@@ -11,7 +11,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from shipgate import advisories, analyse, evidence, llm, scan, triage
+from shipgate import advisories, analyse, decision_signals, evidence, llm, scan, triage
 from shipgate.chain import canonical, flip_one_bit, sha256_hex
 from shipgate.models import Finding, JDK_CVE
 from shipgate.store import Gate, Session, store
@@ -124,6 +124,12 @@ def short_prompt(prompt: str) -> str:
     return _LONG_HEX.sub(r"\1", prompt or "")
 
 
+def _fleet_public(gate: Gate) -> dict:
+    from shipgate.fleet import public
+
+    return public(gate)
+
+
 def public_gate(gate: Gate) -> dict:
     return {
         "id": gate.id,
@@ -169,9 +175,16 @@ def public_gate(gate: Gate) -> dict:
         "audit_events": store.events_for(gate.id),
         "chain": store.chain_report(),
         "package": gate.package,
+        # What kind of change this is and the class of incident it is built to catch (change_kinds.py).
+        "change_kind": getattr(gate, "change_kind", "") or "",
+        "incident_class": getattr(gate, "incident_class", "") or "",
+        "headline": getattr(gate, "headline", "") or "",
+        "fleet": _fleet_public(gate),
         "reviewer": _public_reviewer(store.get_session(gate.session_id) if gate.session_id else None),
         "live": dict(getattr(gate, "live", None) or {}),
         "live_provider_label": "gemini-live" if (getattr(gate, "live", None) or {}).get("succeeded") else "off",
+        # Measured speech facts for this decision. Not identity, not emotion. See decision_signals.py.
+        "signals": decision_signals.safe_gate_signals(gate),
     }
 
 
@@ -187,6 +200,7 @@ def _public_reviewer(session: Session | None) -> dict | None:
 
 
 def _publish_gate(gate: Gate, extra: dict | None = None) -> None:
+    decision_signals.record_if_changed(gate)
     message = {"type": "gate", "gate": public_gate(gate)}
     if extra:
         message.update(extra)
@@ -650,6 +664,9 @@ def open_ci(body: dict) -> dict:
     findings.extend(advisories.package_advisories(dependencies, meta_body["package_name"], body.get("package_version")))
     findings.extend(advisories.jdk_findings(dockerfile, manifest))
     findings.extend(triage.fleet_canary_findings(files))
+    from shipgate.change_checks import ci_findings
+
+    findings.extend(ci_findings(body))
     if decoded.get("flagged"):
         findings.append(
             Finding(
@@ -695,6 +712,10 @@ def open_ci(body: dict) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
     )
+    from shipgate.change_kinds import incident_class, kind_for_ci
+
+    gate.change_kind = kind_for_ci(files)
+    gate.incident_class = incident_class(gate.change_kind)
     return public_gate(gate)
 
 
@@ -1113,6 +1134,8 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None)
         others = [name for name in owners if name != speaker_name]
         result["escalated_to"] = others[0] if others else (owners[0] if owners else "second approver")
         result["question"] = "Two answers were not enough. Escalated to " + result["escalated_to"] + "."
+    # Decision signals can only tighten: a low certainty band on a pass asks one more question, once.
+    result = decision_signals.apply_reason_signals(gate, session, text, result)
     session.review = result
     if result["verdict"] == "pass":
         session.prompt = "The reviewer passed. This is not Gemini. You can say go or allow with the hash."
@@ -1647,6 +1670,15 @@ def widen(gate_id: str, session_id: str) -> dict:
         if session is None or session.gate_id != gate.id:
             return {"accepted": False, "status_code": 403, "reason": "voice session required"}
         return {"accepted": False, "status_code": 409, "reason": "widen requires an active rollout", "status": gate.status}
+    if gate is not None:
+        # Every target in the current ring must run the approved digest; content needs a healthy canary (fleet.py).
+        from shipgate.fleet import widen_refusal
+
+        held = widen_refusal(gate)
+        if held:
+            store.append_event(gate.id, "tool.refused", {"tool": "widen", "reason": held}, _now())
+            _publish_gate(gate)
+            return {"accepted": False, "status_code": 409, "reason": held, "status": gate.status}
 
     def apply(bound: Gate) -> None:
         bound.rollout["percent"] = min(100, int(bound.rollout.get("percent") or 0) + 40)

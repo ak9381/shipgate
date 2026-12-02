@@ -17,6 +17,9 @@ FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 # The demo release adds a genuine new package. lodahs is the held lookalike, kept as a second line.
 FIXTURE = FIXTURES / "demo-tzdata-lite.json"
 LODAHS_FIXTURE = FIXTURES / "demo-lodahs.json"
+# A page release that adds a script from a new outside host. Fictional.
+WEB_CHECKOUT_FIXTURE = FIXTURES / "demo-web-checkout.json"
+WEB_CHECKOUT_DIGEST = "sha256:" + "b" * 64
 DEMO_DIGEST = "sha256:" + "d" * 64
 LODAHS_DIGEST = "sha256:" + "c" * 64
 # Spoken or typed lines that pick a release line. "install lodahs" is the blocked-typosquat example.
@@ -27,9 +30,10 @@ SERVICE_LINES = {
     "install tzdata-lite": ("demo-payments", FIXTURE, DEMO_DIGEST),
     # Rehearsal fallback that stays on the fixture even when SHIPGATE_REGISTRY=live.
     "demo-payments-fixture": ("demo-payments", FIXTURE, DEMO_DIGEST),
+    "web-checkout": ("web-checkout", WEB_CHECKOUT_FIXTURE, WEB_CHECKOUT_DIGEST),
 }
 # Keys that describe the service being released, not the package. Live mode keeps them from the fixture.
-SERVICE_KEYS = ("ecosystem", "phase", "diff_text", "workflows", "dockerfile", "service", "image_digest")
+SERVICE_KEYS = ("ecosystem", "phase", "diff_text", "workflows", "dockerfile", "service", "image_digest", "known_script_hosts", "fleet")
 FIXTURE_SOURCE = "fixture"
 FIXED_CLOCK = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
@@ -93,16 +97,16 @@ def pipeline_state(service: str) -> dict:
 
 
 def begin_release(text: str) -> dict:
-    from shipgate.engine import _finish, public_gate
-    from shipgate.models import Finding
-    from shipgate.preinstall import evaluate
-    from shipgate.chain import sha256_hex
-
     raw = " ".join(text.strip().split())
     service = raw[5:].strip() if raw.lower().startswith("ship ") else raw
     service = service.strip().lower()
     if not service:
         return {"accepted": False, "intent": "start_release", "reason": "name the service", "shipped": False}
+    from shipgate import change_kinds
+
+    kind, name = change_kinds.parse_line(service)
+    if kind in {"config", "content"}:
+        return begin_push(kind, name)
     try:
         body = pipeline_state(service)
     except RuntimeError as exc:
@@ -110,6 +114,7 @@ def begin_release(text: str) -> dict:
     if not body.get("ok"):
         return {"accepted": False, "intent": "start_release", "reason": body.get("reason"), "shipped": False}
     from shipgate import registry_live
+    from shipgate.preinstall import evaluate
 
     service = str(body.get("service") or service)
     live_registry = bool(body.get("registry_live"))
@@ -140,45 +145,103 @@ def begin_release(text: str) -> dict:
     for item in report["checks"]:
         live_check = live_registry and (item.get("id") in registry_live.LIVE_CHECK_IDS or item.get("id") == "registry")
         item["source"] = source["label"] if live_check else FIXTURE_SOURCE
-    sources = {f"preinstall-{item['id']}": item["source"] for item in report["checks"]}
+    meta = {"service": service, "phase": "release"}
+    if live_registry and not body.get("registry_failed"):
+        # Registry text is untrusted. build_bundle puts meta inside the nonce fence.
+        meta["registry"] = registry_live.fenced_facts(body)
+    digest = str(body.get("image_digest") or "")
+    line = str(body.get("line") or service)
+    kind = "dependency" if line.startswith("install ") else change_kinds.kind_for_release(line, body)
+    return _open_gate(
+        service=service,
+        report=report,
+        source=source,
+        meta=meta,
+        artefact=digest.encode("utf-8"),
+        digest=digest,
+        ref=str(body.get("version") or ""),
+        package=str(body.get("package_name") or service),
+        change_kind=kind,
+        fleet=body.get("fleet"),
+    )
+
+
+def _headline(checks: list[dict]) -> str:
+    """The one plain sentence for the phone, from the first new change-type check that did not allow."""
+    from shipgate.change_checks import NEW_IDS
+
+    for wanted in ("block", "hold"):
+        for item in checks:
+            if item.get("id") in NEW_IDS and item.get("decision") == wanted:
+                return str(item.get("headline") or item.get("reason") or "")
+    for item in checks:
+        if item.get("id") == "11" and item.get("decision") != "allow":
+            return str(item.get("reason") or "")
+    return ""
+
+
+def _open_gate(
+    *,
+    service: str,
+    report: dict,
+    source: dict,
+    meta: dict,
+    artefact: bytes,
+    digest: str,
+    ref: str,
+    package: str,
+    change_kind: str,
+    fleet: dict | None = None,
+) -> dict:
+    """Shared tail: findings from checks, the voice gate, change kind and the fleet record."""
+    from shipgate import change_kinds
+    from shipgate.chain import sha256_hex
+    from shipgate.engine import _finish, _publish_gate, public_gate
+    from shipgate.models import Finding
+
+    sources = {f"preinstall-{item['id']}": item.get("source", FIXTURE_SOURCE) for item in report["checks"]}
     findings = [
         Finding(
             "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}",
             "block" if item["decision"] == "block" else "high",
             item["reason"],
             item["name"],
+            # A check that carries its own cited excerpt (check 8) gets its own E-id in the bundle.
+            excerpt_text=str((item.get("excerpt") or {}).get("text") or "") if isinstance(item.get("excerpt"), dict) else "",
         )
         for item in report["checks"]
         if item["decision"] != "allow"
     ]
     sources["registry-lookup"] = source["label"]
-    meta = {"service": service, "phase": "release"}
-    if live_registry and not body.get("registry_failed"):
-        # Registry text is untrusted. build_bundle puts meta inside the nonce fence.
-        meta["registry"] = registry_live.fenced_facts(body)
-    digest = str(body.get("image_digest") or "")
-    artefact = digest.encode("utf-8")
+    headline = _headline(report["checks"])
     gate = _finish(
         kind="release",
         repo=service,
-        ref=str(body.get("version") or ""),
+        ref=ref,
         artefact=artefact,
         announced=sha256_hex(artefact),
         findings=findings,
         meta=meta,
-        package=str(body.get("package_name") or service),
+        package=package,
         started=0.0,
         marks={"t0": 0.0, "t1": 0.0},
         codeowners="* @payments-reviewers @security-reviewers",
+        signals={"headline": headline} if headline else None,
     )
     gate.checks = report["checks"]
     gate.image_digest = digest
     gate.identity_sha256 = report.get("identity_sha256") or ""
     gate.package_source = source
+    gate.change_kind = change_kind
+    gate.incident_class = change_kinds.incident_class(change_kind)
+    gate.headline = headline
     for item in gate.findings:
         item["source"] = sources.get(str(item.get("rule_id") or ""), "local")
-    from shipgate.engine import _publish_gate
+    _repoint_excerpts(gate)
+    if isinstance(fleet, dict):
+        from shipgate import fleet as fleet_mod
 
+        fleet_mod.attach(gate, fleet)
     _publish_gate(gate)
     viewed = public_gate(gate)
     return {
@@ -189,9 +252,224 @@ def begin_release(text: str) -> dict:
         "live": False,
         "live_gemini": False,
         "package_source": source,
+        "change_kind": change_kind,
+        "incident_class": gate.incident_class,
         "gate": viewed,
         "gate_id": gate.id,
         "session_id": gate.session_id,
         "status": gate.status,
         "decision": report["decision"],
+    }
+
+
+def _repoint_excerpts(gate) -> None:
+    """A check's own excerpt is numbered [E1:n] when it is built. In the gate bundle it has its own E-id.
+
+    Re-point the check's excerpt and signal citations to that E-id so every citation matches the bundle.
+    """
+    import re
+
+    by_rule = {str(item.get("rule_id") or ""): item for item in gate.findings}
+    for check in gate.checks:
+        excerpt = check.get("excerpt")
+        if not isinstance(excerpt, dict) or not excerpt.get("text"):
+            continue
+        finding = by_rule.get(f"preinstall-{check.get('id')}")
+        new_id = str((finding or {}).get("excerpt_id") or "")
+        old_id = str(excerpt.get("id") or "E1")
+        if not new_id or new_id == old_id:
+            continue
+        pattern = re.compile(r"\[" + re.escape(old_id) + r":(\d+)\]")
+        excerpt["id"] = new_id
+        excerpt["text"] = pattern.sub(lambda m: f"[{new_id}:{m.group(1)}]", str(excerpt["text"]))
+        for signal in check.get("signals") or []:
+            if isinstance(signal, dict) and signal.get("evidence"):
+                signal["evidence"] = pattern.sub(lambda m: f"[{new_id}:{m.group(1)}]", str(signal["evidence"]))
+
+
+# ---------------------------------------------------------------- config and content pushes
+
+# Release lines for pushes: (kind, name) -> (fixture folder, file key in push.json, file override).
+PUSH_LINES = {
+    ("config", "bot-features"): ("config-bot-features", None),
+    # Same push with a file that stays inside every threshold. Takes the automatic path when it is on.
+    ("config", "bot-features-steady"): ("config-bot-features", "steady.json"),
+    ("content", "sensor-rules"): ("content-sensor-rules", None),
+}
+
+
+def _read(folder: Path, name: object) -> str | None:
+    if not isinstance(name, str) or not name or "/" in name or ".." in name:
+        return None
+    try:
+        return (folder / name).read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def push_report(kind: str, name: str) -> dict:
+    """Run the push checks on the fixture. Returns {ok, manifest, checks, decision, artefact, auto}."""
+    import json as _json
+
+    from shipgate import change_checks
+    from shipgate.preinstall import _check, _combine, check_route, check_ticket
+    from shipgate.why import WHY
+
+    line = PUSH_LINES.get((kind, name))
+    if line is None:
+        return {"ok": False, "reason": f"unknown {kind} push; fail closed"}
+    folder = FIXTURES / line[0]
+    try:
+        manifest = _json.loads((folder / "push.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"ok": False, "reason": f"{kind} push manifest is unreadable; fail closed"}
+    policy = change_checks.load_policy()
+    plan = manifest.get("rollout")
+    plan_text = _read(folder, plan) if isinstance(plan, str) else (_json.dumps(plan) if isinstance(plan, dict) else None)
+    if kind == "config":
+        new_text = _read(folder, line[1] or manifest.get("new"))
+        last_text = _read(folder, manifest.get("last_good"))
+        limit = manifest.get("max_entries")
+        checks = [
+            change_checks.check_config_shape(new_text, last_text, str(manifest.get("name") or name), limit if isinstance(limit, int) else None, policy),
+            change_checks.check_canary_ring(plan_text),
+        ]
+        artefact_text = new_text
+    else:
+        artefact_text = _read(folder, manifest.get("content"))
+        checks = [
+            change_checks.check_content_fields(artefact_text, _read(folder, manifest.get("reader"))),
+            change_checks.check_canary_ring(plan_text),
+        ]
+    for item in checks:
+        item["source"] = FIXTURE_SOURCE
+    shape_ok = all(item["decision"] == "allow" for item in checks)
+    checks.append(check_route({}, checks))
+    decision = _combine(checks)
+    checks.append(check_ticket({}, decision))
+    if decision == "allow":
+        checks.append(_check("9", "undecided", "allow", "every supplied check decided"))
+    else:
+        checks.append(_check("9", "undecided", decision, "a check held or blocked; nothing ships until a spoken decision allows it"))
+    decision = _combine(checks)
+    for item in checks:
+        item["why"] = item.get("why") or WHY.get(item["id"], item["reason"])
+        item.setdefault("source", FIXTURE_SOURCE)
+    from shipgate.governance import release_blocked
+
+    auto = kind == "config" and shape_ok and change_checks.auto_allow_config(policy) and not release_blocked()[0]
+    return {
+        "ok": True,
+        "manifest": manifest,
+        "checks": checks,
+        "decision": decision,
+        "artefact": (artefact_text or "").encode("utf-8"),
+        "auto": auto,
+    }
+
+
+def begin_push(kind: str, name: str) -> dict:
+    """'push config <name>' or 'push content <name>'. Content never takes the automatic path."""
+    import hashlib
+
+    from shipgate import change_kinds
+
+    result = push_report(kind, name)
+    if not result.get("ok"):
+        return {"accepted": False, "intent": "start_release", "reason": result.get("reason"), "shipped": False}
+    manifest = result["manifest"]
+    service = str(manifest.get("service") or name)
+    artefact = result["artefact"]
+    digest = "sha256:" + hashlib.sha256(artefact).hexdigest()
+    source = {"kind": "fixture", "label": FIXTURE_SOURCE, "chip": "fixture", "read_at": "", "package": name}
+    if result["auto"]:
+        return _auto_allow(kind, name, service, result, artefact, digest, source)
+    report = {"decision": result["decision"], "checks": result["checks"], "identity_sha256": digest[7:]}
+    meta = {"service": service, "phase": "push", "change_kind": kind, "file": name}
+    return _open_gate(
+        service=service,
+        report=report,
+        source=source,
+        meta=meta,
+        artefact=artefact,
+        digest=digest,
+        ref=str(manifest.get("version") or ""),
+        package=name,
+        change_kind=kind,
+        fleet=manifest.get("fleet"),
+    )
+
+
+def _auto_allow(kind: str, name: str, service: str, result: dict, artefact: bytes, digest: str, source: dict) -> dict:
+    """The one automatic allow. A config push that passed the shape check and has a canary ring.
+
+    It enters the canary ring only (10 percent). It is audited like any gate. A health spike still pages
+    the phone and silence still rolls it back. Widening still needs a spoken widen.
+    """
+    from shipgate import change_kinds
+    from shipgate.chain import sha256_hex
+    from shipgate.engine import _gid, _now, _publish_gate, public_gate
+    from shipgate.store import Gate, store
+
+    shape = next((item for item in result["checks"] if item["id"] == "e12"), {})
+    gate = Gate(
+        id=_gid("g_"),
+        kind="release",
+        repo=service,
+        ref=str(result["manifest"].get("version") or ""),
+        status="rolling_out",
+        announced_sha256=sha256_hex(artefact),
+        artefact=artefact,
+        findings=[],
+        evidence_text="",
+        evidence_nonce="",
+        verdict_text="Automatic config path: the shape check passed and a canary ring goes first. No model was asked.",
+        provider="none",
+        provider_label="automatic",
+        live_gemini=False,
+        fail_closed=False,
+        decision="allow",
+        created_at=_now(),
+        rollout={"percent": 10, "paused": False, "error_rate": None, "baseline_error_rate": None},
+        package=name,
+    )
+    gate.checks = result["checks"]
+    gate.image_digest = digest
+    gate.package_source = source
+    gate.change_kind = kind
+    gate.incident_class = change_kinds.incident_class(kind)
+    gate.headline = str(shape.get("reason") or "")
+    gate.tier = {"level": "clean", "tier": "clean", "reason": gate.headline, "phone": False}
+    store.add_gate(gate)
+    ts = gate.created_at
+    store.append_event(gate.id, "gate.opened", {"kind": "release", "repo": service, "decision": "allow"}, ts)
+    store.append_event(gate.id, "scan.completed", {"findings": 0, "route": "automatic"}, ts)
+    store.append_event(
+        gate.id,
+        "change.auto_allowed",
+        {"change_kind": kind, "file": name, "shape": shape.get("shape"), "reason": gate.headline, "rollout_percent": 10, "policy": "auto_allow_config"},
+        ts,
+    )
+    fleet = result["manifest"].get("fleet")
+    if isinstance(fleet, dict):
+        from shipgate import fleet as fleet_mod
+
+        fleet_mod.attach(gate, fleet)
+    _publish_gate(gate)
+    return {
+        "accepted": True,
+        "intent": "start_release",
+        "service": service,
+        "shipped": False,
+        "automatic": True,
+        "live": False,
+        "live_gemini": False,
+        "package_source": source,
+        "change_kind": kind,
+        "incident_class": gate.incident_class,
+        "gate": public_gate(gate),
+        "gate_id": gate.id,
+        "session_id": None,
+        "status": gate.status,
+        "decision": "allow",
     }

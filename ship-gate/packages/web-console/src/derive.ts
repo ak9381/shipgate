@@ -49,6 +49,8 @@ export type Gate = {
   /* Additive fields the backend may add. Read with optional chaining only. */
   reviewer?: ReviewerSnapshot;
   reviewer_verdict?: string;
+  /* Decision signals: measured speech facts, not identity or emotion. */
+  signals?: import("./Signals").GateSignals | null;
 };
 
 export type Replay = { id: string; kind: string; text: string; intent?: string; accepted?: boolean; at?: string };

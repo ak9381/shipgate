@@ -44,6 +44,17 @@ def numbered_lines(excerpt_id: str, text: str, numbers: list[int], width: int = 
     return "\n".join(out)
 
 
+def _prenumbered(text: str) -> list[tuple[int, str]]:
+    """Lines already numbered as [E<n>:<line>] text, or [] when the text is not in that form."""
+    rows = []
+    for raw in text.splitlines():
+        match = LINE_RE.match(raw)
+        if not match:
+            return []
+        rows.append((int(match.group(2)), match.group(3)))
+    return rows
+
+
 def build_bundle(header: str, findings: list[Finding], untrusted: dict) -> tuple[str, str, list[Finding]]:
     nonce = secrets.token_hex(16)
     numbered = list(findings)
@@ -83,6 +94,14 @@ def build_bundle(header: str, findings: list[Finding], untrusted: dict) -> tuple
         rendered = []
         line_no = 1
         first_line = 1
+        prenumbered = _prenumbered(text)
+        if prenumbered:
+            # A check's own excerpt keeps the file's line numbers under this bundle's E-id.
+            rendered = [f"[{excerpt_id}:{number}] {_escape_fence(body)}" for number, body in prenumbered]
+            finding.excerpt_id = excerpt_id
+            finding.line = prenumbered[0][0]
+            blocks.append("\n".join(rendered))
+            continue
         for raw in _escape_fence(text).splitlines() or [text]:
             for piece in _wrap(raw):
                 rendered.append(f"[{excerpt_id}:{line_no}] {piece}")

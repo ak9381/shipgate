@@ -1,0 +1,801 @@
+{
+ "kind": "feature_config",
+ "name": "bot-features",
+ "note": "Fictional demo file. Generated feature list for a bot score.",
+ "generated_at": "2026-12-01T10:05:00Z",
+ "entries_key": "features",
+ "features": [
+  {
+   "name": "f001_ua_entropy",
+   "type": "float",
+   "weight": 0.298,
+   "enabled": true
+  },
+  {
+   "name": "f002_header_order",
+   "type": "float",
+   "weight": 0.144,
+   "enabled": true
+  },
+  {
+   "name": "f003_tls_hello",
+   "type": "float",
+   "weight": 0.589,
+   "enabled": true
+  },
+  {
+   "name": "f004_ja_hash",
+   "type": "float",
+   "weight": 0.074,
+   "enabled": true
+  },
+  {
+   "name": "f005_path_depth",
+   "type": "float",
+   "weight": 0.487,
+   "enabled": true
+  },
+  {
+   "name": "f006_req_rate",
+   "type": "float",
+   "weight": 0.335,
+   "enabled": true
+  },
+  {
+   "name": "f007_cookie_age",
+   "type": "float",
+   "weight": 0.062,
+   "enabled": true
+  },
+  {
+   "name": "f008_accept_lang",
+   "type": "float",
+   "weight": 0.462,
+   "enabled": true
+  },
+  {
+   "name": "f009_geo_jump",
+   "type": "float",
+   "weight": 0.043,
+   "enabled": true
+  },
+  {
+   "name": "f010_asn_class",
+   "type": "float",
+   "weight": 0.396,
+   "enabled": true
+  },
+  {
+   "name": "f011_referer_gap",
+   "type": "float",
+   "weight": 0.072,
+   "enabled": true
+  },
+  {
+   "name": "f012_dns_ttl",
+   "type": "float",
+   "weight": 0.091,
+   "enabled": true
+  },
+  {
+   "name": "f013_burst_len",
+   "type": "float",
+   "weight": 0.388,
+   "enabled": true
+  },
+  {
+   "name": "f014_idle_gap",
+   "type": "float",
+   "weight": 0.746,
+   "enabled": true
+  },
+  {
+   "name": "f015_tz_skew",
+   "type": "float",
+   "weight": 0.12,
+   "enabled": true
+  },
+  {
+   "name": "f016_ua_entropy",
+   "type": "float",
+   "weight": 0.209,
+   "enabled": true
+  },
+  {
+   "name": "f017_header_order",
+   "type": "float",
+   "weight": 0.568,
+   "enabled": true
+  },
+  {
+   "name": "f018_tls_hello",
+   "type": "float",
+   "weight": 0.853,
+   "enabled": true
+  },
+  {
+   "name": "f019_ja_hash",
+   "type": "float",
+   "weight": 0.524,
+   "enabled": true
+  },
+  {
+   "name": "f020_path_depth",
+   "type": "float",
+   "weight": 0.363,
+   "enabled": true
+  },
+  {
+   "name": "f021_req_rate",
+   "type": "float",
+   "weight": 0.879,
+   "enabled": true
+  },
+  {
+   "name": "f022_cookie_age",
+   "type": "float",
+   "weight": 0.051,
+   "enabled": true
+  },
+  {
+   "name": "f023_accept_lang",
+   "type": "float",
+   "weight": 0.774,
+   "enabled": true
+  },
+  {
+   "name": "f024_geo_jump",
+   "type": "float",
+   "weight": 0.268,
+   "enabled": true
+  },
+  {
+   "name": "f025_asn_class",
+   "type": "float",
+   "weight": 0.138,
+   "enabled": true
+  },
+  {
+   "name": "f026_referer_gap",
+   "type": "float",
+   "weight": 0.115,
+   "enabled": true
+  },
+  {
+   "name": "f027_dns_ttl",
+   "type": "float",
+   "weight": 0.285,
+   "enabled": true
+  },
+  {
+   "name": "f028_burst_len",
+   "type": "float",
+   "weight": 0.736,
+   "enabled": true
+  },
+  {
+   "name": "f029_idle_gap",
+   "type": "float",
+   "weight": 0.171,
+   "enabled": true
+  },
+  {
+   "name": "f030_tz_skew",
+   "type": "float",
+   "weight": 0.528,
+   "enabled": true
+  },
+  {
+   "name": "f031_ua_entropy",
+   "type": "float",
+   "weight": 0.579,
+   "enabled": true
+  },
+  {
+   "name": "f032_header_order",
+   "type": "float",
+   "weight": 0.341,
+   "enabled": true
+  },
+  {
+   "name": "f033_tls_hello",
+   "type": "float",
+   "weight": 0.497,
+   "enabled": true
+  },
+  {
+   "name": "f034_ja_hash",
+   "type": "float",
+   "weight": 0.066,
+   "enabled": true
+  },
+  {
+   "name": "f035_path_depth",
+   "type": "float",
+   "weight": 0.063,
+   "enabled": true
+  },
+  {
+   "name": "f036_req_rate",
+   "type": "float",
+   "weight": 0.193,
+   "enabled": true
+  },
+  {
+   "name": "f037_cookie_age",
+   "type": "float",
+   "weight": 0.616,
+   "enabled": true
+  },
+  {
+   "name": "f038_accept_lang",
+   "type": "float",
+   "weight": 0.391,
+   "enabled": true
+  },
+  {
+   "name": "f039_geo_jump",
+   "type": "float",
+   "weight": 0.29,
+   "enabled": true
+  },
+  {
+   "name": "f040_asn_class",
+   "type": "float",
+   "weight": 0.531,
+   "enabled": true
+  },
+  {
+   "name": "f041_referer_gap",
+   "type": "float",
+   "weight": 0.413,
+   "enabled": true
+  },
+  {
+   "name": "f042_dns_ttl",
+   "type": "float",
+   "weight": 0.277,
+   "enabled": true
+  },
+  {
+   "name": "f043_burst_len",
+   "type": "float",
+   "weight": 0.717,
+   "enabled": true
+  },
+  {
+   "name": "f044_idle_gap",
+   "type": "float",
+   "weight": 0.632,
+   "enabled": true
+  },
+  {
+   "name": "f045_tz_skew",
+   "type": "float",
+   "weight": 0.227,
+   "enabled": true
+  },
+  {
+   "name": "f046_ua_entropy",
+   "type": "float",
+   "weight": 0.521,
+   "enabled": true
+  },
+  {
+   "name": "f047_header_order",
+   "type": "float",
+   "weight": 0.477,
+   "enabled": true
+  },
+  {
+   "name": "f048_tls_hello",
+   "type": "float",
+   "weight": 0.789,
+   "enabled": true
+  },
+  {
+   "name": "f049_ja_hash",
+   "type": "float",
+   "weight": 0.659,
+   "enabled": true
+  },
+  {
+   "name": "f050_path_depth",
+   "type": "float",
+   "weight": 0.266,
+   "enabled": true
+  },
+  {
+   "name": "f051_req_rate",
+   "type": "float",
+   "weight": 0.882,
+   "enabled": true
+  },
+  {
+   "name": "f052_cookie_age",
+   "type": "float",
+   "weight": 0.115,
+   "enabled": true
+  },
+  {
+   "name": "f053_accept_lang",
+   "type": "float",
+   "weight": 0.382,
+   "enabled": true
+  },
+  {
+   "name": "f054_geo_jump",
+   "type": "float",
+   "weight": 0.684,
+   "enabled": true
+  },
+  {
+   "name": "f055_asn_class",
+   "type": "float",
+   "weight": 0.145,
+   "enabled": true
+  },
+  {
+   "name": "f056_referer_gap",
+   "type": "float",
+   "weight": 0.445,
+   "enabled": true
+  },
+  {
+   "name": "f057_dns_ttl",
+   "type": "float",
+   "weight": 0.045,
+   "enabled": true
+  },
+  {
+   "name": "f058_burst_len",
+   "type": "float",
+   "weight": 0.605,
+   "enabled": true
+  },
+  {
+   "name": "f059_idle_gap",
+   "type": "float",
+   "weight": 0.69,
+   "enabled": true
+  },
+  {
+   "name": "f060_tz_skew",
+   "type": "float",
+   "weight": 0.52,
+   "enabled": true
+  },
+  {
+   "name": "f061_ua_entropy",
+   "type": "float",
+   "weight": 0.789,
+   "enabled": true
+  },
+  {
+   "name": "f062_header_order",
+   "type": "float",
+   "weight": 0.289,
+   "enabled": true
+  },
+  {
+   "name": "f063_tls_hello",
+   "type": "float",
+   "weight": 0.629,
+   "enabled": true
+  },
+  {
+   "name": "f064_ja_hash",
+   "type": "float",
+   "weight": 0.539,
+   "enabled": true
+  },
+  {
+   "name": "f065_path_depth",
+   "type": "float",
+   "weight": 0.526,
+   "enabled": true
+  },
+  {
+   "name": "f066_req_rate",
+   "type": "float",
+   "weight": 0.416,
+   "enabled": true
+  },
+  {
+   "name": "f067_cookie_age",
+   "type": "float",
+   "weight": 0.758,
+   "enabled": true
+  },
+  {
+   "name": "f068_accept_lang",
+   "type": "float",
+   "weight": 0.851,
+   "enabled": true
+  },
+  {
+   "name": "f069_geo_jump",
+   "type": "float",
+   "weight": 0.432,
+   "enabled": true
+  },
+  {
+   "name": "f070_asn_class",
+   "type": "float",
+   "weight": 0.601,
+   "enabled": true
+  },
+  {
+   "name": "f071_referer_gap",
+   "type": "float",
+   "weight": 0.064,
+   "enabled": true
+  },
+  {
+   "name": "f072_dns_ttl",
+   "type": "float",
+   "weight": 0.634,
+   "enabled": true
+  },
+  {
+   "name": "f073_burst_len",
+   "type": "float",
+   "weight": 0.586,
+   "enabled": true
+  },
+  {
+   "name": "f074_idle_gap",
+   "type": "float",
+   "weight": 0.894,
+   "enabled": true
+  },
+  {
+   "name": "f075_tz_skew",
+   "type": "float",
+   "weight": 0.742,
+   "enabled": true
+  },
+  {
+   "name": "f076_ua_entropy",
+   "type": "float",
+   "weight": 0.263,
+   "enabled": true
+  },
+  {
+   "name": "f077_header_order",
+   "type": "float",
+   "weight": 0.353,
+   "enabled": true
+  },
+  {
+   "name": "f078_tls_hello",
+   "type": "float",
+   "weight": 0.605,
+   "enabled": true
+  },
+  {
+   "name": "f079_ja_hash",
+   "type": "float",
+   "weight": 0.03,
+   "enabled": true
+  },
+  {
+   "name": "f080_path_depth",
+   "type": "float",
+   "weight": 0.421,
+   "enabled": true
+  },
+  {
+   "name": "f081_req_rate",
+   "type": "float",
+   "weight": 0.16,
+   "enabled": true
+  },
+  {
+   "name": "f082_cookie_age",
+   "type": "float",
+   "weight": 0.114,
+   "enabled": true
+  },
+  {
+   "name": "f083_accept_lang",
+   "type": "float",
+   "weight": 0.062,
+   "enabled": true
+  },
+  {
+   "name": "f084_geo_jump",
+   "type": "float",
+   "weight": 0.694,
+   "enabled": true
+  },
+  {
+   "name": "f085_asn_class",
+   "type": "float",
+   "weight": 0.125,
+   "enabled": true
+  },
+  {
+   "name": "f086_referer_gap",
+   "type": "float",
+   "weight": 0.23,
+   "enabled": true
+  },
+  {
+   "name": "f087_dns_ttl",
+   "type": "float",
+   "weight": 0.358,
+   "enabled": true
+  },
+  {
+   "name": "f088_burst_len",
+   "type": "float",
+   "weight": 0.786,
+   "enabled": true
+  },
+  {
+   "name": "f089_idle_gap",
+   "type": "float",
+   "weight": 0.082,
+   "enabled": true
+  },
+  {
+   "name": "f090_tz_skew",
+   "type": "float",
+   "weight": 0.41,
+   "enabled": true
+  },
+  {
+   "name": "f091_ua_entropy",
+   "type": "float",
+   "weight": 0.499,
+   "enabled": true
+  },
+  {
+   "name": "f092_header_order",
+   "type": "float",
+   "weight": 0.796,
+   "enabled": true
+  },
+  {
+   "name": "f093_tls_hello",
+   "type": "float",
+   "weight": 0.739,
+   "enabled": true
+  },
+  {
+   "name": "f094_ja_hash",
+   "type": "float",
+   "weight": 0.779,
+   "enabled": true
+  },
+  {
+   "name": "f095_path_depth",
+   "type": "float",
+   "weight": 0.258,
+   "enabled": true
+  },
+  {
+   "name": "f096_req_rate",
+   "type": "float",
+   "weight": 0.38,
+   "enabled": true
+  },
+  {
+   "name": "f097_cookie_age",
+   "type": "float",
+   "weight": 0.329,
+   "enabled": true
+  },
+  {
+   "name": "f098_accept_lang",
+   "type": "float",
+   "weight": 0.797,
+   "enabled": true
+  },
+  {
+   "name": "f099_geo_jump",
+   "type": "float",
+   "weight": 0.862,
+   "enabled": true
+  },
+  {
+   "name": "f100_asn_class",
+   "type": "float",
+   "weight": 0.144,
+   "enabled": true
+  },
+  {
+   "name": "f101_referer_gap",
+   "type": "float",
+   "weight": 0.167,
+   "enabled": true
+  },
+  {
+   "name": "f102_dns_ttl",
+   "type": "float",
+   "weight": 0.216,
+   "enabled": true
+  },
+  {
+   "name": "f103_burst_len",
+   "type": "float",
+   "weight": 0.218,
+   "enabled": true
+  },
+  {
+   "name": "f104_idle_gap",
+   "type": "float",
+   "weight": 0.442,
+   "enabled": true
+  },
+  {
+   "name": "f105_tz_skew",
+   "type": "float",
+   "weight": 0.534,
+   "enabled": true
+  },
+  {
+   "name": "f106_ua_entropy",
+   "type": "float",
+   "weight": 0.244,
+   "enabled": true
+  },
+  {
+   "name": "f107_header_order",
+   "type": "float",
+   "weight": 0.014,
+   "enabled": true
+  },
+  {
+   "name": "f108_tls_hello",
+   "type": "float",
+   "weight": 0.383,
+   "enabled": true
+  },
+  {
+   "name": "f109_ja_hash",
+   "type": "float",
+   "weight": 0.339,
+   "enabled": true
+  },
+  {
+   "name": "f110_path_depth",
+   "type": "float",
+   "weight": 0.514,
+   "enabled": true
+  },
+  {
+   "name": "f111_req_rate",
+   "type": "float",
+   "weight": 0.858,
+   "enabled": true
+  },
+  {
+   "name": "f112_cookie_age",
+   "type": "float",
+   "weight": 0.625,
+   "enabled": true
+  },
+  {
+   "name": "f113_accept_lang",
+   "type": "float",
+   "weight": 0.469,
+   "enabled": true
+  },
+  {
+   "name": "f114_geo_jump",
+   "type": "float",
+   "weight": 0.56,
+   "enabled": true
+  },
+  {
+   "name": "f115_asn_class",
+   "type": "float",
+   "weight": 0.612,
+   "enabled": true
+  },
+  {
+   "name": "f116_referer_gap",
+   "type": "float",
+   "weight": 0.058,
+   "enabled": true
+  },
+  {
+   "name": "f117_dns_ttl",
+   "type": "float",
+   "weight": 0.811,
+   "enabled": true
+  },
+  {
+   "name": "f118_burst_len",
+   "type": "float",
+   "weight": 0.704,
+   "enabled": true
+  },
+  {
+   "name": "f119_idle_gap",
+   "type": "float",
+   "weight": 0.788,
+   "enabled": true
+  },
+  {
+   "name": "f120_tz_skew",
+   "type": "float",
+   "weight": 0.72,
+   "enabled": true
+  },
+  {
+   "name": "f121_ua_entropy",
+   "type": "float",
+   "weight": 0.359,
+   "enabled": true
+  },
+  {
+   "name": "f122_header_order",
+   "type": "float",
+   "weight": 0.365,
+   "enabled": true
+  },
+  {
+   "name": "f123_tls_hello",
+   "type": "float",
+   "weight": 0.102,
+   "enabled": true
+  },
+  {
+   "name": "f124_ja_hash",
+   "type": "float",
+   "weight": 0.575,
+   "enabled": true
+  },
+  {
+   "name": "f125_path_depth",
+   "type": "float",
+   "weight": 0.065,
+   "enabled": true
+  },
+  {
+   "name": "f126_req_rate",
+   "type": "float",
+   "weight": 0.07,
+   "enabled": true
+  },
+  {
+   "name": "f127_cookie_age",
+   "type": "float",
+   "weight": 0.196,
+   "enabled": true
+  },
+  {
+   "name": "f128_accept_lang",
+   "type": "float",
+   "weight": 0.154,
+   "enabled": true
+  },
+  {
+   "name": "f129_geo_jump",
+   "type": "float",
+   "weight": 0.313,
+   "enabled": true
+  },
+  {
+   "name": "f130_asn_class",
+   "type": "float",
+   "weight": 0.057,
+   "enabled": true
+  },
+  {
+   "name": "f131_ua_entropy",
+   "type": "float",
+   "weight": 0.01,
+   "enabled": true
+  },
+  {
+   "name": "f132_header_order",
+   "type": "float",
+   "weight": 0.145,
+   "enabled": true
+  }
+ ]
+}
