@@ -67,6 +67,16 @@ def describe(gate: dict) -> str:
     return f"{gate.get('status')} (session {session}, reviewer {reviewer})"
 
 
+def run_url_from_env() -> str | None:
+    """Link to this Actions run, from GitHub's own env vars. github.com only (the gate accepts nothing else)."""
+    server = os.environ.get("GITHUB_SERVER_URL", "").rstrip("/")
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    if server != "https://github.com" or not repo or not run_id.isdigit():
+        return None
+    return f"{server}/{repo}/actions/runs/{run_id}"
+
+
 def build_artefact(commit_sha: str, root: Path = DEMO_RELEASE) -> bytes:
     files = {f"package/{name}": (root / name).read_text(encoding="utf-8") for name in DEMO_FILES}
     files["package/BUILD"] = f"commit {commit_sha}\n"
@@ -207,10 +217,14 @@ def main() -> int:
             else [],
             "t0_ci_trigger_ns": t0,
             "sandbox_expected": bool(args.sandbox),
+            # "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}", so the console can link the run.
+            **({"run_url": url} if (url := run_url_from_env()) else {}),
         }
     ).encode()
     headers = {"x-shipgate-signature": sign(secret, raw)} if secret else {}
-    status, gate = call("POST", api + "/api/v1/ci/webhook", raw, headers)
+    # Opening a gate runs live registry and OSV reads and a Gemini investigation, and Cloud Run
+    # may cold start: the first real run took about 34 s. Allow 120 s before failing closed.
+    status, gate = call("POST", api + "/api/v1/ci/webhook", raw, headers, timeout=120)
     if status != 200:
         print(f"fail closed: webhook refused (HTTP {status}) {gate.get('detail', '')}")
         return 1
