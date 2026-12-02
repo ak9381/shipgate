@@ -1,3 +1,4 @@
+import { SandboxPanel, SandboxTicker } from "./Sandbox";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiUrl, postJson, readHealth, readJson, wsUrl, type Health } from "./api";
 import {
@@ -15,16 +16,16 @@ import {
   plainWhy,
   recentEvents,
   refusalCode,
-  routeSteps,
+  reviewerNote,
   runClock,
   runMode,
   stateLine,
   turnCount,
-  type Flap,
   type Gate,
   type Replay,
   type Tone,
 } from "./derive";
+import { rail, type RailState } from "./rail";
 import { SplitFlap } from "./SplitFlap";
 import { ApproversView, certaintyWord } from "./Signals";
 import { JudgesView } from "./Judges";
@@ -83,7 +84,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: "judges", label: "Judges’ asks" },
 ];
 
-const BOARD_ROWS = 6;
+const CALLS_SHOWN = 5;
 /* The tour opens the demo line: esbuild read live from npm when the registry is live, else the fixture. */
 const TOUR_LINE = "ship demo-payments";
 
@@ -115,21 +116,43 @@ function demoKeyHeader(): Record<string, string> | undefined {
 
 const VIDEO_URL = String(import.meta.env.VITE_SHIPGATE_VIDEO_URL ?? "").trim();
 
+/* One stroke icon set, 16 px grid. Decorative: every icon sits beside a word. */
+const ICON: Record<string, string> = {
+  check: "M3 8.5l3.2 3.2L13 4.8",
+  cross: "M4 4l8 8M12 4l-8 8",
+  stop: "M5.5 3.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z",
+  pause: "M5.5 3.5v9M10.5 3.5v9",
+  eye: "M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8zM8 6.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 0 0 0-3.8z",
+  chev: "M4.5 6.5L8 10l3.5-3.5",
+  phone: "M6.5 1.5h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM7.2 12h1.6",
+  eq: "M4 6h8M4 10h8",
+  ne: "M4 6h8M4 10h8M10.5 3l-5 10",
+  wait: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.2l2 1.3",
+};
+
+function Icon({ name, size = 16, width = 1.6 }: { name: keyof typeof ICON | string; size?: number; width?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={ICON[name] ?? ""} />
+    </svg>
+  );
+}
+
 function Intro({ videoUrl, onTry }: { videoUrl: string; onTry: () => void }) {
   return (
-    <section className="intro" aria-label="What this is">
+    <div className="intro">
       <p className="intro-line">Ship Gate holds a release until the approver says why, out loud, and binds their yes to the exact build.</p>
       <div className="intro-actions">
-        <button type="button" className="btn btn-primary" onClick={onTry}>
+        <button type="button" className="solid" onClick={onTry}>
           Try it
         </button>
         {videoUrl ? (
-          <a className="link intro-video" href={videoUrl} target="_blank" rel="noreferrer">
+          <a className="link" href={videoUrl} target="_blank" rel="noreferrer">
             Watch the 90 s video
           </a>
         ) : null}
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -137,137 +160,196 @@ function newestFirst(gates: Gate[]): Gate[] {
   return [...gates].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
 }
 
-function groups(hex: string): string {
-  return (hex.replace(/^sha256:/, "").slice(0, 12).match(/.{1,4}/g) ?? []).join(" ");
+function hexGroups(hex: string): string[] {
+  return hex.replace(/^sha256:/, "").slice(0, 12).match(/.{1,4}/g) ?? [];
 }
 
-function Digest({ gate, saidLabel }: { gate: Gate; saidLabel?: string }) {
-  const said = gate.artefact_sha256 ?? "";
-  const now = gate.recomputed_sha256 || said;
-  const differ = digestsDiffer(gate);
-  const saidText = groups(said);
-  const nowText = groups(now);
+function short(hex: string | undefined): string {
+  return String(hex ?? "").replace(/^sha256:/, "").slice(0, 8);
+}
+
+/* Hash in groups of four. A group that differs from `against` is a mark: underlined, never colour alone. */
+function Hash({ hex, against, none }: { hex: string; against?: string; none: string }) {
+  const groups = hexGroups(hex);
+  if (!groups.length) {
+    return (
+      <span className="hash">
+        <i className="none">{none}</i>
+      </span>
+    );
+  }
+  const other = against ? hexGroups(against) : null;
   return (
-    <span className="digest">
-      <span className="digest-line">
-        <span className="digest-label">{saidLabel ?? (goBound(gate) ? "said yes to" : "announced")}</span>
-        <span className="mono">{saidText || "none"}</span>
-      </span>
-      <span className="digest-line">
-        <span className="digest-label">build now</span>
-        <span className="mono">
-          {differ
-            ? nowText.split("").map((char, index) =>
-                char !== saidText[index] ? (
-                  <mark className="diff" key={index}>
-                    {char}
-                  </mark>
-                ) : (
-                  <span key={index}>{char}</span>
-                ),
-              )
-            : nowText || "none"}
-        </span>
-      </span>
+    <span className="hash">
+      {groups.map((group, index) =>
+        other && other[index] !== group ? (
+          <mark key={index} aria-label={`${group}, changed`}>
+            {group}
+          </mark>
+        ) : (
+          <i key={index}>{group}</i>
+        ),
+      )}
     </span>
   );
 }
 
-/* One departure row. The replica uses the same row so "without" and "with" share one layout. */
-function BoardRow({
-  gate,
-  selected,
-  onSelect,
-  flap,
-  state,
-  note,
+type Compare = "wait" | "eq" | "ne";
+
+function Receipt({
+  said,
+  now,
+  against,
   saidLabel,
-  action,
-  route,
+  nowLabel = "Build now",
+  compare,
+  end,
 }: {
-  gate: Gate;
-  selected: boolean;
-  onSelect?: () => void;
-  flap?: { word: Flap; tone: Tone };
-  state?: ReactNode;
-  note?: string;
-  saidLabel?: string;
-  action?: ReactNode;
-  route?: ReactNode;
+  said: string;
+  now: string;
+  against?: string;
+  saidLabel: string;
+  nowLabel?: string;
+  compare: Compare;
+  end: ReactNode;
 }) {
-  const shownFlap = flap ?? flapFor(gate);
-  const code = flap ? null : refusalCode(gate);
-  const chips = findingChips(gate);
-  /* Certainty comes from speech timing. A typed answer has none, so the board shows no band. */
-  const typedAnswer = (gate.audit_events ?? []).some((event) => event.kind === "voice.typed");
-  const band = typedAnswer ? null : certaintyWord(gate.signals);
-  const auto = !flap && isAuto(gate);
-  /* The board carries only a check's own headline, and only while it matters (held, blocked or auto). */
-  const why = note ?? ((gate.headline || gate.tier?.reason) && (shownFlap.tone === "held" || auto || gate.status === "blocked") ? plainWhy(gate) : "");
+  const label = compare === "ne" ? "does not match" : compare === "eq" ? "matches" : "nothing to compare yet";
   return (
-    <article className={`row row-${shownFlap.tone}${selected ? " is-selected" : ""}`}>
-      <div className="cell cell-service">
-        {onSelect ? (
-          <button className="service" type="button" aria-pressed={selected} onClick={onSelect}>
-            {gate.repo}
-          </button>
-        ) : (
-          <span className="service">{gate.repo}</span>
-        )}
+    <section className="receipt glass strong" aria-label="Receipt">
+      <div className="rc">
+        <span className="lab">{saidLabel}</span>
+        <Hash hex={said} none="no yes yet" />
       </div>
-      <div className="cell cell-change">
-        {gate.change_kind ? <span className="kind mono">{gate.change_kind}</span> : null}
-        <span className="mono change">
-          {gate.package || gate.kind || "change"} {gate.ref && !gate.ref.startsWith("refs/") ? gate.ref : ""}
-        </span>
-        {chips.length && !gate.headline ? (
-          <span className="finding-chips">
-            {chips.map((chip) => (
-              <span className="fchip" key={chip}>
-                {chip}
-              </span>
-            ))}
-          </span>
-        ) : null}
+      <span className={`cmp cmp-${compare}`} role="img" aria-label={label}>
+        <Icon name={compare === "ne" ? "ne" : compare === "eq" ? "eq" : "wait"} />
+      </span>
+      <div className="rc">
+        <span className="lab">{nowLabel}</span>
+        <Hash hex={now} against={against} none="none" />
       </div>
-      <div className="cell cell-status">
-        <span className={`flap-wrap${shownFlap.tone === "refused" ? " struck" : ""}`}>
-          <SplitFlap word={shownFlap.word} tone={shownFlap.tone} />
-        </span>
-        <span className="state">
-          {auto ? <span className="auto mono">AUTO · CANARY</span> : null}
-          {state ?? stateLine(gate)}
-          {code ? <span className="code mono">{code}</span> : null}
-          {band ? (
-            <span className={`cchip band-${band}`} title="Certainty band from a fixed rule on timing and wording. Not emotion.">
-              certainty {band}
-            </span>
-          ) : null}
-        </span>
-        {why ? <span className="why">{why}</span> : null}
-      </div>
-      <div className="cell cell-digest">
-        <Digest gate={gate} saidLabel={saidLabel} />
-      </div>
-      <div className="cell cell-time">
-        <span className="mono time">{clock(gate.created_at)}</span>
-        {action}
-      </div>
-      {route ? <div className="row-route">{route}</div> : null}
-    </article>
+      <div className="rcend">{end}</div>
+    </section>
   );
 }
 
-function RouteStrip({ gate }: { gate: Gate }) {
-  const route = routeSteps(gate);
+function lastStamp(gate: Gate): string | undefined {
+  return [...(gate.audit_events ?? [])].reverse().find((event) => event.ts)?.ts ?? gate.created_at;
+}
+
+function GateReceipt({ gate }: { gate: Gate }) {
+  const bound = goBound(gate);
+  const differ = digestsDiffer(gate);
+  const flap = flapFor(gate);
+  const said = gate.artefact_sha256 ?? "";
+  const now = gate.recomputed_sha256 || said;
+  const code = refusalCode(gate);
+  const compare: Compare = differ ? "ne" : bound ? "eq" : "wait";
+  let tag: ReactNode;
+  if (differ && flap.tone === "refused") tag = <span className="tag state">{code ? `${code} hash mismatch` : "hash mismatch"}</span>;
+  else if (differ) tag = <span className="tag fail">build changed</span>;
+  else if (bound) tag = <span className="tag pass">same bytes</span>;
+  else if (isAuto(gate)) tag = <span className="tag dash">no yes asked</span>;
+  else tag = <span className="tag dash">waiting for a yes</span>;
   return (
-    <ol className="route" aria-label="Route" style={{ gridTemplateColumns: `repeat(${route.steps.length}, minmax(0, 1fr))` }}>
-      {route.steps.map((step, index) => (
-        <li key={step} className={`step step-${route.states[index]}`} aria-current={route.states[index] === "current" ? "step" : undefined}>
-          <span className="step-name">{step}</span>
+    <Receipt
+      said={bound ? said : ""}
+      now={now}
+      against={differ ? said : undefined}
+      saidLabel="Said yes to"
+      compare={compare}
+      end={
+        <>
+          <span className="mono">{clock(lastStamp(gate))}</span>
+          {tag}
+        </>
+      }
+    />
+  );
+}
+
+function Rail({ labels, states }: { labels: string[]; states: RailState[] }) {
+  const said: Record<RailState, string> = { passed: "passed", current: "current step", refused: "refused", todo: "not started" };
+  return (
+    <ol className="rail" aria-label="Steps">
+      {labels.map((label, index) => (
+        <li key={label} className={states[index]} aria-current={states[index] === "current" ? "step" : undefined}>
+          <span>
+            {states[index] === "passed" ? <Icon name="check" size={13} width={1.9} /> : null}
+            {states[index] === "refused" ? <Icon name="cross" size={13} width={1.9} /> : null}
+            {label}
+            <span className="vh">, {said[states[index]]}</span>
+          </span>
         </li>
       ))}
     </ol>
+  );
+}
+
+/* One sentence for the call object: the first clause of why it is held, then where it stands. */
+function callLine(gate: Gate): string {
+  const flap = flapFor(gate);
+  const line = stateLine(gate);
+  if (flap.tone === "refused") return /not sent|nothing/i.test(line) ? line : `${line} Nothing shipped.`;
+  if (flap.tone !== "held" || ["stopped", "paused"].includes(gate.status)) return line;
+  const why = plainWhy(gate).split(/(?<=[.!?])\s/)[0] ?? "";
+  return why && why.length <= 64 ? `${why} ${line}` : line;
+}
+
+function packageLine(gate: Gate): string {
+  const pkg = gate.package || gate.kind || "change";
+  const ref = gate.ref && !gate.ref.startsWith("refs/") ? gate.ref : "";
+  return ref && !pkg.includes(ref) ? `${pkg} ${ref}` : pkg;
+}
+
+function CallObject({ gate }: { gate: Gate }) {
+  const flap = flapFor(gate);
+  const steps = rail(gate);
+  return (
+    <section className="call glass" aria-label="Release on the line" data-tour="board">
+      <div className="caller">
+        <h1>{gate.repo}</h1>
+        <span className="mono">{packageLine(gate)}</span>
+        {isAuto(gate) ? <span className="tag dash">auto · canary</span> : null}
+        <span className="mono right">build {short(gate.artefact_sha256) || "none"}</span>
+      </div>
+      <SplitFlap word={flap.word} tone={flap.tone} />
+      <p className="line">{callLine(gate)}</p>
+      <Rail labels={steps.labels} states={steps.states} />
+    </section>
+  );
+}
+
+function CallBar({ gate, onBack }: { gate: Gate; onBack: () => void }) {
+  const flap = flapFor(gate);
+  return (
+    <section className="callbar glass" aria-label="Release on the line">
+      <SplitFlap word={flap.word} tone={flap.tone} size="compact" />
+      <div className="who">
+        <b>{gate.repo}</b>
+        <span className="mono">
+          {packageLine(gate)} · build {short(gate.artefact_sha256) || "none"}
+        </span>
+      </div>
+      <p className="line">{stateLine(gate)}</p>
+      <a
+        className="back"
+        href="#call"
+        onClick={(event) => {
+          event.preventDefault();
+          onBack();
+        }}
+      >
+        Back to the call
+      </a>
+    </section>
+  );
+}
+
+function EmptyCall({ children }: { children: ReactNode }) {
+  return (
+    <section className="call glass is-empty" aria-label="Board">
+      {children}
+    </section>
   );
 }
 
@@ -281,33 +363,32 @@ function ConversationLines({ lines }: { lines: ReturnType<typeof conversation> }
               {item.who}
               {item.whoNote ? <span className="who-note"> ({item.whoNote})</span> : null}:
             </span>{" "}
-            <span className={`act act-${item.tone ?? "neutral"}`}>{item.act}</span>
+            <span className="act">{item.act}</span>
             {item.text ? <span className="said">{item.text}</span> : null}
           </span>
-          {item.tag ? <span className={`tag mono tag-${item.tone ?? "neutral"}`}>{item.tag}</span> : <span />}
+          {item.tag ? <span className={`tag ${tagTone(item.tone)}`}>{item.tag}</span> : <span />}
         </li>
       ))}
     </ul>
   );
 }
 
-function LabelBar({ gate, health, replica, now }: { gate: Gate | null; health: Health | null; replica: boolean; now: number }) {
+function tagTone(tone: Tone | "neutral" | undefined): string {
+  return tone === "bound" ? "pass" : tone === "refused" ? "fail" : tone === "held" ? "warn" : "";
+}
+
+function Honesty({ gate, health, replica }: { gate: Gate | null; health: Health | null; replica: boolean }) {
   const run = runMode(gate, replica);
   const model = replica ? { text: "no model · one tap", live: false } : modelTruth(gate, health);
-  const data = !replica && gate?.package_source?.chip && gate.package_source.kind !== "fixture" ? gate.package_source.chip : null;
+  /* The pill is short, so a fake model and fake reviewer read as one plain phrase that keeps "not Gemini". */
+  const text = /^fake-LLM · fake reviewer · not Gemini$/.test(model.text) ? "fake model, not Gemini" : model.text;
   return (
-    <div className="labelbar" role="status" aria-label="What is real on this screen">
-      <span className={`runmode runmode-${run.mode.replace(" ", "-").toLowerCase()}`}>{run.mode}</span>
-      {run.note ? <span className="lb-note">{run.note}</span> : null}
-      <span className={`lb-model${model.live ? " is-live" : ""}`} aria-label="Provider">
-        {model.text}
+    <span className="honesty glass sm" role="status" aria-label="What is real on this screen">
+      <span className={`tag dash runmode runmode-${run.mode.replace(" ", "-").toLowerCase()}`}>{run.mode}</span>
+      <span className="lb-model" title={[model.text, run.note].filter(Boolean).join(" · ")}>
+        {text}
       </span>
-      {data ? <span className="lb-item">{data}</span> : null}
-      <span className="lb-right">
-        {!replica && gate ? <span className="lb-item">turn {turnCount(gate)}</span> : null}
-        {!replica && gate ? <span className="lb-item lb-clock">run {runClock(gate, now)}</span> : null}
-      </span>
-    </div>
+    </span>
   );
 }
 
@@ -317,12 +398,12 @@ function ReplayMenu({ lines, disabled, onRun }: { lines: ReleaseLine[]; disabled
   if (!replays.length) return null;
   return (
     <details className="replays" ref={ref}>
-      <summary>
-        Replays <span className="lb-tag">fictional data</span>
+      <summary className="pillbtn glass sm">
+        Replays <Icon name="chev" size={14} />
       </summary>
-      <div className="replay-panel">
+      <div className="replay-panel glass strong">
         <p className="replay-head">
-          <span className="runmode runmode-replay">REPLAY</span> Fictional data. Hover a row for the incident class.
+          <span className="tag dash">REPLAY</span> Fictional data. Hover a row for the incident class.
         </p>
         <ul className="replay-list">
           {replays.map((row, index) => {
@@ -357,6 +438,143 @@ function ReplayMenu({ lines, disabled, onRun }: { lines: ReleaseLine[]; disabled
   );
 }
 
+/* Edge chips: label, value, one mono fact. No prose. */
+function Chip({ k, v, m, vClass, children }: { k: string; v?: ReactNode; m?: ReactNode; vClass?: string; children?: ReactNode }) {
+  return (
+    <div className="echip glass strong sm">
+      <span className="k">{k}</span>
+      {v ? <span className={`v${vClass ? ` ${vClass}` : ""}`}>{v}</span> : null}
+      {m ? <span className="m">{m}</span> : null}
+      {children}
+    </div>
+  );
+}
+
+function reviewerChip(gate: Gate, health: Health | null): { v: ReactNode; cls: string; m: string } {
+  const event = [...(gate.audit_events ?? [])].reverse().find((item) => item.kind === "reviewer.verdict");
+  const payload = (event?.payload ?? {}) as Record<string, unknown>;
+  const verdict = String(event ? payload.verdict ?? "" : gate.reviewer?.verdict ?? gate.reviewer_verdict ?? gate.review_record?.reviewer?.verdict ?? "");
+  const label = (event ? payload.label : undefined) ?? gate.reviewer?.label ?? gate.review_record?.reviewer?.label ?? health?.reviewer_label;
+  const note = reviewerNote(label);
+  const m = note === "fake" ? "fake reviewer" : `${note} reviewer`;
+  if (verdict === "pass")
+    return {
+      v: (
+        <>
+          <Icon name="check" size={14} width={1.9} />
+          Passed
+        </>
+      ),
+      cls: "is-pass",
+      m,
+    };
+  if (verdict === "escalate") return { v: "Escalated", cls: "is-warn", m };
+  if (verdict) return { v: "Asked again", cls: "is-warn", m };
+  return { v: "Waiting", cls: "", m };
+}
+
+function heldFact(gate: Gate): string {
+  const finding = (gate.findings ?? []).find((item) => findingChip(item)) ?? gate.findings?.[0];
+  if (!finding) return "";
+  const summary = finding.summary.replace(/\s+/g, " ").trim();
+  const tail = summary.includes(": ") ? summary.slice(summary.lastIndexOf(": ") + 2) : summary;
+  return tail.length > 48 ? `${tail.slice(0, 46)}…` : tail;
+}
+
+function Edges({
+  gate,
+  gates,
+  health,
+  voice,
+  selected,
+  showAll,
+  onShowAll,
+  onSelect,
+  onLog,
+  tryIt,
+}: {
+  gate: Gate | null;
+  gates: Gate[];
+  health: Health | null;
+  voice: SourceLatency | null;
+  selected: string | null;
+  showAll: boolean;
+  onShowAll: () => void;
+  onSelect: (id: string) => void;
+  onLog: () => void;
+  tryIt: ReactNode;
+}) {
+  const chips = gate ? findingChips(gate) : [];
+  const fact = gate ? heldFact(gate) : "";
+  const source = gate?.package_source;
+  const review = gate ? reviewerChip(gate, health) : null;
+  const count = gate?.chain?.count ?? gate?.audit_events?.length ?? 0;
+  const chainOk = gate?.chain?.ok !== false;
+  const typedAnswer = (gate?.audit_events ?? []).some((event) => event.kind === "voice.typed");
+  const band = gate && !typedAnswer ? certaintyWord(gate.signals) : null;
+  const calls = showAll ? gates : gates.slice(0, CALLS_SHOWN);
+  return (
+    <div className="edges">
+      <aside className="edge l" aria-label="Why it is held">
+        {tryIt}
+        {gate && (chips.length || fact) ? <Chip k={flapFor(gate).tone === "held" ? "Held because" : "Found"} v={chips[0] ?? "A check"} m={fact} /> : null}
+        {source?.chip ? <Chip k="Package data" v={source.chip} m={source.read_at ? `read ${clock(source.read_at)}` : source.kind === "fixture" ? "fixture file" : "read time not recorded"} /> : null}
+        {gates.length > 1 ? (
+          <div className="echip glass strong sm calls">
+            <span className="k">Calls</span>
+            <ul>
+              {calls.map((item) => {
+                const word = flapFor(item);
+                return (
+                  <li key={item.id}>
+                    <button type="button" className={`call-pick tone-${word.tone}`} aria-pressed={item.id === selected} onClick={() => onSelect(item.id)}>
+                      <i className="sdot" aria-hidden="true" />
+                      <span className="name">{item.repo}</span>
+                      <span className="mono">{word.word.toLowerCase()}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {gates.length > CALLS_SHOWN ? (
+              <button type="button" className="more" aria-expanded={showAll} onClick={onShowAll}>
+                {showAll ? "Show fewer" : `${gates.length - CALLS_SHOWN} more`}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </aside>
+      {gate ? (
+        <aside className="edge r" aria-label="Record">
+          {review ? <Chip k="Reviewer" v={review.v} vClass={review.cls} m={review.m} /> : null}
+          <Chip
+            k="Record"
+            v={`${count} events`}
+            m={
+              <span className={chainOk ? "is-pass" : "is-fail"}>
+                <Icon name={chainOk ? "check" : "cross"} size={13} width={1.9} />
+                {chainOk ? "chain intact" : "needs a look"}
+              </span>
+            }
+          >
+            <a
+              href="#proof"
+              onClick={(event) => {
+                event.preventDefault();
+                onLog();
+              }}
+            >
+              View log
+            </a>
+          </Chip>
+          <Chip k="Voice latency" m={voice ? `${Math.round(voice.median_ms ?? 0)} ms · n=${voice.n}` : "not measured"} />
+          {band ? <Chip k="Certainty" v={band} m="timing and wording, not emotion" /> : null}
+        </aside>
+      ) : null}
+    </div>
+  );
+}
+
 /* A rebuilt artefact has a completely different SHA-256, never a one-character change.
    This is a stand-in digest for the replica only, mixed from the original so it is stable. */
 function rebuiltDigest(hex: string): string {
@@ -378,47 +596,42 @@ function rebuiltDigest(hex: string): string {
 function ReplicaView({ base }: { base: Gate | null }) {
   const [tapped, setTapped] = useState(false);
   const said = (base?.artefact_sha256 || "38b1f9c1a0e4d2b7c3").replace(/^sha256:/, "");
-  const gate: Gate = {
-    id: "replica",
-    repo: base?.repo ?? "demo-payments",
-    package: base?.package ?? "tzdata-lite",
-    ref: base?.ref ?? "",
-    change_kind: base?.change_kind,
-    status: tapped ? "replica-out" : "replica-held",
-    artefact_sha256: said,
-    recomputed_sha256: tapped ? rebuiltDigest(said) : said,
-    created_at: base?.created_at,
-  };
+  const now = tapped ? rebuiltDigest(said) : said;
+  const repo = base?.repo ?? "demo-payments";
+  const pkg = base ? packageLine(base) : "tzdata-lite";
   return (
-    <section className="replica" aria-label="Without Ship Gate">
+    <div className={`replica ${tapped ? "s-plain" : "s-held"}`}>
       <p className="replica-note">One tap approval. Simulated. Nothing deployed.</p>
-      <section className="board" aria-label="Replica departures">
-        <BoardRow
-          gate={gate}
-          selected
-          flap={tapped ? { word: "SHIPPED", tone: "plain" } : { word: "HELD", tone: "held" }}
-          state={tapped ? "One tap. Nobody asked why." : "Waiting for one tap."}
-          note={tapped ? "A different build went out. Nothing checked it." : ""}
-          saidLabel={tapped ? "tapped yes to" : "announced"}
-          action={
-            tapped ? (
-              <button className="btn btn-quiet btn-small" type="button" onClick={() => setTapped(false)}>
-                Reset
-              </button>
-            ) : (
-              <button className="btn btn-primary btn-small" type="button" onClick={() => setTapped(true)}>
-                Accept
-              </button>
-            )
-          }
-        />
+      <section className="call glass" aria-label="Without Ship Gate">
+        <div className="caller">
+          <h1>{repo}</h1>
+          <span className="mono">{pkg}</span>
+          <span className="tag dash">REPLICA</span>
+        </div>
+        <SplitFlap word={tapped ? "SHIPPED" : "HELD"} tone={tapped ? "plain" : "held"} />
+        <p className="line">{tapped ? "One tap. Nobody asked why. A different build went out." : "Waiting for one tap."}</p>
+        <div className="replica-foot">
+          <Rail labels={["Paged", "One tap", "Out"]} states={tapped ? ["passed", "passed", "passed"] : ["passed", "current", "todo"]} />
+          {tapped ? (
+            <button className="tonal" type="button" onClick={() => setTapped(false)}>
+              Reset
+            </button>
+          ) : (
+            <button className="solid" type="button" onClick={() => setTapped(true)}>
+              Accept
+            </button>
+          )}
+        </div>
       </section>
-      <ol className="route route-replica" aria-label="Route">
-        <li className="step step-plain">Paged</li>
-        <li className={`step ${tapped ? "step-plain" : "step-current"}`}>One tap</li>
-        <li className={`step ${tapped ? "step-plain" : "step-todo"}`}>Out</li>
-      </ol>
-    </section>
+      <Receipt
+        said={said}
+        now={now}
+        against={tapped ? said : undefined}
+        saidLabel={tapped ? "Tapped yes to" : "Announced"}
+        compare={tapped ? "ne" : "wait"}
+        end={tapped ? <span className="tag fail">nothing checked it</span> : <span className="tag dash">waiting for one tap</span>}
+      />
+    </div>
   );
 }
 
@@ -437,16 +650,24 @@ function ProofView({
   auditExport,
   timeline,
   meter,
+  economics,
+  governance,
+  replays,
 }: {
   gate: Gate | null;
   verify: Verify | null;
   auditExport: AuditExport | null;
   timeline: Timeline | null;
   meter: Meter | null;
+  economics: Economics | null;
+  governance: Governance | null;
+  replays: Replay[];
 }) {
+  const lines = useMemo(() => (gate ? conversation(gate, replays) : []), [gate, replays]);
   if (!gate) return <p className="empty">No gate selected.</p>;
   const sink = verify?.sink ?? auditExport?.sink;
   const ids = sink?.integrated ? (sink.insert_ids ?? []) : [];
+  const sinkOn = ids.length > 0 || auditExport?.sink?.integrated === true;
   const main = timeline?.main && timeline.main.n > 0 && timeline.main.median_ms != null ? timeline.main : null;
   const cost = meter?.per_decision;
   const priced = typeof cost?.usd === "number" && (cost?.n ?? 0) > 0;
@@ -456,7 +677,10 @@ function ProofView({
     <ProofRow label="Chain verify" measured={Boolean(verify?.result)}>
       {verify?.result ? (
         <>
-          <span className={verify.result === "ok" ? "ok" : "bad"}>{verify.result}</span>
+          <span className={verify.result === "ok" ? "ok" : "bad"}>
+            <Icon name={verify.result === "ok" ? "check" : "cross"} size={13} width={1.9} />
+            {verify.result}
+          </span>
           {verify.result === "broken" && verify.broken_at != null ? ` at event ${verify.broken_at}` : ""} · {verify.chain_count ?? 0} events re-walked ·{" "}
           {verify.gate_events ?? 0} on this gate
         </>
@@ -478,61 +702,228 @@ function ProofView({
     </ProofRow>
   );
   return (
-    <section className="proof" aria-labelledby="proof-title">
-      <h2 id="proof-title" className="proof-title">
-        {ids.length ? "Don’t check our word. Check the log." : "Don’t check our word. Check the chain."}
-      </h2>
-      <p className="proof-sub mono">
-        {gate.repo} · {gate.id}
-      </p>
-      <dl className="proof-list">
-        {ids.length ? logRow : chainRow}
-        {ids.length ? chainRow : null}
-        <ProofRow label="Voice latency" measured={Boolean(main)}>
-          {main ? (
-            <>
-              median {Math.round(main.median_ms ?? 0)} ms · p95 {main.p95_ms == null ? "not measured" : `${Math.round(main.p95_ms)} ms`} · n={main.n}
-              <span className="sub">{main.source}{main.measured_by ? ` · ${main.measured_by}` : ""}</span>
-            </>
-          ) : (
-            "not measured"
-          )}
-        </ProofRow>
-        <ProofRow label="Cost per decision" measured={priced}>
-          {priced ? (
-            <>
-              ${cost?.usd?.toFixed(4)} · n={cost?.n}
-              <span className="sub">list price read {cost?.read_on ?? "date unknown"} · not a bill</span>
-            </>
-          ) : (
-            "not measured"
-          )}
-        </ProofRow>
-        <ProofRow label="Package data" measured={Boolean(source?.chip)}>
-          {source?.chip ? (
-            <>
-              {source.chip} · {source.package || gate.package}
-              <span className="sub">{source.read_at ? `read ${source.read_at}` : source.kind === "fixture" ? "fixture file, no registry read" : "read time not recorded"}</span>
-            </>
-          ) : (
-            "not recorded"
-          )}
-        </ProofRow>
-        <ProofRow label="Last entry" measured={Boolean(lastHash)}>
-          {lastHash ? lastHash.slice(0, 16) : "none"}
-        </ProofRow>
-        {ids.length ? null : logRow}
-      </dl>
-      <p className="proof-links">
-        <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-verify`)} target="_blank" rel="noreferrer">
-          audit-verify
-        </a>
-        <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-export`)} target="_blank" rel="noreferrer">
-          audit-export
-        </a>
-      </p>
-    </section>
+    <div className="proof">
+      <header className="page-head">
+        <h1 id="proof-title">{ids.length ? "Don’t check our word. Check the log." : "Don’t check our word. Check the chain."}</h1>
+        <p className="mono">
+          {gate.repo} · {gate.id}
+        </p>
+      </header>
+      <div className="proof-grid">
+        <section className="pane glass strong" aria-labelledby="proof-title">
+          <dl className="proof-list">
+            {ids.length ? logRow : chainRow}
+            {ids.length ? chainRow : null}
+            <ProofRow label="Voice latency" measured={Boolean(main)}>
+              {main ? (
+                <>
+                  median {Math.round(main.median_ms ?? 0)} ms · p95 {main.p95_ms == null ? "not measured" : `${Math.round(main.p95_ms)} ms`} · n={main.n}
+                  <span className="sub">
+                    {main.source}
+                    {main.measured_by ? ` · ${main.measured_by}` : ""}
+                  </span>
+                </>
+              ) : (
+                "not measured"
+              )}
+            </ProofRow>
+            <ProofRow label="Cost per decision" measured={priced}>
+              {priced ? (
+                <>
+                  ${cost?.usd?.toFixed(4)} · n={cost?.n}
+                  <span className="sub">list price read {cost?.read_on ?? "date unknown"} · not a bill</span>
+                </>
+              ) : (
+                "not measured"
+              )}
+            </ProofRow>
+            <ProofRow label="Package data" measured={Boolean(source?.chip)}>
+              {source?.chip ? (
+                <>
+                  {source.chip} · {source.package || gate.package}
+                  <span className="sub">{source.read_at ? `read ${source.read_at}` : source.kind === "fixture" ? "fixture file, no registry read" : "read time not recorded"}</span>
+                </>
+              ) : (
+                "not recorded"
+              )}
+            </ProofRow>
+            <ProofRow label="Last entry" measured={Boolean(lastHash)}>
+              {lastHash ? lastHash.slice(0, 16) : "none"}
+            </ProofRow>
+            {ids.length ? null : logRow}
+          </dl>
+          <p className="proof-links">
+            <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-verify`)} target="_blank" rel="noreferrer">
+              audit-verify
+            </a>
+            <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-export`)} target="_blank" rel="noreferrer">
+              audit-export
+            </a>
+            <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/compliance-report?format=md`)}>
+              compliance report
+            </a>
+          </p>
+        </section>
+
+        <section className="pane glass strong" aria-labelledby="log-title">
+          <h2 id="log-title" className="pane-title">
+            Record <span className="mono">{gate.chain?.count ?? gate.audit_events?.length ?? 0} events</span>
+          </h2>
+          <ul className="events">
+            {recentEvents(gate, 8).map((event) => {
+              const label = auditLabel(event);
+              return (
+                <li className={`event ev-${label.tone}`} key={`${event.hash}-${event.kind}`}>
+                  <i className="sdot" aria-hidden="true" />
+                  <span className="event-name">{label.text}</span>
+                  <span className="mono hash-s">{event.hash.slice(0, 8)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section className="pane glass strong wide" aria-labelledby="talk-title">
+          <h2 id="talk-title" className="pane-title">
+            Conversation <span className="pane-rule">The model asks and relays. Only the Ship Gate check binds a yes.</span>
+          </h2>
+          {lines.length === 0 ? <p className="quiet">No words yet.</p> : <ConversationLines lines={lines} />}
+        </section>
+
+        <details className="pane glass strong wide more-details">
+          <summary>Timing, findings, governance and economics</summary>
+          <div className="details-grid">
+            <section className="block">
+              <h3>Findings</h3>
+              {(gate.findings ?? []).length === 0 ? (
+                <p className="quiet">None on this build.</p>
+              ) : (
+                <ul className="plain">
+                  {(gate.findings ?? []).map((finding, index) => (
+                    <li key={`${finding.rule_id}-${index}`}>
+                      {findingChip(finding) ? <strong>{findingChip(finding)}. </strong> : null}
+                      {finding.summary}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="block">
+              <h3>Timing</h3>
+              <dl className="kv">
+                {Object.values(timeline?.sources ?? {}).map((row) => (
+                  <div key={row.source}>
+                    <dt className="mono">{row.source}</dt>
+                    <dd className="mono">
+                      {row.n > 0 && row.median_ms != null
+                        ? `median ${Math.round(row.median_ms)} ms, p95 ${row.p95_ms == null ? "not measured" : Math.round(row.p95_ms)} ms, n=${row.n}`
+                        : "not measured"}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p>{priced ? `Cost: $${cost?.usd?.toFixed(6)} per decision, n=${cost?.n}. ${cost?.source ?? ""}.` : "Cost: no measured run yet"}</p>
+              <p className="quiet">
+                {String(gate.latency?.cohort ?? "no cohort")} · {String(gate.latency?.provider_label ?? "unlabeled")} · live_gemini {String(gate.latency?.live_gemini ?? false)}.{" "}
+                {"Not live Gemini Live latency unless the cohort is live-gemini."}
+              </p>
+              <p className="quiet">scan_ms includes npm test and npm pack, because timing starts at the build.</p>
+              <dl className="kv">
+                {SEGMENTS.map((key) => (
+                  <div key={key}>
+                    <dt className="mono">
+                      {key}
+                      {key === "human_turn_ms" && gate.latency?.cohort === "local-scripted-fake" ? " · scripted delay, not a person" : ""}
+                    </dt>
+                    <dd className="mono">{gate.latency?.[key] == null ? "not measured" : `${String(gate.latency?.[key])} ms`}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <section className="block">
+              <h3>Governance</h3>
+              <dl className="kv">
+                <div>
+                  <dt>{governance?.label ?? auditExport?.jsonPayload?.label ?? "Gemini Enterprise"}</dt>
+                  <dd className="mono">integrated: {String(governance?.integrated ?? auditExport?.jsonPayload?.integrated ?? false)}</dd>
+                </div>
+                <div>
+                  <dt>Rollout record</dt>
+                  <dd className="mono">{auditExport?.jsonPayload?.approveRollout?.id || "none yet"}</dd>
+                </div>
+                <div>
+                  <dt>Cloud Logging audit sink</dt>
+                  <dd className="mono">{sinkOn ? `integrated · ${ids.length} entries` : "not integrated"}</dd>
+                </div>
+                <div>
+                  <dt>Audit entry</dt>
+                  <dd className="mono">{auditExport?.insertId || "local chain only"}</dd>
+                </div>
+              </dl>
+            </section>
+
+            <section className="block">
+              <h3>
+                Unit economics <span className="tag dash">ASSUMPTION</span>
+              </h3>
+              {economics?.result ? (
+                <dl className="kv">
+                  <div>
+                    <dt>Monthly total</dt>
+                    <dd className="mono">${economics.result.monthly_total_usd}</dd>
+                  </div>
+                  <div>
+                    <dt>Per developer</dt>
+                    <dd className="mono">${economics.result.per_dev_usd}</dd>
+                  </div>
+                  {(economics.assumptions ?? []).map((row) => (
+                    <div key={row.name}>
+                      <dt>{row.name}</dt>
+                      <dd className="mono">{row.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : (
+                <p className="quiet">Not loaded.</p>
+              )}
+            </section>
+
+            <section className="block">
+              <h3>Release record</h3>
+              <dl className="kv">
+                <div>
+                  <dt>Digest</dt>
+                  <dd className="mono">{(gate.image_digest || gate.artefact_sha256 || "none").slice(0, 16)}</dd>
+                </div>
+                <div>
+                  <dt>Reviewer</dt>
+                  <dd className="mono">{gate.review_record?.reviewer?.verdict ?? gate.reviewer?.verdict ?? "waiting"}</dd>
+                </div>
+                <div>
+                  <dt>Risk</dt>
+                  <dd className="mono">{gate.review_record?.risk_level ?? gate.tier?.tier ?? "not recorded"}</dd>
+                </div>
+                <div>
+                  <dt>Attestation</dt>
+                  <dd className="mono">
+                    {gate.attestation?.transport || "not built"} · sent {String(gate.attestation?.sent ?? false)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+        </details>
+      </div>
+    </div>
   );
+}
+
+function stateClass(gate: Gate | null): string {
+  if (!gate) return "";
+  const tone = flapFor(gate).tone;
+  return tone === "plain" ? "" : ` s-${tone}`;
 }
 
 export default function App() {
@@ -540,7 +931,6 @@ export default function App() {
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
   const [gates, setGates] = useState<Gate[]>([]);
-  const [chain, setChain] = useState<Chain | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<Gate | null>(null);
   const [replays, setReplays] = useState<Replay[]>([]);
@@ -562,6 +952,8 @@ export default function App() {
   const [focus, setFocus] = useState(() => flagFromUrl("focus"));
   const [tourOpen, setTourOpen] = useState(() => flagFromUrl("tour"));
   const [showAll, setShowAll] = useState(false);
+  const [sandboxOpen, setSandboxOpen] = useState(() => flagFromUrl("sandbox"));
+  const [chain, setChain] = useState<Chain | null>(null);
 
   function toggleFocus() {
     setFocus((current) => {
@@ -703,6 +1095,7 @@ export default function App() {
       }
       const id = result.body?.gate_id ?? result.body?.gate?.id;
       if (id) setSelected(id);
+      setSandboxOpen(false);
       setNotice(
         result.body?.automatic
           ? { text: "Shape check passed. Canary ring only. No phone page.", tone: "ok" }
@@ -767,55 +1160,111 @@ export default function App() {
     return out;
   }
 
+  function pick(id: string) {
+    setSelected(id);
+    setSandboxOpen(false);
+  }
+
   const listed = gates.find((gate) => gate.id === selected) ?? null;
   const shown = detail && detail.id === selected ? detail : listed;
-  /* Newest first. The selected gate always stays on the board, even when it is older than the first six. */
-  const firstSix = gates.slice(0, BOARD_ROWS);
-  const baseRows = showAll ? gates : shown && !firstSix.some((gate) => gate.id === shown.id) ? [...firstSix, shown] : firstSix;
-  const rows = baseRows.map((gate) => (shown && gate.id === shown.id ? shown : gate));
-  const hiddenCount = gates.length - rows.length;
-  const lines = useMemo(() => (shown ? conversation(shown, replays) : []), [shown, replays]);
   /* Main view: real voice only (gemini-live, then device). Scripted runs never show there. */
   const voice = timeline?.main && timeline.main.n > 0 && timeline.main.median_ms != null ? timeline.main : null;
-  const perDecision = meter?.per_decision;
-  const priced = typeof perDecision?.usd === "number" && (perDecision?.n ?? 0) > 0;
-  const sinkOn = auditExport?.sink?.integrated === true || verify?.sink?.integrated === true;
   const demoLine = releaseLines.find((row) => row.line === line.trim().toLowerCase());
   const releaseHint = demoLine?.package
     ? `${demoLine.package} · ${demoLine.data === "live npm" ? "live npm read" : "fixture data"}`
     : health?.registry_live
       ? `${health.demo_package || "esbuild"} · live npm read`
       : "";
-  const focusRows = focus && shown ? [shown] : rows;
-  /* Focus mode: the last three lines. The row already shows why it is held, so the line does not repeat it. */
-  const rowWhy = shown ? plainWhy(shown) : "";
-  const shownLines = focus ? lines.slice(-3).map((item) => (item.text && item.text === rowWhy ? { ...item, text: undefined } : item)) : lines;
 
   const videoUrl = health?.video_url || VIDEO_URL;
-  const showIntro = !tourOpen && !focus && view === "board" && !flagFromUrl("gate");
+  const flap = shown ? flapFor(shown) : null;
+  const callOpen = Boolean(shown && flap?.tone === "held" && !["stopped", "paused"].includes(shown.status));
+  const sandboxState = shown?.sandbox?.state;
+  const sandboxShown = Boolean(sandboxState) && (sandboxOpen || sandboxState === "running");
+  const replica = view === "replica";
+  const dockShown = !(view === "replica" || view === "judges");
+  const tryChip =
+    tourOpen || focus || gates.length === 0 ? null : (
+      <div className="echip glass strong sm try">
+        <span className="k">New here</span>
+        <span className="m">Five steps, about two minutes.</span>
+        <button type="button" className="solid small" onClick={openTour}>
+          Try it
+        </button>
+      </div>
+    );
+
+  let board: ReactNode;
+  if (loading) {
+    board = (
+      <EmptyCall>
+        <p className="empty">Reading the board.</p>
+      </EmptyCall>
+    );
+  } else if (offline) {
+    board = (
+      <EmptyCall>
+        <p className="empty">Gate API unreachable. Nothing is released.</p>
+        <button className="tonal" type="button" onClick={() => void refreshList()}>
+          Retry
+        </button>
+      </EmptyCall>
+    );
+  } else if (!shown) {
+    board = (
+      <EmptyCall>
+        <p className="empty-title">No release on the line.</p>
+        {tourOpen ? <p className="empty">Start a release in the tour.</p> : <Intro videoUrl={videoUrl} onTry={openTour} />}
+      </EmptyCall>
+    );
+  } else {
+    board = (
+      <>
+        {sandboxShown && shown.sandbox ? <CallBar gate={shown} onBack={() => setSandboxOpen(false)} /> : <CallObject gate={shown} />}
+        {sandboxShown && shown.sandbox ? (
+          <SandboxPanel view={shown.sandbox} />
+        ) : (
+          <>
+            <GateReceipt gate={shown} />
+            {shown?.sandbox?.state ? <SandboxTicker view={shown.sandbox} onOpen={() => setSandboxOpen(true)} /> : null}
+          </>
+        )}
+      </>
+    );
+  }
 
   return (
-    <div className={`console${focus ? " is-focus" : ""}${tourOpen ? " has-tour" : ""}`}>
-      <LabelBar gate={view === "replica" ? null : shown} health={health} replica={view === "replica"} now={now} />
-      <header className="topbar">
-        <span className="brand">Ship Gate</span>
-        <nav className="views" aria-label="View">
+    <div className={`console${focus ? " is-focus" : ""}${tourOpen ? " has-tour" : ""}${view === "board" ? stateClass(shown) : ""}`}>
+      <div className="ground" aria-hidden="true">
+        <i className="orb b" />
+        <i className="orb a" />
+        <i className="grain" />
+      </div>
+
+      <header className="top">
+        <div className="brand">
+          <b>Ship Gate</b>
+          <Honesty gate={replica ? null : shown} health={health} replica={replica} />
+        </div>
+        <nav className="tabs glass sm" aria-label="View">
           {VIEWS.map((item) => (
-            <button key={item.id} type="button" className="view-tab" aria-pressed={view === item.id} onClick={() => setView(item.id)}>
+            <button key={item.id} type="button" className="view-tab" aria-current={view === item.id ? "page" : undefined} onClick={() => setView(item.id)}>
               {item.label}
             </button>
           ))}
-        </nav>
-        <button type="button" className="focus-toggle" aria-pressed={focus} onClick={toggleFocus} title="One row, big, for screen recording. Also ?focus=1">
-          Focus
-        </button>
-        {focus ? null : <span className="watch">Desk view (cannot release)</span>}
-        {tourOpen || focus || (showIntro && gates.length === 0) ? null : (
-          <button type="button" className="btn btn-primary btn-small try-it" onClick={openTour}>
-            Try it
+          <button type="button" className="view-tab focus-toggle" aria-pressed={focus} onClick={toggleFocus} title="One call, big, for screen recording. Also ?focus=1">
+            Focus
           </button>
-        )}
+        </nav>
+        <div className="topright">
+          <span className="watch">
+            <Icon name="eye" />
+            Desk view (cannot release)
+          </span>
+          <ReplayMenu lines={releaseLines} disabled={busy || offline} onRun={(text) => void openLine(text)} />
+        </div>
       </header>
+
       {tourOpen ? (
         <Tour
           health={health}
@@ -831,337 +1280,109 @@ export default function App() {
       ) : null}
 
       {view === "approvers" ? (
-        <main className="main">
+        <main className="stage page">
           <ApproversView focusGateId={selected} />
         </main>
       ) : view === "proof" ? (
-        <main className="main">
-          <ProofView gate={shown} verify={verify} auditExport={auditExport} timeline={timeline} meter={meter} />
+        <main className="stage page">
+          <ProofView
+            gate={shown}
+            verify={verify}
+            auditExport={auditExport}
+            timeline={timeline}
+            meter={meter}
+            economics={economics}
+            governance={governance}
+            replays={replays}
+          />
         </main>
       ) : view === "replica" ? (
-        <main className="main">
+        <main className="stage">
           <ReplicaView base={shown} />
         </main>
       ) : view === "judges" ? (
-        <main className="main">
+        <main className="stage page">
           <JudgesView gates={gates} selected={shown} timeline={timeline} meter={meter} economics={economics} compact={focus} />
         </main>
       ) : (
-      <main className="main">
-        {focus ? null : (
-          <>
-            {showIntro ? <Intro videoUrl={videoUrl} onTry={openTour} /> : null}
-            <div className="launch" data-tour="start">
-              <form className="release" onSubmit={askPhone}>
-                <label className="release-label" htmlFor="release-line">
-                  Release line
-                </label>
-                <input
-                  id="release-line"
-                  className="release-input mono"
-                  value={line}
-                  onChange={(event) => setLine(event.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby="release-hint"
-                />
-                <button className="btn btn-primary" type="submit" disabled={busy || offline || !line.trim()}>
-                  Ask the phone
-                </button>
-                <span id="release-hint" className="release-hint mono">
-                  {releaseHint}
-                </span>
-              </form>
-              <ReplayMenu lines={releaseLines} disabled={busy || offline} onRun={(text) => void openLine(text)} />
-            </div>
-            <p className={`notice ${notice?.tone === "bad" ? "notice-bad" : ""}`} role="status" aria-live="polite">
-              {notice?.text ?? ""}
-            </p>
-          </>
-        )}
-
-        {loading ? (
-          <p className="empty">Reading the board.</p>
-        ) : offline ? (
-          <div className="empty empty-offline">
-            <span>Gate API unreachable. Nothing is released.</span>
-            <button className="btn btn-quiet" type="button" onClick={() => void refreshList()}>
-              Retry
-            </button>
-          </div>
-        ) : gates.length === 0 ? (
-          <p className="empty">{tourOpen ? "No departures yet. Start a release in the tour." : "No departures yet. Press Try it, or ask the phone to open one."}</p>
-        ) : (
-          <>
-            <section className="board" aria-label="Departures" data-tour="board">
-              <div className="board-head" aria-hidden="true">
-                <span>Service</span>
-                <span>Change</span>
-                <span>Status</span>
-                <span>Digest</span>
-                <span className="right">Time</span>
-              </div>
-              {focusRows.map((gate) => {
-                const flap = flapFor(gate);
-                const canReject = flap.tone === "held" && gate.status !== "stopped";
-                const isSelected = gate.id === selected;
-                return (
-                  <BoardRow
-                    key={gate.id}
-                    gate={gate}
-                    selected={isSelected}
-                    onSelect={focus ? undefined : () => setSelected(gate.id)}
-                    route={isSelected ? <RouteStrip gate={gate} /> : null}
-                    action={
-                      canReject && !focus ? (
-                        <button className="btn btn-reject" type="button" disabled={busy} onClick={() => void act(gate.id, "stop")}>
-                          Reject
-                        </button>
-                      ) : null
-                    }
-                  />
-                );
-              })}
-              {!focus && (hiddenCount > 0 || showAll) && gates.length > BOARD_ROWS ? (
-                <button type="button" className="board-more" aria-expanded={showAll} onClick={() => setShowAll((value) => !value)}>
-                  {showAll ? "Show fewer" : `${hiddenCount} more`}
-                </button>
-              ) : null}
-            </section>
-
-            {focus ? (
-              <section className="focus-lines" aria-label="Latest conversation">
-                {shownLines.length === 0 ? <p className="quiet">No words yet.</p> : <ConversationLines lines={shownLines} />}
-              </section>
-            ) : (
-            <div className="columns">
-              <section className="pane" aria-label="Conversation">
-                <h2 className="pane-title">
-                  Conversation <span className="pane-rule">The model asks and relays. Only the Ship Gate check binds a go.</span>
-                </h2>
-                {lines.length === 0 ? <p className="quiet">No words yet.</p> : <ConversationLines lines={lines} />}
-              </section>
-
-              <aside className="pane pane-side" aria-label="Audit">
-                <h2 className="pane-title">
-                  Audit{" "}
-                  <span className={chain?.ok === false ? "chain chain-bad" : "chain"}>
-                    {chain?.ok === false ? "needs a look" : chain ? `intact · ${chain.count ?? 0}` : "loading"}
-                  </span>
-                  {verify?.result ? (
-                    <span className={verify.result === "ok" ? "chain" : "chain chain-bad"}> · verify {verify.result}</span>
-                  ) : null}
-                  {sinkOn ? <span className="chip chip-sink">Cloud Logging</span> : null}
-                </h2>
-                <ul className="events">
-                  {recentEvents(shown).map((event) => {
-                    const label = auditLabel(event);
-                    return (
-                      <li className="event" key={`${event.hash}-${event.kind}`}>
-                        <span className={`event-name ev-${label.tone}`}>{label.text}</span>
-                        <span className="mono hash">{event.hash.slice(0, 8)}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <div className="measure">
-                  <span className="measure-label">Voice</span>
-                  <span className="mono measure-value">
-                    {voice ? (
-                      <>
-                        {Math.round(voice.median_ms ?? 0)} ms <span className="quiet">n={voice.n} · {voice.source}</span>
-                      </>
-                    ) : (
-                      <span className="quiet">not measured</span>
-                    )}
-                  </span>
-                </div>
-                <div className="measure">
-                  <span className="measure-label">Per decision</span>
-                  <span className="mono measure-value">
-                    {priced ? (
-                      <>
-                        ${perDecision?.usd?.toFixed(4)} <span className="quiet">n={perDecision?.n} · list price {perDecision?.read_on ?? ""}</span>
-                      </>
-                    ) : (
-                      <span className="quiet">not measured</span>
-                    )}
-                  </span>
-                </div>
-              </aside>
-            </div>
-            )}
-
-            {focus ? null : (
-              <>
-            {shown ? (
-              <details className="details">
-                <summary>Details</summary>
-                <div className="details-grid">
-                  <section className="block">
-                    <h3>Findings</h3>
-                    {(shown.findings ?? []).length === 0 ? (
-                      <p className="quiet">None on this build.</p>
-                    ) : (
-                      <ul className="plain">
-                        {(shown.findings ?? []).map((finding, index) => (
-                          <li key={`${finding.rule_id}-${index}`}>
-                            {findingChip(finding) ? <strong>{findingChip(finding)}. </strong> : null}
-                            {finding.summary}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </section>
-
-                  <section className="block">
-                    <h3>Timing</h3>
-                    <dl className="kv">
-                      {Object.values(timeline?.sources ?? {}).map((row) => (
-                        <div key={row.source}>
-                          <dt className="mono">{row.source}</dt>
-                          <dd className="mono">
-                            {row.n > 0 && row.median_ms != null
-                              ? `median ${Math.round(row.median_ms)} ms, p95 ${row.p95_ms == null ? "not measured" : Math.round(row.p95_ms)} ms, n=${row.n}`
-                              : "not measured"}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                    <p>
-                      {priced
-                        ? `Cost: $${perDecision?.usd?.toFixed(6)} per decision, n=${perDecision?.n}. ${perDecision?.source ?? ""}.`
-                        : "Cost: no measured run yet"}
-                    </p>
-                    <p className="quiet">
-                      {String(shown.latency?.cohort ?? "no cohort")} · {String(shown.latency?.provider_label ?? "unlabeled")} · live_gemini{" "}
-                      {String(shown.latency?.live_gemini ?? false)}. Not live Gemini Live latency unless the cohort is live-gemini.
-                    </p>
-                    <p className="quiet">scan_ms includes npm test and npm pack, because timing starts at the build.</p>
-                    <dl className="kv">
-                      {SEGMENTS.map((key) => (
-                        <div key={key}>
-                          <dt className="mono">
-                            {key}
-                            {key === "human_turn_ms" && shown.latency?.cohort === "local-scripted-fake" ? " · scripted delay, not a person" : ""}
-                          </dt>
-                          <dd className="mono">{shown.latency?.[key] == null ? "not measured" : `${String(shown.latency?.[key])} ms`}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-
-                  <section className="block">
-                    <h3>Governance</h3>
-                    <dl className="kv">
-                      <div>
-                        <dt>{governance?.label ?? auditExport?.jsonPayload?.label ?? "Gemini Enterprise"}</dt>
-                        <dd className="mono">integrated: {String(governance?.integrated ?? auditExport?.jsonPayload?.integrated ?? false)}</dd>
-                      </div>
-                      <div>
-                        <dt>Rollout record</dt>
-                        <dd className="mono">{auditExport?.jsonPayload?.approveRollout?.id || "none yet"}</dd>
-                      </div>
-                      <div>
-                        <dt>Cloud Logging audit sink</dt>
-                        <dd className="mono">
-                          {sinkOn ? `integrated · ${auditExport?.sink?.insert_ids?.length ?? verify?.sink?.insert_ids?.length ?? 0} entries` : "not integrated"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Chain verify</dt>
-                        <dd className="mono">
-                          {verify?.result ?? "not run"}
-                          {verify?.result === "broken" && verify.broken_at != null ? ` at ${verify.broken_at}` : ""}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Audit entry</dt>
-                        <dd className="mono">{auditExport?.insertId || "local chain only"}</dd>
-                      </div>
-                    </dl>
-                  </section>
-
-                  <section className="block">
-                    <h3>
-                      Unit economics <span className="badge mono">ASSUMPTION</span>
-                    </h3>
-                    {economics?.result ? (
-                      <dl className="kv">
-                        <div>
-                          <dt>Monthly total</dt>
-                          <dd className="mono">${economics.result.monthly_total_usd}</dd>
-                        </div>
-                        <div>
-                          <dt>Per developer</dt>
-                          <dd className="mono">${economics.result.per_dev_usd}</dd>
-                        </div>
-                        {(economics.assumptions ?? []).map((row) => (
-                          <div key={row.name}>
-                            <dt>{row.name}</dt>
-                            <dd className="mono">{row.value}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    ) : (
-                      <p className="quiet">Not loaded.</p>
-                    )}
-                  </section>
-
-                  <section className="block">
-                    <h3>Release record</h3>
-                    <dl className="kv">
-                      <div>
-                        <dt>Digest</dt>
-                        <dd className="mono">{(shown.image_digest || shown.artefact_sha256 || "none").slice(0, 16)}</dd>
-                      </div>
-                      <div>
-                        <dt>Reviewer</dt>
-                        <dd className="mono">{shown.review_record?.reviewer?.verdict ?? shown.reviewer?.verdict ?? "waiting"}</dd>
-                      </div>
-                      <div>
-                        <dt>Risk</dt>
-                        <dd className="mono">{shown.review_record?.risk_level ?? shown.tier?.tier ?? "not recorded"}</dd>
-                      </div>
-                      <div>
-                        <dt>Attestation</dt>
-                        <dd className="mono">
-                          {shown.attestation?.transport || "not built"} · sent {String(shown.attestation?.sent ?? false)}
-                        </dd>
-                      </div>
-                    </dl>
-                    <p>
-                      <a className="link" href={apiUrl(`/api/v1/gates/${shown.id}/compliance-report?format=md`)}>
-                        Compliance report
-                      </a>
-                    </p>
-                  </section>
-                </div>
-              </details>
-            ) : null}
-              </>
-            )}
-          </>
-        )}
-      </main>
+        <main className={`stage${sandboxShown ? " has-sandbox" : ""}`} aria-label="Board">
+          {board}
+          {focus || loading || offline ? null : (
+            <Edges
+              gate={shown}
+              gates={gates}
+              health={health}
+              voice={voice}
+              selected={selected}
+              showAll={showAll}
+              onShowAll={() => setShowAll((value) => !value)}
+              onSelect={pick}
+              onLog={() => setView("proof")}
+              tryIt={tryChip}
+            />
+          )}
+        </main>
       )}
 
-      {view === "replica" || view === "judges" ? null : (
+      {view === "board" && !focus ? (
+        <div className="leftfoot">
+          <p className={`notice glass strong sm${notice ? "" : " is-empty"}${notice?.tone === "bad" ? " is-bad" : ""}`} role="status" aria-live="polite">
+            {notice ? <i className="sdot" aria-hidden="true" /> : null}
+            {notice?.text ?? ""}
+          </p>
+          <form className="line-in glass strong sm" onSubmit={askPhone} data-tour="start">
+            <label className="vh" htmlFor="release-line">
+              Release line
+            </label>
+            <input
+              id="release-line"
+              className="release-input mono"
+              value={line}
+              onChange={(event) => setLine(event.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              aria-describedby="release-hint"
+            />
+            <button className="solid" type="submit" disabled={busy || offline || !line.trim()}>
+              <Icon name="phone" />
+              Ask the phone
+            </button>
+          </form>
+          <span id="release-hint" className="release-hint mono">
+            {releaseHint}
+          </span>
+        </div>
+      ) : null}
+
+      {dockShown ? (
         <footer className="dock">
-          <button className="btn btn-stop" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "stop")}>
-            Stop
-          </button>
-          <button className="btn btn-quiet" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "pause")}>
-            Pause
-          </button>
-          <span className="dock-note">Stop and Pause both ask the approver why.</span>
+          <div className="callpill glass strong sm" role="group" aria-label="Desk controls">
+            <button className="cbtn stop" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "stop")}>
+              <Icon name="stop" />
+              Stop
+            </button>
+            <div className="timer" aria-label="Call time">
+              <b>{shown ? runClock(shown, now) : "--:--"}</b>
+              <small>{!shown ? "no call" : callOpen ? `on call · turn ${turnCount(shown)}` : "ended"}</small>
+            </div>
+            <button className="cbtn" type="button" disabled={!selected || busy || offline} onClick={() => void act(selected, "pause")}>
+              <Icon name="pause" />
+              Pause
+            </button>
+          </div>
           {view === "board" && health?.fixture_mutation_enabled === true ? (
-            <button className="btn btn-fixture" type="button" disabled={!selected || busy || offline} onClick={() => void flipBit()} data-tour="flip">
+            <button className="flip" type="button" disabled={!selected || busy || offline} onClick={() => void flipBit()} data-tour="flip">
               Demo: flip one bit
             </button>
           ) : null}
         </footer>
-      )}
+      ) : null}
+      {dockShown ? (
+        <p className="corner mono">
+          Stop and Pause both ask the approver why.
+          {chain?.ok === false ? <span className="is-fail"> Chain needs a look.</span> : null}
+        </p>
+      ) : null}
     </div>
   );
 }

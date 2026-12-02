@@ -24,6 +24,7 @@ INCIDENT_CLASS = {
 # be captioned as an overflow. Every other line uses its kind's class.
 LINE_CAPTION = {
     "push config bot-features-steady": "A config push inside every limit takes the canary ring, no phone page",
+    "ship demo-sandbox": "Recorded sandbox run: an install script tries the network with it cut (the class behind the Sep 2025 npm worm)",
 }
 
 

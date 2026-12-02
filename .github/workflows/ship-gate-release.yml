@@ -5,6 +5,12 @@ name: ship-gate release
 # its lockfile), hashes it, opens a release gate through the HMAC-signed CI webhook, and waits
 # for a person's spoken go on the phone. Nothing is installed until the gate is BOUND.
 # The gate runs the install checks on esbuild@0.28.2 from the artefact's package.json.
+# Before anyone is asked, a sandbox (ship-gate/sandbox, a local composite action) adds esbuild@0.28.2
+# to a tiny React app on this throwaway runner, runs resolve, npm audit plus OSV, the install
+# scripts with the network cut (unshare -n + strace + a Node hook), build and tests, and React
+# checks. It streams each observation to the gate as it happens and posts a signed report. The gate
+# pages the phone only after that report, or after its timeout (which holds). The sandbox step gets
+# no secrets: only a separate sender process holds the HMAC key.
 # Exit 0 only when the gate is BOUND to this digest. A reviewer follow-up keeps the step
 # waiting while the voice session is open. Stopped, blocked, rejected, rolled back, a closed
 # session, a refused ship call, unreachable or timed out (paused included) fail the job.
@@ -32,17 +38,18 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
-      SHIPGATE_CI_HMAC_SECRET: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
       SHIPGATE_WAIT_SECONDS: ${{ inputs.wait_seconds || '600' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Open the release gate and wait for a spoken go, or fail closed
-        id: gate
+      - name: Open the release gate, held until the sandbox reports
+        id: open
+        env:
+          SHIPGATE_CI_HMAC_SECRET: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
         run: |
           if [ -z "${SHIPGATE_API_URL}" ]; then
             echo "fail closed: repo variable SHIPGATE_API_URL is unset"
@@ -52,7 +59,25 @@ jobs:
             echo "fail closed: secret SHIPGATE_CI_HMAC_SECRET is unset"
             exit 1
           fi
-          python3 ship-gate/scripts/ci_release_gate.py --commit-sha "${GITHUB_SHA}"
+          python3 ship-gate/scripts/ci_release_gate.py --commit-sha "${GITHUB_SHA}" --sandbox --open-only
+      - name: Sandbox the new package and stream what happens to the gate
+        uses: ./ship-gate/sandbox
+        with:
+          project-dir: ship-gate/demo-release/app
+          package: esbuild@0.28.2
+          ship-gate-url: ${{ vars.SHIPGATE_API_URL }}
+          gate-id: ${{ steps.open.outputs.gate_id }}
+          hmac-key: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
+      - name: Wait for a spoken go, or fail closed
+        id: gate
+        env:
+          SHIPGATE_CI_HMAC_SECRET: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
+          GATE_ID: ${{ steps.open.outputs.gate_id }}
+          SESSION_ID: ${{ steps.open.outputs.session_id }}
+          OPENED_DIGEST: ${{ steps.open.outputs.digest }}
+        run: |
+          python3 ship-gate/scripts/ci_release_gate.py --commit-sha "${GITHUB_SHA}" \
+            --wait-gate "${GATE_ID}" --session "${SESSION_ID}" --digest "${OPENED_DIGEST}"
       - name: Install the pinned dependency, only after the gate is bound
         working-directory: ship-gate/demo-release
         env:

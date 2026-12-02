@@ -94,6 +94,9 @@ class CIIn(BaseModel):
     added_files: list[str] = Field(default_factory=list)
     previous_workflow_paths: list[str] | None = None
     known_script_hosts: list[str] = Field(default_factory=list)
+    # A sandbox run will report for this gate (ship-gate/sandbox). The approver is paged after it reports or times out.
+    sandbox_expected: bool = False
+    sandbox_timeout_s: int | None = None
 
 
 class UtteranceIn(BaseModel):
@@ -214,6 +217,53 @@ async def ci_webhook(request: Request) -> dict:
     except Exception:
         log.exception("ci webhook failed")
         raise HTTPException(status_code=503, detail="gate error; fail closed") from None
+
+
+async def _signed_json(request: Request, limit: int) -> object:
+    """Read, size-cap and HMAC-check a body, then parse it. Every failure is a refusal."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail="fail closed: body over the size cap")
+    raw = await request.body()
+    if len(raw) > limit:
+        raise HTTPException(status_code=413, detail="fail closed: body over the size cap")
+    host = request.client.host if request.client else None
+    _require_hmac(raw, request.headers.get("x-shipgate-signature"), host)
+    try:
+        return json.loads(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="fail closed: body is not JSON") from None
+
+
+@app.post("/api/v1/gates/{gate_id}/sandbox-events")
+async def sandbox_events(gate_id: str, request: Request) -> dict:
+    """Live sandbox observations, HMAC signed, batched. Deduped by (run_id, seq)."""
+    from shipgate import sandbox_gate
+
+    body = await _signed_json(request, sandbox_gate.MAX_EVENTS_BYTES)
+    try:
+        run_id, events = sandbox_gate.validate_events(body)
+    except sandbox_gate.Invalid as exc:
+        raise HTTPException(status_code=400, detail=f"fail closed: {exc}") from None
+    result = engine.sandbox_events(gate_id, run_id, events)
+    if not result.get("ok"):
+        raise HTTPException(status_code=result.get("status_code", 400), detail=result.get("reason") or "fail closed")
+    return {key: result[key] for key in ("accepted", "duplicates", "events_total")}
+
+
+@app.post("/api/v1/gates/{gate_id}/sandbox-report")
+async def sandbox_report(gate_id: str, request: Request) -> dict:
+    """The final sandbox report, HMAC signed. It can only tighten the gate."""
+    from shipgate import sandbox_gate
+
+    body = await _signed_json(request, sandbox_gate.MAX_REPORT_BYTES)
+    try:
+        result = engine.sandbox_report(gate_id, body)
+    except sandbox_gate.Invalid as exc:
+        raise HTTPException(status_code=400, detail=f"fail closed: {exc}") from None
+    if not result.get("ok"):
+        raise HTTPException(status_code=result.get("status_code", 400), detail=result.get("reason") or "fail closed")
+    return result["gate"]
 
 
 @app.get("/api/v1/gates")

@@ -243,7 +243,7 @@ gcloud run services update ship-gate --region=us-central1 \
 
 ### Live release workflow on GitHub Actions (judge ask 1)
 
-`.github/workflows/ship-gate-release.yml` builds `ship-gate/demo-release` (the fictional `demo-payments`, with `esbuild` pinned to `0.28.2` and its lockfile), hashes it, opens a gate through the signed CI webhook, and waits for a spoken go on the phone. When the go is bound to that digest it calls the ship tool, which re-hashes the bytes on the server. Only then does the next step re-check the digest and run `npm ci --ignore-scripts=false`. Refused, held, paused, stopped, rolled back, unreachable or timed out all fail the job. At the end it prints the gate id, the console link (`<SERVICE_URL>/?gate=<id>`) and latency by source from `/api/v1/latency/decisions`.
+`.github/workflows/ship-gate-release.yml` builds `ship-gate/demo-release` (the fictional `demo-payments`, with `esbuild` pinned to `0.28.2` and its lockfile), hashes it, opens a gate through the signed CI webhook (held until the sandbox reports), runs the sandbox (next section), and waits for a spoken go on the phone. When the go is bound to that digest it calls the ship tool, which re-hashes the bytes on the server. Only then does the next step re-check the digest and run `npm ci --ignore-scripts=false`. Refused, held, paused, stopped, rolled back, unreachable or timed out all fail the job. At the end it prints the gate id, the console link (`<SERVICE_URL>/?gate=<id>`) and latency by source from `/api/v1/latency/decisions`.
 
 One-time setup (names only; never paste a value into a file):
 
@@ -259,6 +259,18 @@ One-time setup (names only; never paste a value into a file):
 Run it: Actions tab, "ship-gate release", Run workflow (optional `wait_seconds`, default 600). Or push to branch `demo/release`. Or `gh workflow run ship-gate-release.yml`. Then answer the phone: say why, then go.
 
 Local dry run against a local API: `SHIPGATE_API_URL=http://127.0.0.1:8741 python3 ship-gate/scripts/ci_release_gate.py`.
+
+### Sandbox integration before the phone rings
+
+`ship-gate/sandbox/` adds the new package to a tiny React app (`ship-gate/demo-release/app`) on the throwaway Actions runner and runs resolve, npm audit plus OSV, the install scripts with the network cut, build and tests, and React checks. Details and limits: `ship-gate/sandbox/README.md`.
+
+- Package code never runs on the server or Cloud Run. The server only takes HMAC-signed events (`POST /api/v1/gates/{id}/sandbox-events`) and one signed report (`POST /api/v1/gates/{id}/sandbox-report`), and a report can only tighten the gate.
+- In the workflow it is the local composite action `./ship-gate/sandbox`. The sandbox step gets no secret. A separate sender process holds `SHIPGATE_CI_HMAC_SECRET`, from stdin.
+- The gate pages the phone only after the report, or after 900 s with no report, which holds.
+- No new setup: it uses the same `SHIPGATE_API_URL` variable and `SHIPGATE_CI_HMAC_SECRET` secret. Linux needs `strace` (the action installs it) and a network namespace (`unshare -rn`, or `sudo -n unshare -n` on runners that block unprivileged user namespaces).
+- Local run on a Mac (uses `sandbox-exec` plus a Node hook): `cd ship-gate/sandbox && python3 sandbox.py --add esbuild@0.28.2`. Run it from a normal terminal.
+- Demo replay without a runner: release line `ship demo-sandbox`, labelled `REPLAY · recorded sandbox run` (a recorded macOS run against a fictional bad package).
+- The Linux path is unverified until the first Actions run.
 
 ## 6. Run the demo from scratch
 

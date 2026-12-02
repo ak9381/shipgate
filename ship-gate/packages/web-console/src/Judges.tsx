@@ -33,7 +33,13 @@ function money(value: number | undefined): string {
 }
 
 function StatusChip({ status }: { status: Status }) {
-  return <span className={`jchip jchip-${status.replace(" ", "-")}`}>{status}</span>;
+  const label = status === "shown" ? "Shown" : status === "partly" ? "Partly" : "Not yet";
+  return (
+    <span className={`verdict verdict-${status.replace(" ", "-")}`}>
+      <i aria-hidden="true" />
+      {label}
+    </span>
+  );
 }
 
 function Card({
@@ -50,13 +56,17 @@ function Card({
   children: React.ReactNode;
 }) {
   return (
-    <article className={`judge judge-${status.replace(" ", "-")}`}>
-      <header className="judge-head">
+    <article className={`ask judge-${status.replace(" ", "-")}`}>
+      <div>
         <StatusChip status={status} />
-        <q className="judge-ask">{ask}</q>
-      </header>
-      <p className="judge-answer">{answer}</p>
-      {compact ? null : <dl className="judge-evidence">{children}</dl>}
+      </div>
+      <div>
+        <h2>
+          <q>{ask}</q>
+        </h2>
+        <p>{answer}</p>
+      </div>
+      {compact ? null : <dl className="kv">{children}</dl>}
     </article>
   );
 }
@@ -130,7 +140,12 @@ export function JudgesView({
   const econStatus: Status = priced ? "shown" : modelled ? "partly" : "not yet";
 
   return (
-    <section className={`judges${compact ? " is-compact" : ""}`} aria-label="Judges’ asks">
+    <div className={`judges${compact ? " is-compact" : ""}`}>
+      <header className="page-head">
+        <h1 id="judges-title">Judges’ asks</h1>
+        <p>Three asks, answered from this run.</p>
+      </header>
+      <section className="asks glass strong" aria-labelledby="judges-title">
       <Card
         ask="Live CI/CD run with measured voice latency"
         answer={
@@ -187,7 +202,12 @@ export function JudgesView({
         <Ev label="Chain verify" empty={!verify?.result}>
           {verify?.result ? (
             <>
-              <span className={chainOk ? "ok" : "bad"}>{verify.result}</span> · {verify.chain_count ?? 0} events re-walked
+              <span className={chainOk ? "ok" : "bad"}>
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={chainOk ? "M3 8.5l3.2 3.2L13 4.8" : "M4 4l8 8M12 4l-8 8"} />
+                </svg>
+                {verify.result}
+              </span> · {verify.chain_count ?? 0} events re-walked
               <span className="sub">{target ? `${target.repo} · ${target.id}` : ""}</span>
             </>
           ) : (
@@ -225,13 +245,14 @@ export function JudgesView({
         <Ev label="Modelled" empty={!modelled}>
           {modelled ? (
             <>
-              <span className="badge mono">ASSUMPTION</span> {money(economics?.result?.monthly_total_usd)} a month · {money(economics?.result?.per_dev_usd)} per developer
+              <span className="tag dash">ASSUMPTION</span> {money(economics?.result?.monthly_total_usd)} a month · {money(economics?.result?.per_dev_usd)} per developer
             </>
           ) : (
             "not loaded"
           )}
         </Ev>
       </Card>
-    </section>
+      </section>
+    </div>
   );
 }

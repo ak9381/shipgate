@@ -58,6 +58,8 @@ class Gate:
     review_record: dict = field(default_factory=dict)
     # Gemini Live usage and turn marks for this gate. Empty until a Live session runs.
     live: dict = field(default_factory=dict)
+    # Sandbox integration run for this gate (sandbox_gate.py). Empty when none was asked for.
+    sandbox: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -126,6 +128,10 @@ class Store:
                     self.apply_due_silence()
                 except Exception:
                     log.exception("silence watcher")
+                try:
+                    self.apply_due_sandbox()
+                except Exception:
+                    log.exception("sandbox watcher")
                 self._stop.wait(0.05)
 
         self.watcher = threading.Thread(target=run, name="silence-watcher", daemon=True)
@@ -289,6 +295,21 @@ class Store:
             ]
         for session_id in due:
             self.apply_silence(session_id, source="timeout")
+
+    def apply_due_sandbox(self) -> None:
+        """A sandbox run that did not report by its deadline holds the gate."""
+        now = time.time()
+        with self._lock:
+            due = [
+                gate.id
+                for gate in self.gates.values()
+                if (getattr(gate, "sandbox", None) or {}).get("state") == "running" and now >= float(gate.sandbox.get("deadline") or 0)
+            ]
+        if due:
+            from shipgate.engine import sandbox_timeout
+
+            for gate_id in due:
+                sandbox_timeout(gate_id)
 
     def apply_silence(self, session_id: str, source: str) -> dict | None:
         from shipgate.engine import silence_transition

@@ -1,0 +1,17 @@
+{
+  "name": "demo-payments-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tiny fictional React app the Ship Gate sandbox integrates a new package into. Not part of the release artefact.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

@@ -20,6 +20,10 @@ LODAHS_FIXTURE = FIXTURES / "demo-lodahs.json"
 # A page release that adds a script from a new outside host. Fictional.
 WEB_CHECKOUT_FIXTURE = FIXTURES / "demo-web-checkout.json"
 WEB_CHECKOUT_DIGEST = "sha256:" + "b" * 64
+# Replay of a recorded sandbox run (ship-gate/sandbox) against a fictional bad package.
+SANDBOX_FIXTURE = FIXTURES / "demo-sandbox-probe.json"
+SANDBOX_REPORT = FIXTURES / "sandbox" / "demo-sandbox-report.json"
+SANDBOX_DIGEST = "sha256:" + "e" * 64
 DEMO_DIGEST = "sha256:" + "d" * 64
 LODAHS_DIGEST = "sha256:" + "c" * 64
 # Spoken or typed lines that pick a release line. "install lodahs" is the blocked-typosquat example.
@@ -31,6 +35,7 @@ SERVICE_LINES = {
     # Rehearsal fallback that stays on the fixture even when SHIPGATE_REGISTRY=live.
     "demo-payments-fixture": ("demo-payments", FIXTURE, DEMO_DIGEST),
     "web-checkout": ("web-checkout", WEB_CHECKOUT_FIXTURE, WEB_CHECKOUT_DIGEST),
+    "demo-sandbox": ("demo-payments", SANDBOX_FIXTURE, SANDBOX_DIGEST),
 }
 # Keys that describe the service being released, not the package. Live mode keeps them from the fixture.
 SERVICE_KEYS = ("ecosystem", "phase", "diff_text", "workflows", "dockerfile", "service", "image_digest", "known_script_hosts", "fleet")
@@ -105,6 +110,7 @@ DEMO_LINES = (
     "push config bot-features-steady",
     "push content sensor-rules",
     "ship web-checkout",
+    "ship demo-sandbox",
 )
 
 
@@ -116,6 +122,7 @@ LINE_TITLES = {
     "push config bot-features-steady": "Feature file inside limits",
     "push content sensor-rules": "Content fields do not match",
     "ship web-checkout": "Page loads a new script host",
+    "ship demo-sandbox": "Sandbox catches an install script",
 }
 
 
@@ -224,6 +231,8 @@ def begin_release(text: str) -> dict:
     digest = str(body.get("image_digest") or "")
     line = str(body.get("line") or service)
     kind = "dependency" if line.startswith("install ") else change_kinds.kind_for_release(line, body)
+    if line == "demo-sandbox":
+        return _sandbox_replay(service, report, source, meta, digest, body, kind)
     return _open_gate(
         service=service,
         report=report,
@@ -236,6 +245,33 @@ def begin_release(text: str) -> dict:
         change_kind=kind,
         fleet=body.get("fleet"),
     )
+
+
+def _sandbox_replay(service: str, report: dict, source: dict, meta: dict, digest: str, body: dict, kind: str) -> dict:
+    """Open the fixture gate, then attach the recorded sandbox report. Labelled REPLAY · recorded sandbox run."""
+    from shipgate import engine
+
+    opened = _open_gate(
+        service=service,
+        report=report,
+        source=source,
+        meta=meta,
+        artefact=digest.encode("utf-8"),
+        digest=digest,
+        ref=str(body.get("version") or ""),
+        package=str(body.get("package_name") or service),
+        change_kind=kind,
+        fleet=body.get("fleet"),
+    )
+    try:
+        recorded = json.loads(SANDBOX_REPORT.read_text(encoding="utf-8"))
+        result = engine.sandbox_report(opened["gate_id"], recorded, replay=True)
+    except Exception as exc:  # a missing or bad recording holds; it never allows
+        return {**opened, "sandbox_error": f"recorded sandbox report unavailable ({type(exc).__name__}); held"}
+    if result.get("ok"):
+        opened["gate"] = result["gate"]
+        opened["status"] = result["gate"]["status"]
+    return opened
 
 
 def _failed_lookup_checks(body: dict, failed: str) -> list[dict]:

@@ -356,7 +356,7 @@ def test_release_workflow_is_pinned_and_fails_closed():
     text = path.read_text(encoding="utf-8")
     doc = yaml.safe_load(text)
     for step in doc["jobs"]["release"]["steps"]:
-        if "uses" in step:
+        if "uses" in step and not step["uses"].startswith("./"):
             assert re.search(r"@[0-9a-f]{40}$", step["uses"]), step["uses"]
     assert "${{ secrets.SHIPGATE_CI_HMAC_SECRET }}" in text
     assert "${{ vars.SHIPGATE_API_URL }}" in text

@@ -1,0 +1,128 @@
+name: Ship Gate sandbox
+description: >
+  Integrate a new package (or a lockfile change) into a throwaway copy of your project on this
+  ephemeral runner, run everything with the network cut, and stream what happens to a Ship Gate
+  gate, HMAC signed. Package code never runs on the Ship Gate server.
+
+inputs:
+  project-dir:
+    description: Folder with package.json and package-lock.json.
+    required: true
+  package:
+    description: Space-separated package@version specs (or local package folders) to add.
+    required: false
+    default: ""
+  lockfile:
+    description: A changed package-lock.json to test instead of package.
+    required: false
+    default: ""
+  ship-gate-url:
+    description: Ship Gate base URL (https). Leave empty to run without streaming.
+    required: false
+    default: ""
+  gate-id:
+    description: The gate this run reports to (from the step that opened it).
+    required: false
+    default: ""
+  hmac-key:
+    description: The CI HMAC key. Only the sender process gets it; the sandbox step never does.
+    required: false
+    default: ""
+
+outputs:
+  status:
+    description: pass, warn or fail.
+    value: ${{ steps.result.outputs.status }}
+  headline:
+    description: One line for the phone.
+    value: ${{ steps.result.outputs.headline }}
+  report:
+    description: Path of sandbox_report.json.
+    value: ${{ steps.result.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install strace (Linux runner)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        if ! command -v strace >/dev/null; then
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq strace
+        fi
+        strace -V | head -1
+
+    - name: Start the sender (holds the key, outside the sandbox)
+      if: inputs.ship-gate-url != '' && inputs.gate-id != ''
+      shell: bash
+      env:
+        SG_KEY: ${{ inputs.hmac-key }}
+        SG_URL: ${{ inputs.ship-gate-url }}
+        SG_GATE: ${{ inputs.gate-id }}
+      run: |
+        out="${RUNNER_TEMP}/shipgate-sandbox"
+        mkdir -p "$out"
+        : > "$out/events.jsonl"
+        # The key goes on stdin; env -u keeps it out of the sender's /proc environ.
+        printf '%s\n' "$SG_KEY" | env -u SG_KEY nohup python3 "$GITHUB_ACTION_PATH/sender.py" --key-stdin \
+          --api "$SG_URL" --gate-id "$SG_GATE" \
+          --events "$out/events.jsonl" --report "$out/sandbox_report.json" --max-seconds 1500 \
+          > "$out/sender.log" 2>&1 &
+        echo $! > "$out/sender.pid"
+
+    - name: Run the sandbox (no secrets in this step)
+      shell: bash
+      env:
+        SG_PROJECT: ${{ inputs.project-dir }}
+        SG_PACKAGES: ${{ inputs.package }}
+        SG_LOCK: ${{ inputs.lockfile }}
+      run: |
+        out="${RUNNER_TEMP}/shipgate-sandbox"
+        mkdir -p "$out"
+        args=()
+        for spec in $SG_PACKAGES; do args+=(--add "$spec"); done
+        if [ -n "$SG_LOCK" ]; then args+=(--lockfile "$SG_LOCK"); fi
+        # env -i: the runner and every package script start from an empty environment.
+        env -i PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS=true \
+          python3 "$GITHUB_ACTION_PATH/sandbox.py" --project "$SG_PROJECT" "${args[@]}" \
+          --out "$out" --events "$out/events.jsonl" --run-id "sbx_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+
+    - name: Wait for the sender to post the report
+      if: inputs.ship-gate-url != '' && inputs.gate-id != ''
+      shell: bash
+      run: |
+        out="${RUNNER_TEMP}/shipgate-sandbox"
+        pid="$(cat "$out/sender.pid")"
+        for _ in $(seq 1 120); do
+          kill -0 "$pid" 2>/dev/null || break
+          sleep 1
+        done
+        cat "$out/sender.log"
+        if ! grep -q "report HTTP 200" "$out/sender.log"; then
+          echo "fail closed: the gate did not accept the sandbox report"
+          exit 1
+        fi
+
+    - name: Read the result
+      id: result
+      shell: bash
+      run: |
+        out="${RUNNER_TEMP}/shipgate-sandbox"
+        python3 - "$out/sandbox_report.json" >> "$GITHUB_OUTPUT" <<'PY'
+        import json, sys
+        summary = json.load(open(sys.argv[1]))["summary"]
+        print("status=" + summary["status"])
+        print("headline=" + summary["headline"].replace("\n", " "))
+        print("report=" + sys.argv[1])
+        PY
+
+    - name: Upload sandbox_report.json
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: sandbox-report
+        path: |
+          ${{ runner.temp }}/shipgate-sandbox/sandbox_report.json
+          ${{ runner.temp }}/shipgate-sandbox/events.jsonl
+          ${{ runner.temp }}/shipgate-sandbox/logs/
+        if-no-files-found: error

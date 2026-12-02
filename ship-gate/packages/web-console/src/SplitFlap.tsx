@@ -1,24 +1,16 @@
 import type { Flap, Tone } from "./derive";
 
-const SLOTS = 7; // REFUSED is the longest word; every state uses the same seven tiles.
-
-/* The signature move. Letters flip top-down in sequence when the word changes.
-   The key carries the letter, so only tiles whose letter changed remount and flip.
-   prefers-reduced-motion turns the flip off in CSS. */
+/* The state word. One word in ink; the state colour lives only in the small dot, the rail and the receipt.
+   The key carries the word, so a change remounts the span and plays the one authored moment:
+   opacity and a 6 px blur clearing over 320 ms, then the REFUSED rule drawing left to right.
+   prefers-reduced-motion turns both off in CSS. */
 export function SplitFlap({ word, tone, size = "row" }: { word: Flap; tone: Tone; size?: "row" | "compact" }) {
-  const letters = word.padEnd(SLOTS, " ").split("");
   return (
-    <span className={`flap flap-${tone} flap-${size}`} role="img" aria-label={word}>
-      {letters.map((letter, index) => (
-        <span
-          className={letter === " " ? "tile tile-blank" : "tile"}
-          key={`${index}-${letter}`}
-          style={{ animationDelay: `${index * 40}ms` }}
-          aria-hidden="true"
-        >
-          {letter}
-        </span>
-      ))}
-    </span>
+    <p className={`word word-${size} tone-${tone}`} role="status" aria-label={`Gate state ${word}`}>
+      <i className="sdot" aria-hidden="true" />
+      <span key={word} aria-hidden="true">
+        {word}
+      </span>
+    </p>
   );
 }

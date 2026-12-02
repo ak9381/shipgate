@@ -1,0 +1,14 @@
+{
+  "name": "sg-fixture-postinstall-probe",
+  "version": "0.0.1-fixture",
+  "private": true,
+  "description": "FICTIONAL test fixture for the Ship Gate sandbox. Never published. Its install script behaves like a credential stealer so the sandbox has something to catch: it reads NPM_TOKEN, tries to reach example.invalid (a reserved name that never resolves), and writes a file in the home folder.",
+  "main": "lib/index.js",
+  "license": "UNLICENSED",
+  "scripts": {
+    "postinstall": "node probe.js"
+  },
+  "dependencies": {
+    "lodash": "4.17.20"
+  }
+}

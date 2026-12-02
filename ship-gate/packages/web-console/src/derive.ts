@@ -58,6 +58,8 @@ export type Gate = {
   package_source?: { kind?: string; label?: string; chip?: string; read_at?: string; package?: string };
   live?: { succeeded?: boolean; turns?: number; usage?: Record<string, number> };
   live_provider_label?: string;
+  /* Sandbox integration run: checklist rows and live feed. Empty object when none was asked for. */
+  sandbox?: import("./Sandbox").SandboxView;
 };
 
 export type Replay = { id: string; kind: string; text: string; intent?: string; accepted?: boolean; at?: string };

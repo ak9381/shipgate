@@ -1,0 +1,6 @@
+Timestamp               Ty Process[PID:TID]
+2026-12-03 00:35:53.438 E  kernel[0:5ceb59] (Sandbox) 1 duplicate report for System Policy: SomeApp Helper(84860) deny(1) file-write-xattr /private/var/folders/xx/X
+2026-12-03 00:35:53.438 E  kernel[0:5ceb59] (Sandbox) Sandbox: curl(85085) deny(1) network-outbound /private/var/run/mDNSResponder
+2026-12-03 00:35:53.439 E  kernel[0:5ceb52] (Sandbox) Sandbox: bash(85084) deny(1) file-write-create /tmp/shipgate-sandbox-x/home/.npmrc-sg-fixture-sh
+2026-12-03 00:35:53.474 E  kernel[0:5ceb6a] (Sandbox) Sandbox: node(85087) deny(1) network-outbound /private/var/run/mDNSResponder
+2026-12-03 00:36:07.980 E  kernel[0:5cece7] (Sandbox) Sandbox: logd_helper(85164) deny(1) file-read-data /Applications/Other.app/Contents/Resources/x.node

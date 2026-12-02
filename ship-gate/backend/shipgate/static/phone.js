@@ -24,13 +24,13 @@ const el = {
   primary: $("primary"), pillIcon: $("pillIcon"), pillText: $("pillText"),
   ended: $("ended"), endedIcon: $("endedIcon"), endedText: $("endedText"), endedR: $("endedR"),
   signalsNote: $("signalsNote"),
+  sbFeed: $("sbFeed"), sbWho: $("sbWho"), sbTag: $("sbTag"),
   scrim: $("scrim"), sheet: $("sheet"), sigList: $("sigList"), sheetClose: $("sheetClose"),
 };
 
 const params = new URLSearchParams(location.search);
 const HARNESS = params.get("harness") === "1";
 const POLL_MS = 1500;
-const FLAP_CELLS = 7;
 const SETTLE_HOLD_MS = 5000; // a final screen stays this long before the next waiting gate takes over
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -170,42 +170,26 @@ function setIcon(svg, name) {
   svg.innerHTML = name ? ICONS[name] : "";
 }
 
-/* ---------- split-flap status cell ---------- */
+/* ---------- state word: one word in ink, the dot and rail carry the state colour ---------- */
 
 let flapWord = "";
-let flapDoneAt = 0; // performance.now when the current flip finishes, for the receipt that follows it
+let flapDoneAt = 0; // performance.now when the word swap finishes, for the receipt that follows it
+const WORD_MS = 320; // opacity and a 6 px blur clear over 320 ms; the REFUSED rule then draws in 240 ms
 function setFlap(word, tone, struck = false) {
   el.board.dataset.tone = tone;
   el.flap.setAttribute("aria-label", `Gate state ${word}`);
-  if (!el.flap.children.length) {
-    for (let i = 0; i < FLAP_CELLS; i++) {
-      const tile = document.createElement("span");
-      tile.className = "tile";
-      tile.setAttribute("aria-hidden", "true");
-      tile.appendChild(document.createElement("span"));
-      el.flap.appendChild(tile);
-    }
-  }
   const animate = flapWord !== "" && word !== flapWord && !reduceMotion.matches;
-  const padded = word.padEnd(FLAP_CELLS, " ").slice(0, FLAP_CELLS);
-  let last = -1;
   if (word !== flapWord) {
-    [...el.flap.children].forEach((tile, i) => {
-      const inner = tile.firstChild;
-      const ch = padded[i] === " " ? "" : padded[i];
-      if (inner.textContent === ch) return;
-      inner.textContent = ch;
-      last = i;
-      if (!animate) return;
-      tile.classList.remove("flip");
-      inner.style.animationDelay = `${i * 40}ms`;
-      void tile.offsetWidth; // restart the animation
-      tile.classList.add("flip");
-    });
+    // A fresh span replays the swap. The old one goes at once, so the word never overlaps itself.
+    const span = document.createElement("span");
+    span.setAttribute("aria-hidden", "true");
+    span.textContent = word;
+    if (animate) span.className = "swap-in";
+    const old = el.flap.querySelector("span");
+    if (old) old.replaceWith(span); else el.flap.appendChild(span);
+    flapDoneAt = performance.now() + (animate ? WORD_MS : 0);
   }
-  const flipMs = animate && last >= 0 ? last * 40 + 180 : 0;
-  if (word !== flapWord) flapDoneAt = performance.now() + flipMs;
-  el.flap.style.setProperty("--strike-delay", `${flipMs}ms`);
+  el.flap.style.setProperty("--strike-delay", `${animate ? WORD_MS : 0}ms`);
   el.board.dataset.struck = struck ? "true" : "false";
   flapWord = word;
 }
@@ -246,6 +230,7 @@ function setPhase(phase) {
   renderWho();
   renderTimer();
   el.signalsNote.hidden = phase !== "paged";
+  renderSandbox();
 }
 
 /* ---------- primary pill ---------- */
@@ -371,6 +356,7 @@ function renderTimer() {
     else text = mmss(((state.callEnd || performance.now()) - state.callStart) / 1000);
   }
   if (el.timer.textContent !== text) el.timer.textContent = text;
+  el.timer.classList.toggle("wait", text === "waiting");
   const ended = state.callStart ? `ended ${mmss(((state.callEnd || performance.now()) - state.callStart) / 1000)}` : "ended";
   if (el.endedR.textContent !== ended) el.endedR.textContent = ended;
 }
@@ -626,13 +612,55 @@ function showReceipt(kind, { said = "", now = "", status = 0, reason = "" } = {}
     if (chip) el.rfootR.appendChild(chip);
   } else el.rfootR.textContent = "Ship Gate check";
   r.hidden = false;
+  renderSandbox();
   // Restart the entrance.
   r.style.animation = "none";
   void r.offsetWidth;
   r.style.animation = "";
 }
 
-function hideReceipt() { el.receipt.hidden = true; }
+function hideReceipt() { el.receipt.hidden = true; renderSandbox(); }
+
+/* ---------- sandbox strip: the last three events in the receipt's slot, and a tag over the caption ---------- */
+
+const SANDBOX_DONE = ["pass", "warn", "fail"];
+function sandboxRows(box) {
+  if (Array.isArray(box.rows) && box.rows.length) return box.rows;
+  return Object.values(box.stages || {});
+}
+
+function renderSandbox() {
+  const box = state.gate && state.gate.sandbox;
+  const on = Boolean(box && box.state);
+  const events = on && Array.isArray(box.timeline) ? box.timeline.slice(-3) : [];
+  // The receipt owns the slot once there is a yes or a refusal.
+  el.sbFeed.hidden = !events.length || !el.receipt.hidden;
+  if (!el.sbFeed.hidden) {
+    el.sbFeed.replaceChildren(...events.map((e, i) => {
+      const li = document.createElement("li");
+      if (e.denied) li.className = "bad";
+      else if (i === events.length - 1) li.className = "new";
+      const t = document.createElement("time");
+      const at = e.ts ? new Date(e.ts) : null;
+      t.textContent = at && !Number.isNaN(at.getTime()) ? at.toTimeString().slice(3, 8) : "";
+      const x = document.createElement("span");
+      x.className = "t";
+      x.textContent = e.text || "";
+      li.append(t, x);
+      return li;
+    }));
+  }
+  const rows = on ? sandboxRows(box) : [];
+  const done = rows.filter((r) => SANDBOX_DONE.includes(r.status)).length;
+  const failed = rows.filter((r) => r.status === "fail").length;
+  const showTag = on && ["paged", "connecting", "idle"].includes(state.phase);
+  el.sbWho.hidden = !showTag;
+  if (showTag) {
+    const total = Array.isArray(box.rows) && box.rows.length ? box.rows.length : 6;
+    el.sbTag.textContent = box.state === "running" ? `running · ${done} of ${total} done` : `${failed ? `${failed} failed · ` : ""}${done} of ${total} done`;
+    el.sbTag.className = failed ? "tag fail" : box.state === "running" ? "tag run" : "tag pass";
+  }
+}
 
 /* ---------- certainty chip and the Signals sheet ---------- */
 
@@ -761,16 +789,26 @@ function renderHeader() {
   renderSteps();
   renderRunbar();
   renderTimer();
+  renderSandbox();
 }
 
 // One plain sentence for why it is held: the check's headline, else the tier reason,
 // else the first finding. Never a rule id.
 function plainLine(g = state.gate) {
+  if (sandboxRunning(g)) return "Sandbox running…";
   const first = g && Array.isArray(g.findings) && g.findings[0] ? g.findings[0].summary : "";
   const text = String((g && (g.headline || (g.tier && g.tier.reason) || first)) || "").trim();
-  if (!text) return "";
-  const s = capFirst(shortenHashes(text));
-  return /[.!?]$/.test(s) ? s : `${s}.`;
+  const sandbox = String((g && g.sandbox && g.sandbox.headline) || "").trim();
+  if (!text && !sandbox) return "";
+  const s = capFirst(shortenHashes(text || sandbox));
+  const line = /[.!?]$/.test(s) ? s : `${s}.`;
+  // The sandbox headline joins the caption when the reason does not already carry it.
+  return sandbox && text && !text.includes(sandbox) ? `${line} ${sandbox}` : line;
+}
+
+// A sandbox run is still going for this gate: the phone waits and says so. Nothing is asked yet.
+function sandboxRunning(g = state.gate) {
+  return Boolean(g && g.sandbox && g.sandbox.state === "running");
 }
 
 /* ---------- honesty line: what is real on this screen. Derived from data, never hand-set. ---------- */
@@ -804,6 +842,7 @@ function renderRunbar() {
     else if (state.mode === "live") { mode = "NOT STARTED"; note = "Gemini Live connecting"; }
     else if (/fake/i.test(label)) { mode = "TEST RUN"; note = "fake model, not Gemini"; }
     else { mode = "TEST RUN"; note = "browser speech, not Gemini"; }
+    if (g.sandbox && g.sandbox.replay) note = "recorded sandbox run";
     if (note.length > 34) note = note.replace(/ · turn \d+$/, "");
   }
   if (el.runMode.textContent !== mode) el.runMode.textContent = mode;
@@ -1824,6 +1863,14 @@ function openSocket() {
       case "gate":
         if (m.gate) { state.gate = m.gate; readReviewerLabel(m.gate); renderHeader(); }
         break;
+      case "sandbox":
+        // Short status from the sandbox stream. The full gate follows on the next poll.
+        if (state.gate) {
+          state.gate.sandbox = { ...(state.gate.sandbox || {}), state: m.state, headline: m.state === "running" ? "" : m.text };
+          setGateLine(m.state === "running" ? "Sandbox running…" : plainLine());
+          renderHeader();
+        }
+        break;
       default:
         break;
     }
@@ -2055,6 +2102,7 @@ async function unlockMic() {
 el.primary.addEventListener("click", async () => {
   switch (state.phase) {
     case "paged": {
+      if (sandboxRunning()) { setGateLine("Sandbox running…"); break; }
       state.unlocked = true;
       if (!state.callStart) state.callStart = performance.now();
       holdWake();

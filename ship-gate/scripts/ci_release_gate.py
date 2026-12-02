@@ -154,6 +154,11 @@ def main() -> int:
     parser.add_argument("--wait-seconds", type=float, default=float(os.environ.get("SHIPGATE_WAIT_SECONDS", "600")))
     parser.add_argument("--poll-seconds", type=float, default=2.0)
     parser.add_argument("--digest-only", action="store_true", help="print the artefact digest and exit")
+    parser.add_argument("--sandbox", action="store_true", help="tell the gate a sandbox run will report; it pages after the report")
+    parser.add_argument("--open-only", action="store_true", help="open the gate, write gate_id, session_id and digest to GITHUB_OUTPUT, exit")
+    parser.add_argument("--wait-gate", default="", help="skip opening; wait on this gate id (with --session and --digest)")
+    parser.add_argument("--session", default="")
+    parser.add_argument("--digest", default="")
     args = parser.parse_args()
     if args.digest_only:
         print(hashlib.sha256(build_artefact(args.commit_sha)).hexdigest())
@@ -176,6 +181,9 @@ def main() -> int:
         return 1
     print("gate API:", health.get("provider_label"), "live_gemini", health.get("live_gemini"))
 
+    if args.wait_gate:
+        return wait_for_go(api, args.wait_gate, args.session, args.digest, args.wait_seconds, args.poll_seconds)
+
     t0 = time.time_ns()
     blob = build_artefact(args.commit_sha)
     digest = hashlib.sha256(blob).hexdigest()
@@ -197,6 +205,7 @@ def main() -> int:
             if "@" in DEMO_PACKAGE.lstrip("@")
             else [],
             "t0_ci_trigger_ns": t0,
+            "sandbox_expected": bool(args.sandbox),
         }
     ).encode()
     headers = {"x-shipgate-signature": sign(secret, raw)} if secret else {}
@@ -211,17 +220,31 @@ def main() -> int:
     if gate.get("artefact_sha256") != digest:
         print("fail closed: server digest differs from the built artefact")
         return 1
+    if args.open_only:
+        out = os.environ.get("GITHUB_OUTPUT")
+        if out:
+            with open(out, "a", encoding="utf-8") as handle:
+                handle.write(f"gate_id={gate_id}\nsession_id={session_id}\ndigest={digest}\n")
+        print("opened; held" + (" until the sandbox reports" if args.sandbox else ""))
+        return 0
     print("held. Waiting for a spoken go on the phone. Nothing ships without it.")
+    return wait_for_go(api, gate_id, session_id, digest, args.wait_seconds, args.poll_seconds)
 
+
+def wait_for_go(api: str, gate_id: str, session_id: str, digest: str, wait_seconds: float, poll_seconds: float) -> int:
+    """Poll until BOUND to this digest (exit 0) or a refusal, closed session or timeout (exit 1)."""
+    if not gate_id or not digest:
+        print("fail closed: no gate id or digest to wait on")
+        return 1
     result = 1
     reason = "timed out waiting for the phone"
-    deadline = time.time() + args.wait_seconds
+    deadline = time.time() + wait_seconds
     shipped = False
     last = ""
     while time.time() < deadline:
         status, viewed = call("GET", api + f"/api/v1/gates/{gate_id}")
         if status != 200:
-            time.sleep(args.poll_seconds)
+            time.sleep(poll_seconds)
             continue
         current = viewed.get("status")
         state = describe(viewed)
@@ -249,7 +272,7 @@ def main() -> int:
                 reason = f"ship tool refused (HTTP {code}) {body.get('reason', '')}"
                 break
             continue
-        time.sleep(args.poll_seconds)
+        time.sleep(poll_seconds)
 
     if result != 0 and reason.startswith("timed out") and last:
         reason += f"; last state {last}"

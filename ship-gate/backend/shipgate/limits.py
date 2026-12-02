@@ -72,6 +72,13 @@ def rules() -> dict[str, Rule]:
             _env_int("SHIPGATE_RL_VOICE_PER_DAY", 600),
             "Too many voice messages from this address. Wait a minute and try again.",
         ),
+        "sandbox": Rule(
+            "sandbox",
+            _env_int("SHIPGATE_RL_SANDBOX_PER_MIN", 120),
+            60.0,
+            _env_int("SHIPGATE_RL_SANDBOX_PER_DAY", 3000),
+            "Too many sandbox posts from this address. Wait a minute and try again.",
+        ),
         "live": Rule(
             "live",
             _env_int("SHIPGATE_RL_LIVE_PER_10MIN", 3),
@@ -89,6 +96,7 @@ ROUTES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^/api/v1/gates/[^/]+/investigate$"), "mutate"),
     (re.compile(r"^/api/v1/gates/[^/]+/(stop|pause|rollout/health|fleet/report|shields/offer|shields/retire|tools/ship|tools/widen)$"), "gate"),
     (re.compile(r"^/api/v1/voice/[^/]+/(utterance|silence)$"), "voice"),
+    (re.compile(r"^/api/v1/gates/[^/]+/sandbox-(events|report)$"), "sandbox"),
 ]
 FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")
 

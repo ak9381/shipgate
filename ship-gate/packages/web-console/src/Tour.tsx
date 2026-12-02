@@ -106,8 +106,8 @@ function Qr({ text }: { text: string }) {
   if (!code) return null;
   return (
     <svg className="tour-qr" viewBox={`0 0 ${code.size} ${code.size}`} role="img" aria-label={`QR code for ${text}`} shapeRendering="crispEdges">
-      <rect width={code.size} height={code.size} fill="#ece8dc" />
-      <path d={code.path} fill="#0f141a" />
+      <rect width={code.size} height={code.size} fill="#e9eef2" />
+      <path d={code.path} fill="#0a1013" />
     </svg>
   );
 }
@@ -313,6 +313,7 @@ export function Tour({
 
   return (
     <aside className="tour" aria-labelledby="tour-title">
+      <div className="tour-card glass strong sm">
       <div className="tour-top">
         <h2 id="tour-title" className="tour-title" tabIndex={-1} ref={headRef}>
           {finished ? "Done" : `Try it · ${step + 1} of 5`}
@@ -448,8 +449,20 @@ export function Tour({
         </div>
       ) : null}
 
+      <div className="tour-nav">
+        <button type="button" className="btn btn-quiet btn-small" disabled={step === 0} onClick={() => goTo(step - 1)}>
+          Back
+        </button>
+        {finished ? null : (
+          <button type="button" className="btn btn-quiet btn-small" onClick={() => goTo(step + 1)}>
+            {saved.done[step] ? "Next" : "Skip"}
+          </button>
+        )}
+      </div>
+      </div>
+
       {step >= 1 && !finished ? (
-        <section className="tour-phone" aria-label="Phone">
+        <section className="tour-phone glass" aria-label="Phone">
           <details className="tour-qr-box">
             <summary>Have a phone? Scan to answer there</summary>
             <Qr text={phoneUrl()} />
@@ -461,16 +474,6 @@ export function Tour({
         </section>
       ) : null}
 
-      <div className="tour-nav">
-        <button type="button" className="btn btn-quiet btn-small" disabled={step === 0} onClick={() => goTo(step - 1)}>
-          Back
-        </button>
-        {finished ? null : (
-          <button type="button" className="btn btn-quiet btn-small" onClick={() => goTo(step + 1)}>
-            {saved.done[step] ? "Next" : "Skip"}
-          </button>
-        )}
-      </div>
     </aside>
   );
 }

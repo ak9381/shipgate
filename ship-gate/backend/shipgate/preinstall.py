@@ -320,6 +320,8 @@ def repo_workflow_report(root) -> dict:
         if "node_modules" in path.parts:
             continue
         for uses in workflow_uses(path.read_text(encoding="utf-8")):
+            if uses.startswith("./"):
+                continue  # a local action in this repo is pinned by the commit itself
             items.append({"uses": uses, "on": ["push"], "permissions": "contents: read"})
     return check_workflows({"workflows": items})
 

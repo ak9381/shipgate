@@ -185,7 +185,15 @@ def public_gate(gate: Gate) -> dict:
         "live_provider_label": "gemini-live" if (getattr(gate, "live", None) or {}).get("succeeded") else "off",
         # Measured speech facts for this decision. Not identity, not emotion. See decision_signals.py.
         "signals": decision_signals.safe_gate_signals(gate),
+        # Sandbox integration run: checklist rows, live timeline, headline. Empty when none was asked for.
+        "sandbox": _public_sandbox(gate),
     }
+
+
+def _public_sandbox(gate: Gate) -> dict:
+    from shipgate.sandbox_gate import public
+
+    return public(getattr(gate, "sandbox", None))
 
 
 REVIEWER_FIELDS = ("verdict", "scores", "reasons", "question", "label", "live_gemini", "followups", "transcript", "escalated_to", "model_failed")
@@ -716,6 +724,8 @@ def open_ci(body: dict) -> dict:
 
     gate.change_kind = kind_for_ci(files)
     gate.incident_class = incident_class(gate.change_kind)
+    if body.get("sandbox_expected"):
+        sandbox_expect(gate, body.get("sandbox_timeout_s"))
     return public_gate(gate)
 
 
@@ -829,6 +839,8 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
                 item["source"] = deps.sources[item["rule_id"]]
         _repoint_excerpts(gate)
         _publish_gate(gate)
+    if body.get("sandbox_expected"):
+        sandbox_expect(gate, body.get("sandbox_timeout_s"))
     return public_gate(gate)
 
 
@@ -1286,6 +1298,9 @@ def speak(
     gate = store.get_gate(session.gate_id)
     if gate is None:
         return {"accepted": False, "fail_closed": True, "reason": "unknown gate"}
+    if _sandbox_running(gate):
+        # The approver is not asked until the sandbox reports. Nothing spoken counts before that.
+        return {"accepted": False, "fail_closed": True, "reason": "sandbox still running; held", "status": gate.status, "shipped": False}
     if session.state == "asking_why":
         replay = _save_replay(gate, session, "why", text, "", artefact_sha256 or "", True)
         session.state = "closed"
@@ -1608,6 +1623,11 @@ def silence_transition(session_id: str, source: str) -> dict | None:
 def _advance_refused(gate: Gate, session: Session | None) -> str | None:
     if gate.status in {"paused", "stopped", "rolled_back"}:
         return f"rollout is {gate.status}"
+    sandbox = getattr(gate, "sandbox", None) or {}
+    if sandbox.get("state") == "running":
+        return "sandbox still running"
+    if sandbox.get("route") == "block":
+        return "sandbox report blocks this release"
     if session is not None and session.state == "closed":
         return "session closed"
     return None
@@ -1978,3 +1998,214 @@ def run_bench(n: int = 12) -> dict:
     report["cohort"] = "local-scripted-fake"
     report["provider_label"] = local.get("provider_label") or report.get("provider_label")
     return report
+
+
+# ---------------------------------------------------------------- sandbox integration (sandbox_gate.py)
+
+
+def _sandbox_running(gate: Gate) -> bool:
+    return (getattr(gate, "sandbox", None) or {}).get("state") == "running"
+
+
+def sandbox_expect(gate: Gate, timeout_s: int | None = None) -> None:
+    """A sandbox run is coming for this gate. Hold the page until it reports or times out."""
+    from shipgate import sandbox_gate
+
+    gate.sandbox = sandbox_gate.new_state(int(timeout_s or sandbox_gate.DEFAULT_TIMEOUT_S))
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    if session is not None:
+        gate.sandbox["held_prompt"] = session.prompt
+        session.prompt = "Sandbox running. The gate stays held until it reports."
+        store.clear_deadline(session)
+        session.silence_pending = False
+    store.append_event(gate.id, "sandbox.waiting", {"deadline_at": gate.sandbox["deadline_at"]}, _now())
+    _publish_gate(gate)
+
+
+def _sandbox_voice(gate: Gate, state: str, text: str) -> None:
+    if gate.session_id:
+        store.publish("voice", gate.session_id, {"type": "sandbox", "gate_id": gate.id, "state": state, "text": text[:160]})
+
+
+def sandbox_events(gate_id: str, run_id: str, events: list[dict]) -> dict:
+    """Append a validated batch to the gate's live timeline. Dedupe by (run_id, seq)."""
+    from shipgate import sandbox_gate
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404, "reason": "unknown gate"}
+    if not gate.sandbox:
+        sandbox_expect(gate)
+    sandbox = gate.sandbox
+    if sandbox.get("run_id") and sandbox["run_id"] != run_id:
+        return {"ok": False, "status_code": 409, "reason": "events from a different sandbox run"}
+    if sandbox.get("state") != "running":
+        return {"ok": False, "status_code": 409, "reason": f"sandbox already {sandbox.get('state')}"}
+    fresh = [event for event in events if event["seq"] not in sandbox["seen"]]
+    if sandbox["events_total"] + len(fresh) > sandbox_gate.MAX_EVENTS_PER_GATE:
+        return {"ok": False, "status_code": 429, "reason": "sandbox event cap for this gate reached"}
+    first = not sandbox.get("run_id")
+    sandbox["run_id"] = run_id
+    for event in sorted(fresh, key=lambda row: row["seq"]):
+        sandbox["seen"].add(event["seq"])
+        sandbox["timeline"].append(event)
+        sandbox["events_total"] += 1
+        if event["type"] == "stage.end" and event["stage"] in sandbox_gate.SECTIONS:
+            sandbox["stages"][event["stage"]] = {"status": event.get("status", "fail"), "line": event["text"]}
+    sandbox["timeline"] = sandbox["timeline"][-sandbox_gate.TIMELINE_KEEP :]
+    if first:
+        store.append_event(gate.id, "sandbox.started", {"run_id": run_id}, _now())
+    if fresh:
+        _publish_gate(gate)
+        _sandbox_voice(gate, "running", fresh[-1]["text"])
+    return {"ok": True, "status_code": 200, "accepted": len(fresh), "duplicates": len(events) - len(fresh), "events_total": sandbox["events_total"]}
+
+
+def _sandbox_rearm(gate: Gate, prompt: str) -> None:
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    if session is None or session.state == "closed":
+        return
+    store.arm(session, "voice", prompt, "awaiting_decision")
+    if silence_starts_on() == "spoken":
+        session.deadline = None
+        session.silence_pending = True
+    from shipgate.page import build_page
+
+    gate.page = build_page(gate.id, gate.session_id, prompt)
+    store.append_event(gate.id, "page.pushed", {"sent": False, "transport": gate.page["transport"], "screen": "why"}, _now())
+
+
+def _prompt_for(gate: Gate, held_prompt: str, line: str, route: str) -> str:
+    announced = gate.announced_sha256
+    if route == "block" or gate.status == "blocked":
+        return f"Blocked. {gate.tier.get('reason', line)} Artefact {announced}. Silence keeps it blocked."
+    if route == "voice":
+        return (
+            f"Here is why this is held. {gate.tier.get('reason', line)} Artefact {announced}. "
+            "Say why you need it, then go, allow, or block. Silence keeps it blocked."
+        )
+    return f"{held_prompt} {line}".strip()
+
+
+def sandbox_report(gate_id: str, report: dict, *, replay: bool = False) -> dict:
+    """Attach one validated sandbox report. Tightens only. Raises sandbox_gate.Invalid on bad input."""
+    from shipgate import sandbox_gate
+    from shipgate.policy_floor import suggested_route, tighten_route
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404, "reason": "unknown gate"}
+    if gate.status in {"rolling_out", "clear", "allowed_once", "allow_once_granted"}:
+        return {"ok": False, "status_code": 409, "reason": f"gate already {gate.status}; sandbox report too late"}
+    sandbox = gate.sandbox or {}
+    if sandbox.get("state") == "done":
+        return {"ok": False, "status_code": 409, "reason": "this gate already has a sandbox report"}
+    norm = sandbox_gate.validate_report(report)
+    if sandbox.get("run_id") and sandbox["run_id"] != norm["run_id"]:
+        return {"ok": False, "status_code": 409, "reason": "report from a different sandbox run"}
+    if not sandbox:
+        sandbox = sandbox_gate.new_state(sandbox_gate.DEFAULT_TIMEOUT_S)
+    timed_out = sandbox.get("state") == "timed_out"
+    held_prompt = str(sandbox.get("held_prompt") or "")
+    pol = sandbox_gate.policy(norm)
+    line = sandbox_gate.spoken_headline(norm)
+    sandbox.update(
+        {
+            "state": "done",
+            "run_id": norm["run_id"],
+            "headline": line,
+            "overall": norm["overall"],
+            "route": pol["route"],
+            "reasons": pol["reasons"][:6],
+            "rows": sandbox_gate.rows(norm),
+            "replay": replay,
+            "label": "REPLAY · recorded sandbox run" if replay else f"sandbox run · {norm['environment'].get('runner') or 'unknown runner'}",
+            "environment": norm["environment"],
+            "received_at": _now(),
+        }
+    )
+    gate.sandbox = sandbox
+
+    # Evidence: the runner's text is untrusted, so it goes in its own nonce fence with numbered lines.
+    used = [int(m) for m in re.findall(r"\[E(\d+):\d+\]", gate.evidence_text or "")]
+    excerpt = f"E{(max(used) if used else 0) + 1}"
+    lines = [
+        f"sandbox report, untrusted runner output, run {norm['run_id']}, {norm['environment'].get('os')} {norm['environment'].get('isolation')}",
+        "runner headline: " + (norm["runner_headline"] or "(none)"),
+        f"overall {norm['overall']}; spoken line: {line}",
+    ]
+    for name in sandbox_gate.SECTIONS:
+        section = norm["sections"][name]
+        first = next((row["text"] for row in section["findings"] if row["level"] == section["status"]), "")
+        lines.append(f"{name} {section['status']}: {first}"[:300])
+    nonce = uuid.uuid4().hex
+    body = "\n".join(f"[{excerpt}:{i}] {evidence._escape_fence(text)}" for i, text in enumerate(lines, 1))
+    gate.evidence_text = (gate.evidence_text or "") + f"\n<<PKG_DATA nonce={nonce}>>\n{body}\n<<END_PKG_DATA nonce={nonce}>>"
+
+    source = "sandbox replay (recorded run)" if replay else f"sandbox ({norm['environment'].get('runner') or 'runner'})"
+    added: list[Finding] = []
+    for row in sandbox_gate.finding_rows(norm, pol["route"]):
+        section_index = 4 + sandbox_gate.SECTIONS.index(row["rule_id"].removeprefix("sandbox-"))
+        item = Finding(row["rule_id"], row["severity"], row["summary"], row["detail"], line=section_index, excerpt_id=excerpt)
+        added.append(item)
+        data = item.to_dict()
+        data["kind"] = "sandbox"
+        data["source"] = source
+        gate.findings.append(data)
+
+    current = "block" if gate.status == "blocked" else "voice"
+    route = tighten_route(current, pol["route"])
+    draft = evidence.deterministic_verdict(route, added or [Finding("sandbox-summary", "info", line, line=3, excerpt_id=excerpt)])
+    try:
+        completed = llm.investigate(gate.evidence_text, draft)
+        verdict = completed["text"]
+        ok, _problems = evidence.validate_citations(gate.evidence_text, verdict)
+        if ok:
+            route = tighten_route(route, suggested_route(verdict))
+            gate.verdict_text = gate.verdict_text + "\nSandbox: " + verdict
+        else:
+            gate.fail_closed = True
+    except Exception as exc:  # model failed: hold, never allow
+        log.warning("sandbox verdict failed, fail closed: %s", type(exc).__name__)
+        gate.fail_closed = True
+
+    if route == "block":
+        gate.status, gate.decision = "blocked", "block"
+    else:
+        gate.decision = "hold"
+        if gate.fail_closed and gate.status == "awaiting":
+            gate.status = "held"
+    if pol["route"] != "clear" or timed_out:
+        old = str((gate.tier or {}).get("reason") or "")
+        reason = line if not old or (gate.tier or {}).get("level") == "clean" or timed_out else f"{old} {line}"
+        gate.tier = {"level": "risky", "tier": "risky", "reason": reason, "phone": True}
+    store.append_event(
+        gate.id,
+        "sandbox.report",
+        {"run_id": norm["run_id"], "overall": norm["overall"], "route": pol["route"], "replay": replay, "statuses": {n: norm["sections"][n]["status"] for n in sandbox_gate.SECTIONS}},
+        _now(),
+    )
+    _sandbox_rearm(gate, _prompt_for(gate, held_prompt, line, "block" if route == "block" else ("voice" if pol["route"] != "clear" or timed_out else "clear")))
+    _publish_gate(gate)
+    _sandbox_voice(gate, "done", line)
+    return {"ok": True, "status_code": 200, "gate": public_gate(gate)}
+
+
+def sandbox_timeout(gate_id: str) -> dict | None:
+    """The sandbox did not report in time. Hold, and only then page the approver."""
+    gate = store.get_gate(gate_id)
+    if gate is None or not _sandbox_running(gate):
+        return None
+    gate.sandbox["state"] = "timed_out"
+    gate.sandbox["headline"] = "Sandbox did not report in time. Held."
+    gate.fail_closed = True
+    gate.decision = "block" if gate.status == "blocked" else "hold"
+    if gate.status == "awaiting":
+        gate.status = "held"
+    gate.findings.append({**Finding("sandbox-timeout", "high", "Sandbox did not report in time; held", "sandbox").to_dict(), "kind": "sandbox", "source": "gate clock"})
+    gate.tier = {"level": "risky", "tier": "risky", "reason": "Sandbox did not report in time. Held.", "phone": True}
+    store.append_event(gate.id, "sandbox.timed_out", {"run_id": gate.sandbox.get("run_id") or ""}, _now())
+    _sandbox_rearm(gate, _prompt_for(gate, "", "Sandbox did not report in time.", "voice"))
+    _publish_gate(gate)
+    _sandbox_voice(gate, "timed_out", gate.sandbox["headline"])
+    return public_gate(gate)
