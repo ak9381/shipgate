@@ -128,7 +128,14 @@ export function SandboxTicker({ view, onOpen }: { view: SandboxView; onOpen: () 
   );
 }
 
-export function SandboxPanel({ view }: { view: SandboxView }) {
+/* A stage page opens its row and brings it into view. */
+function openRow(el: HTMLLIElement | null) {
+  const details = el?.querySelector("details");
+  if (details && !details.open) details.open = true;
+  el?.scrollIntoView({ block: "nearest" });
+}
+
+export function SandboxPanel({ view, openKey }: { view: SandboxView; openKey?: string }) {
   const rows = sandboxRows(view);
   const timeline = view.timeline ?? [];
   const feed = timeline.slice(-50);
@@ -155,7 +162,7 @@ export function SandboxPanel({ view }: { view: SandboxView }) {
         {rows.map((row) => {
           const p = pill(row.key === "summary" && running ? "running" : row.status);
           return (
-            <li key={row.key} className={`check ${p.cls}`} data-status={row.status}>
+            <li key={row.key} className={`check ${p.cls}`} data-status={row.status} ref={row.key === openKey ? openRow : undefined}>
               <details>
                 <summary>
                   <span className={`tag ${p.cls}`}>

@@ -29,7 +29,7 @@ export type Gate = {
   fail_closed?: boolean;
   created_at?: string;
   session_id?: string;
-  session?: { id?: string; state?: string; prompt?: string } | null;
+  session?: { id?: string; state?: string; prompt?: string; prompt_short?: string; silence_remaining_s?: number | null; silence_pending?: boolean } | null;
   latency?: Record<string, number | string | boolean | null>;
   rollout?: { percent?: number; paused?: boolean; error_rate?: number | null; baseline_error_rate?: number | null };
   chain?: { ok?: boolean; count?: number };
@@ -56,7 +56,7 @@ export type Gate = {
   incident_class?: string;
   headline?: string;
   package_source?: { kind?: string; label?: string; chip?: string; read_at?: string; package?: string };
-  live?: { succeeded?: boolean; turns?: number; usage?: Record<string, number> };
+  live?: { succeeded?: boolean; turns?: number; usage?: Record<string, number>; turn_latency_ms?: number[] };
   live_provider_label?: string;
   /* Sandbox integration run: checklist rows and live feed. Empty object when none was asked for. */
   sandbox?: import("./Sandbox").SandboxView;
@@ -71,11 +71,11 @@ const REFUSED_STATUS = new Set(["rejected", "blocked", "rolled_back"]);
 const BOUND_STATUS = new Set(["rolling_out", "clear", "allow_once_granted", "allowed_once"]);
 const REFUSAL_EVENTS = new Set(["tool.rejected", "tool.refused"]);
 
-function events(gate: Gate | null | undefined): AuditEvent[] {
+export function events(gate: Gate | null | undefined): AuditEvent[] {
   return Array.isArray(gate?.audit_events) ? gate.audit_events : [];
 }
 
-function payload(event: AuditEvent): Record<string, unknown> {
+export function payload(event: AuditEvent): Record<string, unknown> {
   return event.payload && typeof event.payload === "object" ? event.payload : {};
 }
 
@@ -122,12 +122,12 @@ function lastRefusedDecision(gate: Gate): AuditEvent | undefined {
 }
 
 /* A person said block (install gates). That is a decision, not a check. */
-function personBlocked(gate: Gate): boolean {
+export function personBlocked(gate: Gate): boolean {
   return events(gate).some((event) => event.kind === "voice.decision" && payload(event).accepted === true && String(payload(event).intent).startsWith("block"));
 }
 
 /* What blocked a gate before any person could answer. Blocked means nothing can talk it through. */
-function blockedLine(gate: Gate): string {
+export function blockedLine(gate: Gate): string {
   if (gate.change_kind === "config") return "Shape check failed. Not sent.";
   if (gate.change_kind === "content") return "Field check failed. Not sent.";
   return "Blocked by a check. Not sent.";
@@ -218,7 +218,7 @@ export function routeSteps(gate: Gate): { steps: readonly string[]; states: Step
   return { steps: STEPS, states: routeFor(gate) };
 }
 
-function lastReviewerVerdict(gate: Gate): string | undefined {
+export function lastReviewerVerdict(gate: Gate): string | undefined {
   const event = [...events(gate)].reverse().find((item) => item.kind === "reviewer.verdict");
   if (event) return String(payload(event).verdict ?? "");
   return gate.reviewer?.verdict ?? gate.reviewer_verdict ?? gate.review_record?.reviewer?.verdict;
@@ -572,4 +572,44 @@ export function clock(iso?: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "--:--";
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+/* The phone has started the call: it spoke the prompt, or the approver already answered. */
+export function phoneSpoke(gate: Gate | null | undefined): boolean {
+  return events(gate).some((event) => ["voice.prompt_spoken", "voice.decision", "reviewer.verdict", "live.opened", "voice.why"].includes(event.kind));
+}
+
+/* A go refused because no reason had passed, and no reviewer verdict came after it. */
+export function bareGoRefused(gate: Gate | null | undefined): boolean {
+  let refusedAt = -1;
+  let verdictAt = -1;
+  events(gate).forEach((event, index) => {
+    const body = payload(event);
+    if (event.kind === "voice.decision" && body.accepted !== true && String(body.intent) === "go" && /reviewer/i.test(String(body.reason ?? ""))) refusedAt = index;
+    if (event.kind === "reviewer.verdict") verdictAt = index;
+  });
+  return refusedAt >= 0 && refusedAt > verdictAt;
+}
+
+/* Ever refused a bare go on this gate (for the record and the tour of steps). */
+export function bareGoEver(gate: Gate | null | undefined): boolean {
+  return events(gate).some(
+    (event) => event.kind === "voice.decision" && payload(event).accepted !== true && String(payload(event).intent) === "go" && /reviewer/i.test(String(payload(event).reason ?? "")),
+  );
+}
+
+export function lastReviewerQuestion(gate: Gate | null | undefined): string {
+  const last = [...events(gate)].reverse().find((event) => event.kind === "reviewer.verdict");
+  if (!last || payload(last).verdict === "pass") return "";
+  return String(payload(last).question ?? "");
+}
+
+export function lastEvent(gate: Gate | null | undefined, kind: string | ((event: AuditEvent) => boolean)): AuditEvent | undefined {
+  const test = typeof kind === "string" ? (event: AuditEvent) => event.kind === kind : kind;
+  return [...events(gate)].reverse().find(test);
+}
+
+export function firstEvent(gate: Gate | null | undefined, kind: string | ((event: AuditEvent) => boolean)): AuditEvent | undefined {
+  const test = typeof kind === "string" ? (event: AuditEvent) => event.kind === kind : kind;
+  return events(gate).find(test);
 }
