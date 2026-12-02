@@ -187,6 +187,8 @@ def public_gate(gate: Gate) -> dict:
         "signals": decision_signals.safe_gate_signals(gate),
         # Sandbox integration run: checklist rows, live timeline, headline. Empty when none was asked for.
         "sandbox": _public_sandbox(gate),
+        # CI links: {"run_url": ...} when the webhook sent a validated GitHub Actions run URL. Empty otherwise.
+        "ci": dict(getattr(gate, "ci", None) or {}),
     }
 
 
@@ -724,6 +726,7 @@ def open_ci(body: dict) -> dict:
 
     gate.change_kind = kind_for_ci(files)
     gate.incident_class = incident_class(gate.change_kind)
+    _note_run_url(gate, body)
     if body.get("sandbox_expected"):
         sandbox_expect(gate, body.get("sandbox_timeout_s"))
     return public_gate(gate)
@@ -731,6 +734,14 @@ def open_ci(body: dict) -> dict:
 
 class ArtefactRejected(Exception):
     pass
+
+
+def _note_run_url(gate: Gate, body: dict) -> None:
+    """Keep the CI run link the route already validated. A link, never evidence: it decides nothing."""
+    url = str(body.get("run_url") or "")
+    if url:
+        gate.ci = {"run_url": url}
+        _publish_gate(gate)
 
 
 def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
@@ -839,6 +850,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
                 item["source"] = deps.sources[item["rule_id"]]
         _repoint_excerpts(gate)
         _publish_gate(gate)
+    _note_run_url(gate, body)
     if body.get("sandbox_expected"):
         sandbox_expect(gate, body.get("sandbox_timeout_s"))
     return public_gate(gate)
@@ -1630,7 +1642,20 @@ def _advance_refused(gate: Gate, session: Session | None) -> str | None:
         return "sandbox report blocks this release"
     if session is not None and session.state == "closed":
         return "session closed"
+    if session is not None and _hold_after_go(session):
+        return "put on hold after the go; say go again to continue"
     return None
+
+
+def _hold_after_go(session: Session) -> bool:
+    """A spoken hold after the last go cancels that go. A hold always wins."""
+    for decision in reversed(session.decisions):
+        intent = decision.get("intent")
+        if intent == "go":
+            return False
+        if intent == "hold" and decision.get("accepted", True):
+            return True
+    return False
 
 
 def ship(gate_id: str, session_id: str) -> dict:
@@ -1643,6 +1668,10 @@ def ship(gate_id: str, session_id: str) -> dict:
     session = store.get_session(session_id) if session_id else None
     if gate is not None:
         refused = _advance_refused(gate, session)
+        from shipgate.config import readback_enabled
+
+        if refused is None and session is not None and readback_enabled() and not getattr(session, "readback_ok", False):
+            refused = "readback not given yet: read back the last four of the build first"
         if refused:
             store.append_event(gate.id, "tool.refused", {"tool": "go", "reason": refused}, _now())
             _publish_gate(gate)
@@ -2209,3 +2238,61 @@ def sandbox_timeout(gate_id: str) -> dict | None:
     _publish_gate(gate)
     _sandbox_voice(gate, "timed_out", gate.sandbox["headline"])
     return public_gate(gate)
+
+
+# Digest readback (SHIPGATE_READBACK=1). After a go, the approver says the last four of the 8-character
+# build id (digest characters 5 to 8). Extra proof for people only: a match ships nothing, the ship tool
+# still re-hashes the bytes, and a second wrong readback closes the session to held.
+READBACK_TRIES = 2
+_HEX4 = re.compile(r"^[0-9a-f]{4}$")
+
+
+def readback_digits(gate: Gate) -> str:
+    digest = str(gate.announced_sha256 or "").lower().removeprefix("sha256:")
+    return digest[4:8]
+
+
+def readback(session_id: str, digits: str | None, mode: str = "spoken") -> dict:
+    session = store.get_session(session_id)
+    if session is None:
+        return {"ok": False, "status_code": 404, "reason": "unknown session"}
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return {"ok": False, "status_code": 404, "reason": "unknown gate"}
+    if session.state != "bound":
+        return {"ok": False, "status_code": 409, "reason": "no bound go to read back", "held": session.state == "closed"}
+    heard = "".join(str(digits or "").split()).lower()
+    mode = "typed" if mode == "typed" else "spoken"
+    expected = readback_digits(gate)
+    held = False
+    if not heard:
+        result, ok = "not_given", False
+    elif _HEX4.match(heard) and len(expected) == 4 and heard == expected:
+        result, ok = "matched", True
+        session.readback_ok = True
+    else:
+        result, ok = "mismatch", False
+        session.readback_misses += 1
+        if session.readback_misses >= READBACK_TRIES:
+            held = True
+            session.state = "closed"
+            session.prompt = "The readback did not match. That is not this build. Nothing ships."
+            store.clear_deadline(session)
+            if gate.status not in {"rolling_out", "clear", "rejected", "stopped", "paused", "rolled_back", "blocked"}:
+                gate.status = "held"
+                gate.decision = "hold"
+    store.append_event(
+        gate.id,
+        "voice.readback",
+        {
+            "ok": ok,
+            "result": result,
+            "mode": mode,
+            "attempt": session.readback_misses if result == "mismatch" else None,
+            "heard": heard if _HEX4.match(heard) else "",
+            "held": held,
+        },
+        _now(),
+    )
+    _publish_gate(gate)
+    return {"ok": ok, "status_code": 200, "result": result, "held": held, "status": gate.status, "tries_left": max(0, READBACK_TRIES - session.readback_misses)}

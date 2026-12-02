@@ -45,3 +45,8 @@ def paid_calls_allowed() -> bool:
 
 def fixture_mutation_allowed() -> bool:
     return os.environ.get("SHIPGATE_ALLOW_FIXTURE_MUTATION") == "1"
+
+
+def readback_enabled() -> bool:
+    """Digest readback step on the phone. Off until desk trials pass. Extra proof only, never a release path."""
+    return os.environ.get("SHIPGATE_READBACK") == "1"

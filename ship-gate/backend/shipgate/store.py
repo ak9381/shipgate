@@ -60,6 +60,8 @@ class Gate:
     live: dict = field(default_factory=dict)
     # Sandbox integration run for this gate (sandbox_gate.py). Empty when none was asked for.
     sandbox: dict = field(default_factory=dict)
+    # CI facts that are links, not evidence: {"run_url": "https://github.com/<owner>/<repo>/actions/runs/<id>"}.
+    ci: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -77,6 +79,9 @@ class Session:
     clock_samples: list = field(default_factory=list)
     clock_offset_ns: int = 0
     review: dict = field(default_factory=dict)
+    # Wrong digest readbacks after a go (SHIPGATE_READBACK=1). The second one closes the session to held.
+    readback_misses: int = 0
+    readback_ok: bool = False
 
 
 class Store:

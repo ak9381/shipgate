@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -96,6 +97,8 @@ class CIIn(BaseModel):
     known_script_hosts: list[str] = Field(default_factory=list)
     # A sandbox run will report for this gate (ship-gate/sandbox). The approver is paged after it reports or times out.
     sandbox_expected: bool = False
+    # Optional link to the GitHub Actions run that sent this. Validated in the route; a bad one fails closed.
+    run_url: str | None = None
     sandbox_timeout_s: int | None = None
 
 
@@ -122,12 +125,13 @@ def healthz() -> dict:
     from shipgate import live_relay as live
     from shipgate import llm as llm_module
     from shipgate import registry_live
-    from shipgate.config import fixture_mutation_allowed, paid_calls_allowed
+    from shipgate.config import fixture_mutation_allowed, paid_calls_allowed, readback_enabled
     from shipgate.reviewer import reviewer_label
 
     mode = llm_mode()
     return {
         "fixture_mutation_enabled": fixture_mutation_allowed(),
+        "readback_enabled": readback_enabled(),
         "reviewer_label": reviewer_label(),
         "ok": True,
         "llm": mode,
@@ -198,6 +202,10 @@ def _require_hmac(raw: bytes, header: str | None, host: str | None = None) -> No
         raise HTTPException(status_code=401, detail="fail closed: bad signature")
 
 
+# https://github.com/<owner>/<repo>/actions/runs/<id>, nothing else (no query, no fragment, no other host).
+RUN_URL = re.compile(r"https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}/actions/runs/[0-9]{1,20}")
+
+
 @app.post("/api/v1/ci/webhook")
 async def ci_webhook(request: Request) -> dict:
     raw = await request.body()
@@ -208,6 +216,8 @@ async def ci_webhook(request: Request) -> dict:
     except Exception:
         raise HTTPException(status_code=400, detail="fail closed: bad webhook") from None
     data = body.model_dump()
+    if data.get("run_url") and not RUN_URL.fullmatch(str(data["run_url"])):
+        raise HTTPException(status_code=400, detail="fail closed: run_url is not a GitHub Actions run URL")
     host = request.client.host if request.client else None
     if not _loopback(host):
         data["blame_root"] = None
@@ -568,6 +578,25 @@ async def utterance(session_id: str, request: Request) -> dict:
             if gate is not None:
                 engine._publish_gate(gate)
     return result
+
+
+class ReadbackIn(BaseModel):
+    digits: str = ""
+    mode: str = "spoken"
+
+
+@app.post("/api/v1/voice/{session_id}/readback")
+def voice_readback(session_id: str, body: ReadbackIn) -> JSONResponse:
+    """Last four of the build, said back after a go. Off unless SHIPGATE_READBACK=1. Extra proof only."""
+    from shipgate.config import readback_enabled
+
+    if not readback_enabled():
+        raise HTTPException(status_code=404, detail="not found")
+    result = engine.readback(session_id, body.digits[:64], body.mode)
+    code = int(result.pop("status_code", 200))
+    if code == 404:
+        raise HTTPException(status_code=404, detail=result.get("reason") or "unknown session")
+    return JSONResponse(status_code=code, content=result)
 
 
 @app.post("/api/v1/voice/{session_id}/prompt-spoken")

@@ -29,37 +29,79 @@
       <p class="clock" id="timer" aria-label="Call time"></p>
     </section>
 
-    <section class="board obj glass" id="board" data-tone="idle">
-      <p class="word" id="flap" role="status" aria-live="polite" aria-label="Gate state IDLE"><i class="sdot" aria-hidden="true"></i><span aria-hidden="true"></span></p>
-      <div class="steprow" id="steprow" hidden>
-        <ol class="steps" id="steps" aria-label="Steps">
-          <li class="step" id="stepWhy"><i></i><span><svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><svg class="ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><em>Why</em></span></li>
-          <li class="step" id="stepReview"><i></i><span><svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><svg class="ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><em>Review</em></span></li>
-          <li class="step" id="stepGo"><i></i><span><svg class="ic-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><svg class="ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg><em>Go</em></span></li>
-        </ol>
-        <button type="button" class="cert" id="certChip" hidden aria-haspopup="dialog"><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span><span id="certText"></span></button>
-      </div>
+    <p class="req glass strong sm" id="req" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="m7.5 10 3 2.5-3 2.5M13 15h3.5"/></svg>
+      <b>Held because</b><span id="reqText"></span>
+    </p>
+
+    <section class="board obj glass" id="board" data-tone="idle" aria-label="Gate state">
+      <p class="stepline" id="stepline" hidden>
+        <i class="sdot" aria-hidden="true"></i><b id="stepNo"></b><span id="stepName"></span>
+        <span class="segs" id="segs" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      </p>
+      <p class="word" id="flap" role="status" aria-live="polite" aria-label="Gate state IDLE" tabindex="-1"><span aria-hidden="true"></span></p>
+      <i class="flapbar" id="flapbar" aria-hidden="true"></i>
+      <h2 class="headline" id="headline"></h2>
+      <dl class="nn" id="nn">
+        <dt>Now</dt><dd id="nowLine"></dd>
+        <dt>Next</dt><dd id="nextLine"></dd>
+      </dl>
+      <button type="button" class="cert" id="certChip" hidden aria-haspopup="dialog"><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span><span id="certText"></span></button>
     </section>
 
     <div class="slot" id="slot">
-        <div class="receipt strip glass strong" id="receipt" hidden>
-          <div class="rrow"><span>You said yes to</span><span class="hash" id="saidHash"></span></div>
-          <div class="rrow" id="nowRow"><span id="nowLabel">Build now</span><span class="hash" id="nowHash"></span></div>
-          <div class="rfoot"><span id="rfootL"></span><span id="rfootR"></span></div>
+      <section class="receipt strip glass strong" id="receipt" hidden aria-label="Ship Gate check">
+        <h3 class="rhead"><span>Ship Gate check</span><span class="rtag" id="rtag"></span></h3>
+        <div class="pair" id="pair">
+          <div class="prow" id="saidRow"><small id="saidLabel">Said yes to</small><span class="hash" id="saidHash"></span></div>
+          <span class="cmp" id="cmp" aria-hidden="true"><svg viewBox="0 0 24 24" id="cmpIcon"></svg></span>
+          <div class="prow" id="nowRow"><small id="nowLabel">Build now</small><span class="hash" id="nowHash"></span></div>
         </div>
-        <ol class="strip feed glass strong" id="sbFeed" aria-label="Sandbox events" hidden></ol>
+        <p class="rreason" id="rreason" hidden></p>
+        <dl class="ev" id="ev"></dl>
+        <div class="rfoot"><span id="rfootL"></span><span id="rfootR"></span></div>
+      </section>
+      <ol class="strip feed glass strong" id="sbFeed" aria-label="Sandbox events" hidden></ol>
     </div>
+
+    <button type="button" class="orbrow" id="floorBtn" tabindex="-1" hidden>
+      <span class="vorb" id="orb" data-state="ringing" aria-hidden="true">
+        <svg class="g-ring" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>
+        <svg class="g-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>
+        <span class="g-dots"><i></i><i></i><i></i></span>
+        <span class="g-bars" id="orbBars"><i></i><i></i><i></i><i></i><i></i></span>
+      </span>
+      <span class="orblab"><span id="orbLabel"></span><small id="orbSub"></small></span>
+    </button>
+
+    <section class="rb" id="rb" hidden aria-label="Readback">
+      <div class="boxes" id="rbBoxes" role="group" aria-label="Last four of the build"><i></i><i></i><i></i><i></i><span class="rbhint">fills as<br>you say it</span></div>
+      <form class="rbtyped" id="rbTyped" hidden autocomplete="off">
+        <div class="boxes" role="group" aria-label="Type the last four of the build">
+          <input class="rbin" maxlength="1" inputmode="text" autocapitalize="off" spellcheck="false" aria-label="Character 1 of 4">
+          <input class="rbin" maxlength="1" inputmode="text" autocapitalize="off" spellcheck="false" aria-label="Character 2 of 4">
+          <input class="rbin" maxlength="1" inputmode="text" autocapitalize="off" spellcheck="false" aria-label="Character 3 of 4">
+          <input class="rbin" maxlength="1" inputmode="text" autocapitalize="off" spellcheck="false" aria-label="Character 4 of 4">
+        </div>
+        <div class="slide" id="slide">
+          <input type="range" id="slider" min="0" max="100" value="0" step="1" aria-label="Slide to confirm this build" disabled>
+          <span class="slide-t" id="slideText" aria-hidden="true">Slide to confirm this build</span>
+          <button type="submit" class="ghost confirm" id="rbConfirm" disabled>Confirm</button>
+        </div>
+      </form>
+    </section>
 
     <main class="captions" id="captions" data-floor="gate">
       <div class="lines" id="lines">
         <p class="prev" id="prev0" hidden></p>
         <p class="prev" id="prev1" hidden></p>
         <p class="who sbwho" id="sbWho" hidden><span>Sandbox</span><span class="tag" id="sbTag"></span></p>
-        <p class="who" id="who" hidden><span id="whoName">Gate</span><span class="chip" id="whoChip" hidden></span></p>
+        <p class="who" id="who" hidden><span id="whoName">Gate</span><span class="chip" id="whoChip" hidden></span><span class="ms" id="whoMs"></span></p>
         <p class="hero gate-line" id="gateLine"></p>
         <p class="hero you-line" id="youLine" hidden><span id="youFinal"></span><span class="next" id="youInterim"></span></p>
         <p class="sub" id="sub" hidden></p>
       </div>
+      <div class="wave" id="wave" data-kind="off" aria-hidden="true"></div>
       <div class="snack glass strong sm" id="toast" role="status" aria-live="polite" hidden>
         <svg class="snack-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.3v.2"/></svg>
         <span id="toastText"></span>
@@ -67,29 +109,29 @@
     </main>
 
     <footer class="tray" id="tray">
-      <form class="typed" id="typed" hidden>
-        <label class="sr-only" for="typedInput">Typed reply</label>
-        <input id="typedInput" name="typed" autocomplete="off" placeholder="Type a reply (harness)">
-        <button type="submit" class="ghost">Send</button>
-      </form>
       <div class="floor" id="floor" hidden>
-        <button type="button" class="floor-l" id="floorBtn" tabindex="-1">
-          <span class="meter" id="meter" data-kind="flat" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-          <span id="orbLabel"></span>
-        </button>
+        <button type="button" class="skip" id="rbSkip" hidden>Skip. The server checks the hash anyway.</button>
         <span class="floor-r" id="countdown"></span>
       </div>
+      <p class="fine" id="signalsNote" hidden>Your team sees how you answered: timing, pauses, wording. Never who you are or how you feel.</p>
+      <form class="typed" id="typed" hidden>
+        <label class="sr-only" for="typedInput">Typed reply</label>
+        <input id="typedInput" name="typed" autocomplete="off" placeholder="Type your answer">
+        <button type="submit" class="ghost">Send</button>
+      </form>
       <div class="bar pillbar glass sm" id="bar">
-        <button type="button" class="round" id="lang" aria-label="Language: English. Switch to Hinglish"><span id="langCode">EN</span><small id="langAuto" hidden>auto</small></button>
+        <button type="button" class="key" id="lang" aria-label="Language: English. Switch to Hinglish"><span id="langCode">EN / Hinglish</span><small id="langAuto" hidden>auto</small></button>
         <button type="button" class="pill" id="primary" data-kind="off" disabled>
           <svg class="pill-ic" id="pillIcon" viewBox="0 0 24 24" aria-hidden="true"></svg><span id="pillText">Waiting</span>
         </button>
+        <button type="button" class="key ic" id="kbd" aria-label="Type instead" aria-expanded="false" aria-controls="typed">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.5h.01M11 10.5h.01M15 10.5h.01M8 14h8"/></svg>
+        </button>
       </div>
       <div class="ended pillbar glass sm" id="ended" hidden>
-        <span class="ended-l" id="endedL"><span class="ended-ic"><svg viewBox="0 0 24 24" aria-hidden="true" id="endedIcon"></svg></span><span id="endedText"></span></span>
+        <span class="ended-l" id="endedL"><span class="ended-ic"><svg viewBox="0 0 24 24" aria-hidden="true" id="endedIcon"></svg></span><span id="endedText">Call ended</span></span>
         <span class="ended-r" id="endedR"></span>
       </div>
-      <p class="fine" id="signalsNote" hidden>Timing and wording are measured. Not identity.</p>
     </footer>
 
     <div class="scrim" id="scrim" hidden></div>
@@ -97,7 +139,7 @@
       <span class="grab" aria-hidden="true"></span>
       <h2 id="sheetTitle">Signals</h2>
       <dl class="sig" id="sigList"></dl>
-      <p class="sheet-note">Your answer timing, pauses and wording are measured and shown to your team. Not identity, not emotion. A fixed rule turns them into a certainty reading. It is not a verdict.</p>
+      <p class="sheet-note">Your team sees how you answered: timing, pauses, wording. Never who you are or how you feel. A fixed rule turns them into a certainty reading. It is not a verdict.</p>
       <button type="button" class="pill tonal" id="sheetClose">Close</button>
     </section>
   </div>

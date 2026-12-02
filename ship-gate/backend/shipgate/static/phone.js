@@ -3,23 +3,32 @@
 // no Google credential). Browser: the browser's own Web Speech API, which is not Gemini. Live is used only
 // when /api/v1/health says live_enabled, and "Gemini" is shown only after the relay sends ready.
 // Every failure holds: nothing here can release without the backend's go and hash check.
-// View: a release is calling you. Caller on top, one flap word, captions, call controls under the thumb.
+// View: a release is calling you. Caller on top, the request line, the status pane (step n of 6, one 56 px word,
+// headline, Now / Next), the voice orb, captions with a waveform under them, the countdown, call controls under the thumb.
+// The digest readback after a go (flag readback_enabled in /api/v1/health) is extra proof for people only:
+// the server still re-hashes the bytes on the release call.
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  app: $("app"), board: $("board"), flap: $("flap"),
+  app: $("app"), board: $("board"), flap: $("flap"), flapbar: $("flapbar"),
   runMode: $("runMode"), runNote: $("runNote"),
   service: $("service"), timer: $("timer"), change: $("change"),
-  steprow: $("steprow"), stepWhy: $("stepWhy"), stepReview: $("stepReview"), stepGo: $("stepGo"),
+  req: $("req"), reqText: $("reqText"),
+  stepline: $("stepline"), stepNo: $("stepNo"), stepName: $("stepName"), segs: $("segs"),
+  headline: $("headline"), nn: $("nn"), nowLine: $("nowLine"), nextLine: $("nextLine"),
   certChip: $("certChip"), certText: $("certText"),
+  orb: $("orb"), orbBars: $("orbBars"), orbSub: $("orbSub"), wave: $("wave"), whoMs: $("whoMs"),
+  rb: $("rb"), rbBoxes: $("rbBoxes"), rbTyped: $("rbTyped"), slider: $("slider"), slideText: $("slideText"),
+  rbConfirm: $("rbConfirm"), rbSkip: $("rbSkip"), kbd: $("kbd"),
+  rtag: $("rtag"), saidRow: $("saidRow"), cmp: $("cmp"), cmpIcon: $("cmpIcon"), rreason: $("rreason"), ev: $("ev"),
   captions: $("captions"), prev0: $("prev0"), prev1: $("prev1"),
   who: $("who"), whoName: $("whoName"), whoChip: $("whoChip"),
   gateLine: $("gateLine"), youLine: $("youLine"), youFinal: $("youFinal"), youInterim: $("youInterim"), sub: $("sub"),
-  receipt: $("receipt"), saidHash: $("saidHash"), nowRow: $("nowRow"), nowLabel: $("nowLabel"), nowHash: $("nowHash"),
+  receipt: $("receipt"), saidHash: $("saidHash"), saidLabel: $("saidLabel"), nowRow: $("nowRow"), nowLabel: $("nowLabel"), nowHash: $("nowHash"),
   rfootL: $("rfootL"), rfootR: $("rfootR"),
   toast: $("toast"), toastText: $("toastText"),
   typed: $("typed"), typedInput: $("typedInput"),
-  floor: $("floor"), floorBtn: $("floorBtn"), meter: $("meter"), orbLabel: $("orbLabel"), countdown: $("countdown"),
+  floor: $("floor"), floorBtn: $("floorBtn"), orbLabel: $("orbLabel"), countdown: $("countdown"),
   bar: $("bar"), lang: $("lang"), langCode: $("langCode"), langAuto: $("langAuto"),
   primary: $("primary"), pillIcon: $("pillIcon"), pillText: $("pillText"),
   ended: $("ended"), endedIcon: $("endedIcon"), endedText: $("endedText"), endedR: $("endedR"),
@@ -54,6 +63,12 @@ const COPY = {
     bound: "Go bound to this build.",
     changed: "Build changed after your yes.",
     refused: "Refused. Nothing shipped.",
+    readbackShow: "Say the last four of the build: {four}",
+    readbackSay: "Say the last four of the build: {spelled}.",
+    readbackAgain: "That is not this build. Say the last four again.",
+    readbackHeld: "Held. That is not this build. Nothing ships.",
+    readbackSkip: "Skipped. The server checks the hash anyway.",
+    readbackMatched: "Matched.",
   },
   hi: {
     passed: "Reason pass. Ab go bolo.",
@@ -64,6 +79,10 @@ const COPY = {
     bareGo: "Sirf go nahi chalega. Pehle why bolo.",
     bareGoSay: "Sirf go nahi chalega. Pehle why bolo.",
     changed: "Aapki yes ke baad build badal gaya.",
+    readbackSay: "Build ke last four bolo: {spelled}.",
+    readbackAgain: "Yeh build nahi hai. Last four phir bolo.",
+    readbackHeld: "Hold. Yeh build nahi hai. Kuch ship nahi hoga.",
+    readbackSkip: "Skip. Server hash phir bhi check karega.",
   },
 };
 
@@ -82,6 +101,10 @@ const ICONS = {
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+  play: '<path d="M8 5.5v13l11-6.5Z"/>',
+  hangup: '<path d="M4 14.5c0-1.8 3.2-3.5 8-3.5s8 1.7 8 3.5v1.2c0 .6-.5 1-1.1.9l-2.7-.5a1 1 0 0 1-.8-1v-1.4a12 12 0 0 0-6.8 0v1.4a1 1 0 0 1-.8 1l-2.7.5c-.6.1-1.1-.3-1.1-.9Z"/>',
+  eq: '<path d="M6 9.5h12M6 14.5h12"/>',
+  ne: '<path d="M6 9.5h12M6 14.5h12M15 5 9 19"/>',
 };
 
 const state = {
@@ -133,6 +156,14 @@ const state = {
   youTag: "",
   history: [],
   wakeLock: null,
+  // Flow v2
+  ringAt: 0, // performance.now when this gate started ringing
+  listened: false, // a listening turn has opened on this call: the step moves from Call to Reason
+  lastTag: "", // "typed" when the last answer was typed: the readback then uses the typed boxes
+  turnNo: 0, // caption turns on this call
+  latAt: -1, // index into gate.live.turn_latency_ms that belongs to the current gate line
+  rb: null, // readback: { want, got, misses, mode, prior, quietAt, result, busy }
+  outcome: { readback: "", log: "" }, // receipt rows fetched at the outcome
 };
 
 /* ---------- small helpers ---------- */
@@ -192,12 +223,21 @@ function setFlap(word, tone, struck = false) {
   el.flap.style.setProperty("--strike-delay", `${animate ? WORD_MS : 0}ms`);
   el.board.dataset.struck = struck ? "true" : "false";
   flapWord = word;
+  renderSteps();
 }
 
 function flapFromGate() {
-  // Outcomes the phone has just seen win over an older poll.
+  // Outcomes the phone has just seen win over an older poll. One word, the same on the console.
   if (state.phase === "refused") return setFlap("REFUSED", "red", true);
-  if (state.phase === "bound" || state.phase === "done") return setFlap("BOUND", "green");
+  if (state.phase === "done") return setFlap("RELEASED", "green");
+  if (state.phase === "bound") return setFlap("BOUND", "green");
+  if (state.phase === "held" || state.phase === "closed") {
+    const st = (state.gate && state.gate.status) || "";
+    if (st === "stopped") return setFlap("STOPPED", "red");
+    if (st === "paused") return setFlap("PAUSED", "amber");
+    if (st === "rolled_back") return setFlap("ROLLED BACK", "amber");
+    return setFlap("HELD", "amber");
+  }
   const g = state.gate;
   if (!g) return setFlap("IDLE", "idle");
   const status = g.status || "";
@@ -206,7 +246,9 @@ function flapFromGate() {
   if (status === "paused") return setFlap("PAUSED", "amber");
   if (status === "rejected") return setFlap("REFUSED", "red", true);
   if (state.session && state.session.alert_reason === "health_spike" && sess !== "closed") return setFlap("ALERT", "amber");
-  if (status === "rolling_out" || status === "clear" || sess === "bound") return setFlap("BOUND", "green");
+  if (status === "rolling_out" || status === "clear") return setFlap("RELEASED", "green");
+  if (sess === "bound" && state.phase !== "readback") return setFlap("BOUND", "green");
+  if (sandboxRunning(g)) return setFlap("RUNNING", "run");
   return setFlap("HELD", "amber");
 }
 
@@ -214,12 +256,14 @@ function flapFromGate() {
 
 const SETTLED = ["idle", "held", "refused", "closed", "done"];
 const ENDED = ["held", "refused", "closed", "done", "bound"];
-const OPEN_PHASES = ["paged", "connecting", "speaking", "listening", "nomic"];
+const OPEN_PHASES = ["paged", "connecting", "speaking", "listening", "nomic", "readback"];
 
 function setPhase(phase) {
   const was = state.phase;
   if (SETTLED.includes(phase) && !SETTLED.includes(was)) state.settledAt = performance.now();
   if (ENDED.includes(phase) && !ENDED.includes(was) && state.callStart && !state.callEnd) state.callEnd = performance.now();
+  if (phase === "listening") state.listened = true;
+  if (phase !== "readback" && was === "readback") leaveReadback();
   state.phase = phase;
   el.app.dataset.phase = phase;
   if (ENDED.includes(phase) || phase === "idle") releaseWake();
@@ -229,7 +273,8 @@ function setPhase(phase) {
   renderSteps();
   renderWho();
   renderTimer();
-  el.signalsNote.hidden = phase !== "paged";
+  renderReq();
+  renderReadback();
   renderSandbox();
 }
 
@@ -256,21 +301,23 @@ function renderPrimary() {
   el.bar.hidden = ended;
   switch (state.phase) {
     case "idle": setPill("Waiting", "off"); break;
-    case "paged": setPill(asking() ? "Answer" : "Hear why", "filled", "ear", true); break;
+    case "paged": setPill(asking() ? "Answer" : "Hear why", "filled", "play", true); break;
     case "connecting": setPill("Connecting", "off"); break;
     case "speaking": setPill("Interrupt", "filled", "stop"); break;
     case "listening":
     case "nomic":
       // A stop asks why: there is nothing to hold, so the pill rests as "Listening" and the bar never jumps.
       if (asking()) setPill("Listening", "off");
-      else setPill("Hold", "tonal", "pause");
+      else setPill("Put on hold", "tonal", "pause");
       break;
+    case "readback": setPill(state.rb && state.rb.busy ? "Checking" : "Put on hold", state.rb && state.rb.busy ? "off" : "tonal", state.rb && state.rb.busy ? "" : "pause"); break;
     case "checking": setPill("Checking", "off"); break;
     default: setPill("", "off");
   }
+  renderKbd();
 }
 
-/* ---------- floor strip: voice meter, who has the floor, silence countdown ---------- */
+/* ---------- voice orb: ringing, listening, thinking, speaking. The word beside it is the accessible state ---------- */
 
 function liveAudio() { return state.mode === "live" && Boolean(live.ctx); }
 
@@ -285,125 +332,260 @@ function expectingReason() {
   return !state.reviewerPassed && !asking();
 }
 
+function turnSub(extra = "") {
+  const n = state.turnNo ? `turn ${state.turnNo}` : "";
+  return [n, extra].filter(Boolean).join(" · ");
+}
+
+// orb: ringing | listening | thinking | speaking. kind: what the waveform shows (level | still | off).
 function floorView() {
+  const reviewer = state.floor === "reviewer";
   switch (state.phase) {
-    case "paged": return { kind: "flat", label: "Needs your voice" };
-    case "connecting": return { kind: "dots", label: "Connecting" };
-    case "checking": return { kind: "dots", label: expectingReason() ? "Reviewer checking" : "Checking" };
-    case "speaking": return { kind: liveAudio() ? "level" : "wave", label: "Gate speaking" };
+    case "paged": return { orb: "ringing", label: "Ringing", sub: "one tap, then only your voice", wave: "off" };
+    case "connecting": return { orb: "thinking", label: "Connecting", sub: "opening the call", wave: "off" };
+    case "checking": return { orb: "thinking", label: "Checking", sub: expectingReason() ? "reviewer is checking" : "the gate is checking", wave: "off" };
+    case "speaking": return {
+      orb: "speaking",
+      label: reviewer ? "Reviewer is speaking" : "Gate is speaking",
+      sub: turnSub(liveAudio() ? latencyText() : "browser speech"),
+      wave: liveAudio() ? "level" : "still",
+    };
     case "listening":
-      if (!micOn()) return { kind: "still", label: "Tap to talk", tap: true };
-      return { kind: liveAudio() ? "level" : "wave", label: "Listening" };
-    case "nomic": return { kind: "still", label: "Mic blocked" };
+      if (!micOn()) return { orb: "listening", label: "Tap to talk", sub: "mic off", wave: "still", tap: true };
+      return { orb: "listening", label: "Listening", sub: turnSub("mic open"), wave: liveAudio() ? "level" : "still" };
+    case "readback": {
+      const rb = state.rb || {};
+      const typed = rb.mode === "typed";
+      return {
+        orb: rb.busy ? "thinking" : "listening",
+        label: copy("readbackShow").replace("{four}", rb.want || ""),
+        sub: `build ${groups(state.boundSha, 2).join(" ")}${typed ? " · typed" : micOn() ? " · mic open" : ""}`,
+        wave: typed ? "off" : liveAudio() ? "level" : "still",
+        tap: !typed && !micOn() && !rb.busy && Boolean(Recognition),
+        mono: true,
+      };
+    }
+    case "nomic": return { orb: "listening", label: "Mic blocked", sub: "type instead", wave: "still" };
     default: return null;
   }
 }
 
 function renderFloor() {
   const v = floorView();
-  el.floor.hidden = !v;
-  if (!v) return;
-  if (el.meter.dataset.kind !== v.kind) el.meter.dataset.kind = v.kind;
-  if (el.orbLabel.textContent !== v.label) el.orbLabel.textContent = v.label;
-  if (v.tap) {
-    el.floorBtn.dataset.tap = "";
-    el.floorBtn.tabIndex = 0;
-    el.floorBtn.setAttribute("aria-label", "Microphone is off. Tap to talk");
-  } else {
-    delete el.floorBtn.dataset.tap;
-    el.floorBtn.tabIndex = -1;
-    el.floorBtn.removeAttribute("aria-label");
+  el.floorBtn.hidden = !v;
+  const kind = v ? v.wave : "off";
+  if (el.wave.dataset.kind !== kind) {
+    el.wave.dataset.kind = kind;
+    wave.levels = [];
+    wave.key = "";
+    wave.bars.forEach((b) => { b.className = "q"; b.style.height = ""; });
+  }
+  if (v) {
+    if (el.orb.dataset.state !== v.orb) el.orb.dataset.state = v.orb;
+    setMono(el.orbLabel, v.label);
+    if (el.orbSub.textContent !== v.sub) el.orbSub.textContent = v.sub;
+    el.floorBtn.classList.toggle("rbline", Boolean(v.mono));
+    if (v.tap) {
+      el.floorBtn.dataset.tap = "";
+      el.floorBtn.tabIndex = 0;
+      el.floorBtn.setAttribute("aria-label", "Microphone is off. Tap to talk");
+    } else {
+      delete el.floorBtn.dataset.tap;
+      el.floorBtn.tabIndex = -1;
+      el.floorBtn.removeAttribute("aria-label");
+    }
   }
   renderCountdown();
+  // The openness line shows while the mic is open. Never removed (owner rule), only placed.
+  el.signalsNote.hidden = !(["listening", "nomic", "readback"].includes(state.phase) || (state.phase === "speaking" && state.mode === "live"));
 }
 
 function renderCountdown() {
-  const left = silenceLeft();
-  const show = left != null && OPEN_PHASES.includes(state.phase) && state.phase !== "paged";
-  const text = show ? `holds in ${mmss(Math.ceil(left))}` : "";
+  let text = "";
+  let warn = false;
+  const rb = state.rb;
+  if (state.phase === "readback" && rb && rb.mode !== "typed" && !rb.busy) {
+    const left = readbackLeft();
+    if (left != null) { text = `skips in ${mmss(Math.ceil(left))}`; warn = left < 3; }
+  } else {
+    const left = silenceLeft();
+    if (left != null && OPEN_PHASES.includes(state.phase)) { text = `silence holds in ${mmss(Math.ceil(left))}`; warn = left < 5; }
+  }
   if (el.countdown.textContent !== text) el.countdown.textContent = text;
-  if (show && left < 5) el.countdown.dataset.tone = "amber"; else delete el.countdown.dataset.tone;
+  if (warn) el.countdown.dataset.tone = "amber"; else delete el.countdown.dataset.tone;
+  el.rbSkip.hidden = state.phase !== "readback" || !rb || rb.busy;
+  el.floor.hidden = !text && el.rbSkip.hidden;
 }
 
 /* ---------- ended row ---------- */
 
 function renderEnded() {
   const p = state.phase;
-  const on = ENDED.includes(p);
+  const on = ENDED.includes(p) && p !== "bound";
   el.ended.hidden = !on;
   if (!on) return;
-  let icon = "pause";
-  let text = "Held";
-  let tone = "amber";
-  if (p === "bound" || p === "done") { icon = "check"; text = "Shipping"; tone = "green"; }
-  else if (p === "refused") { icon = "x"; text = "Nothing shipped"; tone = "red"; }
-  else if (p === "closed") {
-    if (state.endKind === "saved") { icon = "check"; text = "Saved"; tone = ""; }
-    else { icon = "pause"; text = "Closed"; tone = ""; }
-  }
-  setIcon(el.endedIcon, icon);
-  el.endedText.textContent = text;
-  if (tone) el.ended.dataset.tone = tone; else delete el.ended.dataset.tone;
+  setIcon(el.endedIcon, "hangup");
+  el.endedText.textContent = state.callStart ? "Call ended" : "Not answered";
   renderTimer();
 }
 
-/* ---------- call timer: from the first tap, frozen when the call ends ---------- */
+/* ---------- call timer: ringing from the page, on call from the first tap, frozen when the call ends ---------- */
 
 function renderTimer() {
   let text = "";
+  const t = performance.now();
   if (state.gate) {
-    if (!state.callStart) text = "waiting";
-    else text = mmss(((state.callEnd || performance.now()) - state.callStart) / 1000);
+    if (ENDED.includes(state.phase) && state.phase !== "bound") {
+      text = state.callStart ? `${mmss(((state.callEnd || t) - state.callStart) / 1000)} ended` : "ended";
+    } else if (state.callStart) text = `${mmss((t - state.callStart) / 1000)} on call`;
+    else if (sandboxRunning()) text = "waiting for the sandbox";
+    else if (state.ringAt) text = `${mmss((t - state.ringAt) / 1000)} ringing`;
   }
   if (el.timer.textContent !== text) el.timer.textContent = text;
-  el.timer.classList.toggle("wait", text === "waiting");
-  const ended = state.callStart ? `ended ${mmss(((state.callEnd || performance.now()) - state.callStart) / 1000)}` : "ended";
+  const ended = state.callStart ? mmss(((state.callEnd || t) - state.callStart) / 1000) : "";
   if (el.endedR.textContent !== ended) el.endedR.textContent = ended;
 }
 
-/* ---------- step strip: Why, Review, Go ---------- */
+/* ---------- request line: why it is held, while it rings ---------- */
 
-function setStep(node, s, label) {
-  if (s) node.dataset.s = s; else delete node.dataset.s;
-  const em = node.querySelector("em");
-  if (em.textContent !== label) em.textContent = label;
-  const words = { now: "current", ok: "passed", no: "refused", "": "pending" };
-  node.setAttribute("aria-label", `${label}: ${words[s || ""]}`);
+function renderReq() {
+  const show = ["paged", "connecting"].includes(state.phase) && Boolean(state.gate) && !sandboxRunning() && !asking();
+  let text = "";
+  if (show) {
+    const g = state.gate;
+    const first = g && Array.isArray(g.findings) && g.findings[0] ? g.findings[0].summary : "";
+    text = String((g && (g.headline || (g.tier && g.tier.reason) || first)) || "").trim().replace(/[.!?]$/, "");
+    text = shortenHashes(text);
+    if (/^[A-Z][a-z]/.test(text)) text = text.charAt(0).toLowerCase() + text.slice(1);
+  }
+  el.req.hidden = !show || !text;
+  if (el.reqText.textContent !== text) el.reqText.textContent = text;
+}
+
+/* ---------- status pane: Step n of 6, the six segments, headline, Now and Next ---------- */
+
+const STEP_NAMES = ["Change", "Checks", "Sandbox", "Call", "Reason", "Go"];
+
+function rollPct() {
+  const r = state.gate && state.gate.rollout;
+  return r && typeof r.percent === "number" ? r.percent : null;
+}
+
+function shortWhy() {
+  switch (state.endKind) {
+    case "silence": return asking() ? "No reason was spoken." : "Silence held it.";
+    case "hold": return state.review === "escalated" ? "Escalated to a second approver." : "You put it on hold.";
+    case "stop": return "You stopped it.";
+    case "saved": return "Your reason is saved.";
+    case "readback": return "The readback did not match.";
+    case "error": return "The gate could not be reached.";
+    default: return "This session is closed.";
+  }
+}
+
+// The status pane for this moment. Step 0 means no step line.
+function phoneView() {
+  const p = state.phase;
+  const g = state.gate;
+  const build = short(state.boundSha || (g && g.artefact_sha256));
+  const rbOn = readbackOn();
+  const goNext = rbOn ? "Then say the last four." : `Then it binds to ${build}.`;
+  if (!g || p === "idle") return { step: 0, h: "Nothing is waiting.", now: "Nothing to do.", next: "It rings when one is held." };
+  if (state.session && state.session.alert_reason === "health_spike" && !ENDED.includes(p)) {
+    return { step: 0, h: "Errors jumped.", now: "The rollout is watched.", next: "Silence rolls it back." };
+  }
+  if (asking() && !ENDED.includes(p)) {
+    return { step: 0, h: "The desk stopped this.", now: "Say why, for the record.", next: "Reason recorded, then held." };
+  }
+  if (sandboxRunning(g) && !ENDED.includes(p)) return { step: 3, h: "Sandbox running.", now: "Held. Tests are running.", next: "It rings you when done." };
+  switch (p) {
+    case "paged": return { step: 4, h: "Needs your voice.", now: "Held. Nothing ships.", next: "Hear why, then answer." };
+    case "connecting": return { step: 4, h: "Connecting.", now: "Opening the call.", next: "The gate says why." };
+    case "speaking":
+      if (state.reviewerPassed) return { step: 6, h: "Say go.", now: "Reason passed.", next: goNext };
+      if (state.review === "asks" || state.floor === "reviewer") return { step: 5, h: "One more question.", now: "Reason not enough yet.", next: "Answer, then say go." };
+      if (!state.listened) return { step: 4, h: "Hear why.", now: "The gate is speaking.", next: "Then you say why." };
+      return { step: 5, h: "Say why.", now: "The gate is speaking.", next: "A reviewer checks it." };
+    case "listening":
+    case "nomic": {
+      const mic = p === "nomic" ? "Mic blocked. Type instead." : "Listening to you.";
+      if (state.reviewerPassed) return { step: 6, h: "Say go.", now: p === "nomic" ? mic : "Reason passed.", next: goNext };
+      if (state.review === "asks") return { step: 5, h: "One more question.", now: p === "nomic" ? mic : "Reason not enough yet.", next: "Answer, then say go." };
+      return { step: 5, h: "Say why.", now: mic, next: "A reviewer checks it." };
+    }
+    case "checking":
+      if (state.reviewerPassed) return { step: 6, h: "Checking.", now: "The gate is checking.", next: goNext };
+      return { step: 5, h: "Checking your reason.", now: "Reviewer is checking.", next: "Pass: you can say go." };
+    case "readback": return { step: 6, h: "Say the last four.", now: "Your go was heard.", next: `It binds to ${build}.` };
+    case "bound": return { step: 6, h: "Approved for this build.", now: "Hashing the build again.", next: "Same bytes: rollout starts." };
+    case "done": {
+      const pct = rollPct();
+      return { step: 6, end: true, h: "Same bytes.", now: pct != null ? `Rollout started at ${pct}%.` : "Rollout started.", next: "Wider only by your voice." };
+    }
+    case "refused": return { step: 6, end: true, bad: true, h: "Nothing shipped.", now: state.refusedNow || "The build changed after your yes.", next: "The desk starts a new one." };
+    case "held":
+    case "closed":
+      return { step: state.stepMax || 4, end: true, h: state.endKind === "saved" ? "Reason saved." : "Nothing ships.", now: shortWhy(), next: "The desk can start again." };
+    default: return { step: 0, h: "", now: "", next: "" };
+  }
+}
+
+function setText(node, text) { if (node.textContent !== text) node.textContent = text; }
+
+// Build ids and the readback four in Geist Mono with a slashed zero, so "c0fe" never reads as a letter O.
+const HEXY = /\b(?=[0-9a-f]*\d)[0-9a-f]{4,12}\b/g;
+function setMono(node, text) {
+  if (node.dataset.text === text) return;
+  node.dataset.text = text;
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(HEXY)) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const code = document.createElement("span");
+    code.className = "mono";
+    code.textContent = m[0];
+    parts.push(code);
+    last = m.index + m[0].length;
+  }
+  parts.push(text.slice(last));
+  node.replaceChildren(...parts);
 }
 
 function renderSteps() {
-  const g = state.gate;
-  const status = (g && g.status) || "";
-  const hide = !g || state.phase === "idle" || asking() || ["stopped", "paused"].includes(status)
-    || (state.session && state.session.alert_reason === "health_spike");
-  el.steprow.hidden = hide;
+  const v = phoneView();
+  if (v.step && !v.end) state.stepMax = Math.max(state.stepMax || 0, v.step);
+  const step = v.step;
+  el.stepline.hidden = !step;
+  if (step) {
+    setText(el.stepNo, `Step ${step} of 6`);
+    setText(el.stepName, `${STEP_NAMES[step - 1]}${v.end ? " · ended" : ""}`);
+    const box = state.gate && state.gate.sandbox;
+    const noSandbox = !(box && box.state);
+    [...el.segs.children].forEach((seg, i) => {
+      const n = i + 1;
+      let c = "";
+      if (n < step) c = n === 3 && noSandbox ? "dash" : "ok";
+      else if (n === step) c = v.end ? (v.bad ? "no" : state.phase === "done" ? "ok" : "now") : "now";
+      if (seg.className !== c) seg.className = c;
+    });
+  }
+  setText(el.headline, v.h);
+  el.nn.hidden = !v.now && !v.next;
+  setMono(el.nowLine, v.now);
+  setMono(el.nextLine, v.next);
+  // One live line for screen readers on the word: "Step 4 of 6, Call. Held."
+  const word = flapWord ? capFirst(flapWord.toLowerCase()) : "";
+  el.flap.setAttribute("aria-label", step ? `Step ${step} of 6, ${STEP_NAMES[step - 1]}. ${word}.` : `Gate state ${flapWord}`);
   renderCert();
-  if (hide) return;
-  const p = state.phase;
-  const checkingReason = p === "checking" && expectingReason();
-  const whyDone = state.reasonSent || state.reviewerPassed || state.review !== "" || checkingReason;
-  setStep(el.stepWhy, whyDone ? "ok" : "now", "Why");
-  let rv = "";
-  let rvLabel = "Review";
-  if (state.reviewerPassed) rv = "ok";
-  else if (state.review === "escalated") { rv = "no"; rvLabel = "Escalated"; }
-  else if (state.review === "asks") { rv = "now"; rvLabel = "Review asks"; }
-  else if (checkingReason || state.reasonSent) rv = "now";
-  setStep(el.stepReview, rv, rvLabel);
-  let go = "";
-  if (p === "bound" || p === "done") go = "ok";
-  else if (p === "refused") go = "no";
-  else if (state.reviewerPassed) go = "now";
-  setStep(el.stepGo, go, "Go");
 }
 
-// A bare go is not a new screen: the Why bar pulses once, a red snackbar says why.
+// A bare go is not a new screen: the current segment pulses once, a red snackbar says why.
 function bareGoRefused() {
   toast(copy("bareGo"), "red");
   buzz(30);
-  el.stepWhy.classList.remove("pulse");
-  void el.stepWhy.offsetWidth;
-  el.stepWhy.classList.add("pulse");
+  el.segs.classList.remove("pulse");
+  void el.segs.offsetWidth;
+  el.segs.classList.add("pulse");
 }
 
 /* ---------- captions: the speaker with the floor is the hero ---------- */
@@ -426,9 +608,13 @@ function takeFloor(who) {
   if (outgoing) {
     const label = state.floor === "you" ? "You" : state.floor === "reviewer" ? "Reviewer" : "Gate";
     const last = state.history[state.history.length - 1];
-    if (!last || last.text !== outgoing) state.history.push({ label, text: outgoing });
+    const ms = state.floor === "you" ? turnSub() : turnSub(latencyText());
+    if (!last || last.text !== outgoing) state.history.push({ label, text: outgoing, ms });
     if (state.history.length > 2) state.history.shift();
   }
+  // A new speaker is a new turn. The gate's line takes the next measured first-audio time, if one comes.
+  if (who !== "you" || state.floor !== "you") state.turnNo++;
+  if (who !== "you") state.latAt = latencies().length;
   if (state.floor === "you") { state.youText = ""; state.youTag = ""; el.youFinal.textContent = ""; el.youInterim.textContent = ""; }
   state.floor = who;
   el.captions.dataset.floor = who;
@@ -444,12 +630,17 @@ function renderHistory() {
     if (!item) { node.textContent = ""; return; }
     const b = document.createElement("b");
     b.textContent = item.label;
-    node.replaceChildren(b, ` · ${item.text}`);
+    const parts = [b];
+    if (item.ms) { const m = document.createElement("span"); m.className = "ms"; m.textContent = ` ${item.ms}`; parts.push(m); }
+    parts.push(document.createElement("br"), item.text);
+    node.replaceChildren(...parts);
   });
 }
 
 function clearCaptions() {
   state.history = [];
+  state.turnNo = 0;
+  state.latAt = -1;
   state.floor = "gate";
   state.gateText = "";
   state.youText = "";
@@ -516,6 +707,8 @@ function renderHeroes() {
   const you = state.floor === "you";
   el.youLine.hidden = !you;
   el.gateLine.hidden = you || !state.gateText;
+  // Captions are bottom anchored: the newest line stays in view when the list is taller than the room.
+  el.captions.scrollTop = el.captions.scrollHeight;
 }
 
 function gateVoice() {
@@ -527,19 +720,34 @@ function reviewerChip() {
   return label.slice(0, 26);
 }
 
+// Measured first-audio times from the Live relay, one per finished turn. Empty under browser speech.
+function latencies() {
+  const l = state.gate && state.gate.live && state.gate.live.turn_latency_ms;
+  return Array.isArray(l) ? l : [];
+}
+// The first-audio time that belongs to the gate line now showing, or "not measured".
+function latencyText() {
+  const l = latencies();
+  const v = state.latAt >= 0 ? l[state.latAt] : undefined;
+  return typeof v === "number" ? `first audio ${Math.round(v)} ms` : "not measured";
+}
+
 function renderWho() {
-  const quiet = ["idle", "paged", "connecting", ...ENDED].includes(state.phase);
+  const quiet = ["idle", "connecting", ...ENDED].includes(state.phase);
   const f = state.floor;
   const hasText = f === "you" ? Boolean(state.youText) : Boolean(state.gateText);
   el.who.hidden = quiet || !hasText;
   if (el.who.hidden) return;
   let name = "Gate";
   let chip = gateVoice();
+  if (state.phase === "paged") { name = "What the gate will say"; chip = ""; }
   if (f === "reviewer") { name = "Reviewer"; chip = reviewerChip(); }
   if (f === "you") { name = "You"; chip = state.youTag; }
   el.whoName.textContent = name;
   el.whoChip.hidden = !chip;
   el.whoChip.textContent = chip;
+  const ms = state.phase === "paged" ? "" : f === "you" ? turnSub() : turnSub(latencyText());
+  if (el.whoMs.textContent !== ms) el.whoMs.textContent = ms;
 }
 
 function setSub(text) {
@@ -565,54 +773,116 @@ function hideToast() {
   state.toastTimer = setTimeout(() => { el.toast.hidden = true; }, 170);
 }
 
-/* ---------- receipt card: one box for bound and refused ---------- */
+/* ---------- receipt: "Ship Gate check". Said yes to, Build now, the compare mark, then the evidence rows ---------- */
 
-function hashGroups(node, sha, against = "") {
-  const s = short(sha);
-  const groups = [s.slice(0, 4), s.slice(4, 8)];
-  const other = short(against);
-  const diff = Boolean(other) && other !== s;
-  node.classList.toggle("diff", diff);
-  node.replaceChildren(...groups.map((g, i) => {
-    const u = document.createElement("u");
-    u.textContent = g;
-    if (diff && other.slice(i * 4, i * 4 + 4) === g) u.className = "same";
-    return u;
-  }));
-  node.setAttribute("aria-label", s.split("").join(" "));
+// The digest in groups of four, mono with a slashed zero. Never draws a hash the backend did not send.
+function groups(sha, n = 3) {
+  const s = String(sha || "").toLowerCase().replace(/^sha256:/, "").slice(0, n * 4);
+  const out = [];
+  for (let i = 0; i < s.length; i += 4) out.push(s.slice(i, i + 4));
+  return out;
 }
 
-// kind: "bound" | "changed" | "refused". Never draws a hash the backend did not send.
+function hashGroups(node, sha, against = "") {
+  const mine = groups(sha);
+  const other = groups(against);
+  const diff = other.length > 0 && other.join("") !== mine.join("");
+  node.classList.toggle("diff", diff);
+  node.replaceChildren(...mine.map((g, i) => {
+    const u = document.createElement("u");
+    u.textContent = g;
+    if (diff && other[i] === g) u.className = "same";
+    return u;
+  }));
+  node.setAttribute("aria-label", mine.join("").split("").join(" "));
+}
+
+function evRow(label, value) {
+  const dt = document.createElement("dt");
+  dt.textContent = label;
+  const dd = document.createElement("dd");
+  dd.textContent = value || "not measured";
+  return [dt, dd];
+}
+
+function median(list) {
+  const a = [...list].sort((x, y) => x - y);
+  if (!a.length) return null;
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+function readbackRow() {
+  if (!readbackOn()) return "off";
+  const rb = state.rb;
+  const r = (rb && rb.result) || "";
+  const four = (rb && rb.want) || "";
+  if (r === "matched") return `${four} · matched${rb.unrecorded ? " · not on the record" : ""}`;
+  if (r === "mismatch") return `${four} · did not match`;
+  return "not given";
+}
+
+function renderEvidence(kind, reason = "") {
+  const rows = [evRow("Readback", readbackRow())];
+  if (kind !== "bound") rows.push(evRow("Why", reason || "not given"));
+  rows.push(evRow("Cloud Logging entry", state.outcome.log || "not measured"));
+  if (kind === "bound") {
+    const l = latencies();
+    const m = median(l);
+    rows.push(evRow("Voice turn, median", m != null ? `${Math.round(m)} ms · n ${l.length}` : "not measured"));
+    rows.push(evRow("Cost of this decision", state.outcome.cost || "not measured"));
+  } else rows.push(evRow("Shipped", "nothing"));
+  el.ev.replaceChildren(...rows.flat());
+}
+
+// The Cloud Logging insertId and the measured cost for this gate, when there are any. Read only.
+async function loadOutcomeFacts(kind, reason) {
+  const gid = state.gateId;
+  if (!gid) return;
+  try {
+    const v = await api(`/api/v1/gates/${gid}/audit-verify`);
+    const sink = v.ok && v.body && v.body.sink;
+    if (sink && sink.sink === "off") state.outcome.log = "off";
+    else if (sink && sink.integrated && Array.isArray(sink.insert_ids) && sink.insert_ids.length) state.outcome.log = String(sink.insert_ids[sink.insert_ids.length - 1]).slice(0, 10);
+  } catch { /* stays not measured */ }
+  try {
+    const c = await api("/api/v1/cost");
+    const rows = c.ok && c.body && c.body.per_decision && Array.isArray(c.body.per_decision.gates) ? c.body.per_decision.gates : [];
+    const mine = rows.find((r) => r.gate_id === gid);
+    if (mine && typeof mine.usd === "number") state.outcome.cost = `$${mine.usd < 0.0001 ? mine.usd.toPrecision(2) : mine.usd.toFixed(4)}`;
+  } catch { /* stays not measured */ }
+  if (gid === state.gateId && !el.receipt.hidden) renderEvidence(kind, reason);
+}
+
+// kind: "bound" | "changed" | "refused".
 function showReceipt(kind, { said = "", now = "", status = 0, reason = "" } = {}) {
   const r = el.receipt;
   r.dataset.tone = kind === "bound" ? "green" : "red";
   const delay = Math.max(0, flapDoneAt - performance.now()) + 120;
   r.style.setProperty("--receipt-delay", reduceMotion.matches ? "0ms" : `${Math.round(delay)}ms`);
-  const rowSaid = el.saidHash.parentElement;
-  if (kind === "refused") {
-    rowSaid.className = "rrow reason";
-    rowSaid.firstElementChild.textContent = capFirst(reason.replace(/\.$/, "")) + ".";
-    el.saidHash.hidden = true;
-    el.nowRow.hidden = true;
-  } else {
-    rowSaid.className = "rrow";
-    rowSaid.firstElementChild.textContent = "You said yes to";
-    el.saidHash.hidden = !said;
-    if (said) hashGroups(el.saidHash, said);
-    el.nowRow.hidden = !now;
-    if (now) hashGroups(el.nowHash, now, kind === "changed" ? said : "");
-  }
-  let foot = clock();
-  if (kind === "bound" && now && now === said) foot += " · same bytes";
-  if (kind === "changed") foot += ` · ${status === 409 ? "409 " : ""}hash mismatch`;
-  el.rfootL.textContent = foot;
+  const same = kind === "bound" && now && now === said;
+  const changed = kind === "changed" && now && said && now !== said;
+  el.saidRow.hidden = !said || kind === "refused";
+  if (said) hashGroups(el.saidHash, said);
+  el.nowRow.hidden = !now || kind === "refused";
+  if (now) hashGroups(el.nowHash, now, kind === "changed" ? said : "");
+  el.cmp.hidden = el.saidRow.hidden || el.nowRow.hidden;
+  el.cmp.dataset.tone = changed ? "red" : "green";
+  setIcon(el.cmpIcon, changed ? "ne" : "eq");
+  el.rreason.hidden = kind !== "refused";
+  if (kind === "refused") el.rreason.textContent = `${capFirst(reason.replace(/\.$/, ""))}.`;
+  el.rtag.textContent = same ? "same bytes" : changed ? `${status === 409 ? "409 " : ""}hash mismatch` : kind === "bound" ? "" : "refused";
+  el.rfootL.textContent = clock();
   el.rfootR.replaceChildren();
   if (kind === "bound") {
     const chip = certChip();
     if (chip) el.rfootR.appendChild(chip);
-  } else el.rfootR.textContent = "Ship Gate check";
+  }
+  const why = kind === "changed" ? "the build changed after your yes" : reason;
+  renderEvidence(kind === "bound" ? "bound" : "refused", why);
   r.hidden = false;
   renderSandbox();
+  if (kind !== "bound" || now) loadOutcomeFacts(kind === "bound" ? "bound" : "refused", why);
   // Restart the entrance.
   r.style.animation = "none";
   void r.offsetWidth;
@@ -693,8 +963,8 @@ function certChip() {
 // Certainty band from the transparent rule, shown only after a reason was checked.
 function renderCert() {
   const band = certBand();
-  const show = Boolean(state.gate) && Boolean(band) && !el.steprow.hidden
-    && !["bound", "done", "refused"].includes(state.phase) && state.reviewerPassed;
+  const show = Boolean(state.gate) && Boolean(band) && !el.stepline.hidden
+    && !ENDED.includes(state.phase) && state.reviewerPassed;
   el.certChip.hidden = !show;
   if (show) fillCert(el.certChip, el.certText, band);
 }
@@ -907,6 +1177,7 @@ function silenceLeft() {
 }
 
 function tickSilence() {
+  tickReadback();
   renderFloor();
   const left = silenceLeft();
   const open = OPEN_PHASES.includes(state.phase);
@@ -1074,7 +1345,8 @@ function noMic(line) {
   state.turnOpen = false;
   toast(line, "amber");
   setPhase("nomic");
-  if (HARNESS) { el.typed.hidden = false; }
+  el.typed.hidden = false; // no mic: the typed answer opens by itself
+  renderKbd();
 }
 
 function startListening() {
@@ -1102,10 +1374,17 @@ function openRecognition() {
   rec.onspeechstart = () => mark("t2_owner_speech_starts_ns");
   rec.onresult = (event) => {
     let interim = "";
+    let gotFinal = false;
     for (let i = event.resultIndex; i < event.results.length; i++) {
       const r = event.results[i];
-      if (r.isFinal) finalText += r[0].transcript;
+      if (r.isFinal) { finalText += r[0].transcript; gotFinal = true; }
       else interim += r[0].transcript;
+    }
+    if (state.phase === "readback") {
+      // Digits for the readback, not a decision. Nothing here goes to the utterance route.
+      setYou(finalText.trim(), interim.trim());
+      onReadbackSpeech(`${finalText} ${interim}`, gotFinal);
+      return;
     }
     setYou(finalText.trim(), interim.trim());
     const t = performance.now();
@@ -1138,12 +1417,14 @@ function openRecognition() {
   };
   rec.onend = () => {
     if (state.rec === rec) { state.rec = null; state.recEndedAt = performance.now(); }
-    if (!state.turnOpen || state.phase !== "listening") { renderFloor(); return; }
+    const listening = state.phase === "listening" || (state.phase === "readback" && state.rb && !state.rb.busy);
+    if (!state.turnOpen || !listening) { renderFloor(); return; }
     state.restarts++;
     // Give up after many empty restarts. The floor then says "Tap to talk", never a false "Listening".
     if (state.restarts > 40) { state.turnOpen = false; renderFloor(); return; }
     setTimeout(() => {
-      if (state.turnOpen && state.phase === "listening" && !state.rec) openRecognition();
+      const still = state.phase === "listening" || (state.phase === "readback" && state.rb && !state.rb.busy);
+      if (state.turnOpen && still && !state.rec) openRecognition();
     }, 200);
   };
   state.rec = rec;
@@ -1168,6 +1449,9 @@ function normalise(text) {
 
 async function handleUtterance(heard, tag, timing = null) {
   if (!state.sessionId) return;
+  state.lastTag = tag;
+  // A typed answer answers the call too: the timer reads "on call" from here.
+  if (!state.callStart && tag === "typed") state.callStart = performance.now();
   stopListening();
   setYou(heard, "", tag);
   setPhase("checking");
@@ -1236,6 +1520,12 @@ async function onReply(r) {
     return;
   }
 
+  if (intent === "go" && r.accepted && readbackOn()) {
+    // Go bound. Before the release call, the approver says the last four of the build (extra proof only).
+    startReadback();
+    return;
+  }
+
   if ((intent === "go" || intent === "widen") && r.accepted) {
     bound();
     await callTool(intent === "go" ? "ship" : "widen");
@@ -1296,6 +1586,8 @@ async function refuse(reason, r = {}, status = 0) {
   flapFromGate();
   buzz([60, 60, 140]);
   const changed = /hash|changed|digest|mismatch|match/i.test(reason);
+  state.refusedNow = changed ? "The build changed after your yes." : `${capFirst(String(reason).replace(/\.$/, ""))}.`;
+  renderSteps();
   const said = r.bound || state.boundSha;
   let now = r.recomputed || "";
   if (changed && !now) {
@@ -1337,6 +1629,293 @@ async function callTool(path) {
   return refuse(String(b.reason || `status ${res.status}`), b, res.status);
 }
 
+/* ---------- digest readback (flag: readback_enabled in /api/v1/health, SHIPGATE_READBACK=1 on the server) ----------
+   After an accepted go: "Say the last four of the build: c0fe" (characters 5 to 8 of the digest, the end of the
+   8-character build id shown everywhere). Four boxes fill as each expected character is heard.
+   Extra proof for people only. A match ships nothing by itself: the release call still makes the server re-hash
+   the bytes. Skip or 6 s of silence: it goes on, marked "not given". A wrong try clears the boxes once; a second
+   wrong try holds (the server closes the session) and the release call is not made. Typed path: four boxes, then
+   slide to confirm. Voice never uses the slider. */
+
+const READBACK_QUIET_MS = 6000;
+
+function readbackOn() {
+  return Boolean(state.health && state.health.readback_enabled === true && digest4());
+}
+
+function digest4() {
+  const d = String(state.boundSha || (state.gate && state.gate.artefact_sha256) || "").toLowerCase().replace(/^sha256:/, "");
+  return /^[0-9a-f]{8}/.test(d) ? d.slice(4, 8) : "";
+}
+
+const SPOKEN_CHAR = {
+  zero: "0", oh: "0", o: "0", nought: "0", null: "0", one: "1", won: "1", two: "2", three: "3", tree: "3",
+  four: "4", five: "5", six: "6", seven: "7", eight: "8", ate: "8", nine: "9",
+  a: "a", ay: "a", b: "b", bee: "b", c: "c", see: "c", sea: "c", d: "d", dee: "d", 
+  e: "e", ee: "e", f: "f", ef: "f", eff: "f",
+  // Hinglish digits
+  shunya: "0", ek: "1", do: "2", teen: "3", char: "4", chaar: "4", paanch: "5", panch: "5", chhe: "6", chah: "6", che: "6",
+  saat: "7", aath: "8", nau: "9",
+  "शून्य": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पांच": "5", "पाँच": "5", "छह": "6", "छः": "6", "सात": "7", "आठ": "8", "नौ": "9",
+  "सी": "c", "ई": "e", "एफ": "f", "डी": "d", "बी": "b", "ए": "a",
+};
+const DEV_DIGITS = "०१२३४५६७८९";
+
+// Recognised speech to a list of hex characters. "c, zero, f, e", "see oh ef ee", "C0FE", "सी शून्य एफ ई".
+function heardChars(text) {
+  const out = [];
+  const raw = String(text || "").toLowerCase().replace(/[०-९]/g, (d) => String(DEV_DIGITS.indexOf(d)));
+  for (const token of raw.split(/[\s,.;:!?\-–—/]+/).filter(Boolean)) {
+    if (token === "skip" || token === "chhodo") { out.push("skip"); continue; }
+    if (SPOKEN_CHAR[token]) { out.push(SPOKEN_CHAR[token]); continue; }
+    if (/^[0-9a-f]{1,8}$/.test(token)) { out.push(...token.split("")); continue; }
+    // Anything else ("the", "build", "is") is filler, not a wrong character.
+  }
+  return out;
+}
+
+function startReadback(tag = state.lastTag) {
+  const want = digest4();
+  stopListening();
+  cancelSpeech();
+  if (state.mode === "live") {
+    // Gemini does not know this step. Close Live; the phone listens with the browser recogniser, labelled as such.
+    endLive("readback");
+    state.mode = "browser";
+    live.model = "";
+    renderVoiceMode();
+  }
+  const typed = tag === "typed" || !Recognition || state.micDenied;
+  state.rb = { want, got: 0, misses: 0, mode: typed ? "typed" : "spoken", prior: [], quietAt: 0, result: "", busy: false, unrecorded: false };
+  setPhase("readback");
+  flapFromGate();
+  buzz(30);
+  const show = copy("readbackShow").replace("{four}", want);
+  if (typed) {
+    setGateLine(show);
+    openTypedReadback();
+    return;
+  }
+  const say = copy("readbackSay").replace("{spelled}", spell(want));
+  setGateLine(show);
+  if (!voiceOut.available() || !state.unlocked) { listenReadback(); return; }
+  const token = ++state.speakToken;
+  try {
+    voiceOut.speak(say, LANGS[state.lang].say, {
+      onend: () => { if (token !== state.speakToken || state.phase !== "readback") return; state.speakToken++; listenReadback(); },
+    });
+  } catch { listenReadback(); }
+}
+
+function spell(four) {
+  return four.split("").map((c) => (c === "0" ? (state.lang === "hi" ? "shunya" : "zero") : c)).join(", ");
+}
+
+function listenReadback() {
+  const rb = state.rb;
+  if (!rb || state.phase !== "readback" || rb.mode !== "spoken") return;
+  rb.quietAt = performance.now();
+  state.turnOpen = true;
+  state.restarts = 0;
+  setYou("", "");
+  openRecognition();
+  renderFloor();
+}
+
+function readbackLeft() {
+  const rb = state.rb;
+  if (!rb || !rb.quietAt) return null;
+  return Math.max(0, (READBACK_QUIET_MS - (performance.now() - rb.quietAt)) / 1000);
+}
+
+function tickReadback() {
+  const rb = state.rb;
+  if (state.phase !== "readback" || !rb || rb.busy || rb.mode !== "spoken") return;
+  const left = readbackLeft();
+  if (left != null && left <= 0) finishReadback("not_given");
+}
+
+// One recogniser result during the readback. Interim results fill boxes; only a final result can count as wrong.
+function onReadbackSpeech(text, isFinal) {
+  const rb = state.rb;
+  if (!rb || rb.busy) return;
+  const chars = heardChars(text);
+  if (chars.includes("skip")) { finishReadback("not_given"); return; }
+  if (chars.length) rb.quietAt = performance.now();
+  const all = [...rb.prior, ...chars];
+  let m = 0;
+  while (m < 4 && m < all.length && all[m] === rb.want[m]) m++;
+  if (m !== rb.got) { rb.got = m; renderReadback(); if (m) buzz(10); }
+  if (m === 4) { finishReadback("matched", all.slice(0, 4).join("")); return; }
+  if (!isFinal) return;
+  if (all.length > m) { readbackWrong(all.slice(0, 4).join("")); return; }
+  rb.prior = all; // a pause between characters: keep what was heard
+}
+
+async function readbackWrong(heard) {
+  const rb = state.rb;
+  rb.misses++;
+  rb.busy = true;
+  stopListening();
+  renderPrimary();
+  renderReadback();
+  const res = await postReadback(heard, rb.mode);
+  if (state.rb !== rb || state.phase !== "readback") return;
+  const held = res.ok ? Boolean(res.body && res.body.held) : rb.misses >= 2;
+  if (held || rb.misses >= 2) {
+    rb.result = "mismatch";
+    state.endKind = "readback";
+    setPhase("held");
+    flapFromGate();
+    buzz([60, 60, 140]);
+    toast("Held. The readback did not match twice.", "red");
+    speakThenListen(copy("readbackHeld"), { listen: false });
+    refreshGate();
+    return;
+  }
+  rb.busy = false;
+  rb.got = 0;
+  rb.prior = [];
+  renderPrimary();
+  renderReadback();
+  toast("That is not this build. One more try.", "amber");
+  buzz(30);
+  if (rb.mode === "typed") { clearTypedBoxes(); setGateLine(copy("readbackAgain")); return; }
+  setGateLine(copy("readbackAgain"));
+  if (!voiceOut.available() || !state.unlocked) { listenReadback(); return; }
+  const token = ++state.speakToken;
+  voiceOut.speak(copy("readbackAgain"), LANGS[state.lang].say, {
+    onend: () => { if (token !== state.speakToken || state.phase !== "readback") return; state.speakToken++; listenReadback(); },
+  });
+}
+
+function postReadback(digits, mode) {
+  return api(`/api/v1/voice/${state.sessionId}/readback`, {
+    method: "POST",
+    body: JSON.stringify({ digits, mode }),
+  }).catch(() => ({ ok: false, status: 0, body: null }));
+}
+
+// Matched or skipped: record it, then the usual release call, which re-hashes the bytes on the server.
+async function finishReadback(result, heard = "") {
+  const rb = state.rb;
+  if (!rb || rb.busy) return;
+  rb.busy = true;
+  stopListening();
+  cancelSpeech();
+  renderPrimary();
+  renderReadback();
+  const res = await postReadback(result === "matched" ? heard : "", rb.mode);
+  if (state.rb !== rb || state.phase !== "readback") return;
+  if (res.ok && res.body && result === "matched" && res.body.ok !== true) {
+    // The server disagrees with what the phone heard. Its digest wins.
+    rb.busy = false;
+    rb.misses = Math.max(0, rb.misses);
+    readbackWrong(heard);
+    return;
+  }
+  if (res.ok && res.body && res.body.held) {
+    rb.result = "mismatch";
+    state.endKind = "readback";
+    setPhase("held");
+    flapFromGate();
+    refreshGate();
+    return;
+  }
+  rb.result = result;
+  rb.unrecorded = !res.ok;
+  if (result === "not_given") toast(copy("readbackSkip"));
+  else setGateLine(copy("readbackMatched"));
+  bound();
+  await callTool("ship");
+}
+
+function renderReadback() {
+  const rb = state.rb;
+  const on = state.phase === "readback" && Boolean(rb);
+  el.rb.hidden = !on;
+  if (!on) return;
+  const typed = rb.mode === "typed";
+  el.rbBoxes.hidden = typed;
+  el.rbTyped.hidden = !typed;
+  if (!typed) {
+    [...el.rbBoxes.querySelectorAll("i")].forEach((box, i) => {
+      const filled = i < rb.got;
+      const c = filled ? "f" : i === rb.got && !rb.busy ? "c" : "";
+      if (box.className !== c) box.className = c;
+      const t = filled ? rb.want[i] : "";
+      if (box.textContent !== t) box.textContent = t;
+    });
+    el.rbBoxes.setAttribute("aria-label", `Last four of the build, ${rb.got} of 4 heard`);
+  }
+  renderCountdown();
+}
+
+function leaveReadback() {
+  if (state.rb) state.rb.quietAt = 0;
+  el.rb.hidden = true;
+}
+
+/* typed readback: four boxes, then slide to confirm (or Enter on Confirm) */
+
+const rbInputs = () => [...el.rbTyped.querySelectorAll(".rbin")];
+
+function openTypedReadback() {
+  clearTypedBoxes();
+  renderReadback();
+  const first = rbInputs()[0];
+  if (first && !HARNESS) first.focus();
+}
+
+function clearTypedBoxes() {
+  rbInputs().forEach((i) => { i.value = ""; i.classList.remove("f"); });
+  syncSlide();
+}
+
+function typedDigits() {
+  return rbInputs().map((i) => i.value.toLowerCase()).join("");
+}
+
+function syncSlide() {
+  const ready = /^[0-9a-f]{4}$/.test(typedDigits()) && state.rb && !state.rb.busy;
+  el.slider.disabled = !ready;
+  el.rbConfirm.disabled = !ready;
+  if (!ready) el.slider.value = "0";
+  el.slider.style.setProperty("--fill", `${el.slider.value}%`);
+  el.slideText.textContent = ready ? "Slide to confirm this build" : "Type the four first";
+}
+
+rbInputs().forEach((input, i, all) => {
+  input.addEventListener("input", () => {
+    input.value = input.value.replace(/[^0-9a-fA-F]/g, "").slice(-1).toLowerCase();
+    input.classList.toggle("f", Boolean(input.value));
+    if (input.value && all[i + 1]) all[i + 1].focus();
+    syncSlide();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Backspace" && !input.value && all[i - 1]) all[i - 1].focus();
+  });
+});
+
+function confirmTyped() {
+  const rb = state.rb;
+  if (!rb || rb.busy || state.phase !== "readback") return;
+  const d = typedDigits();
+  if (!/^[0-9a-f]{4}$/.test(d)) return;
+  if (d === rb.want) { rb.got = 4; finishReadback("matched", d); }
+  else readbackWrong(d);
+}
+
+el.slider.addEventListener("input", () => {
+  el.slider.style.setProperty("--fill", `${el.slider.value}%`);
+  if (Number(el.slider.value) >= 96) { el.slider.value = "100"; confirmTyped(); }
+});
+el.slider.addEventListener("change", () => {
+  if (Number(el.slider.value) < 96) { el.slider.value = "0"; el.slider.style.setProperty("--fill", "0%"); }
+});
+el.rbTyped.addEventListener("submit", (e) => { e.preventDefault(); confirmTyped(); });
+el.rbSkip.addEventListener("click", () => finishReadback("not_given"));
+
 /* ---------- voice socket helpers ---------- */
 
 function promptText() {
@@ -1366,6 +1945,39 @@ function sendStopSpeaking() {
   if (!state.sessionId) return;
   if (wsSend({ type: "stop_speaking", client_ts_ns: nowNs() })) return;
   api(`/api/v1/voice/${state.sessionId}/stop-speaking`, { method: "POST" }).catch(() => {});
+}
+
+/* ---------- waveform: 52 bars under the captions, fed by the real audio level (Live only) ----------
+   Spoken part left to right, the part not yet spoken is faint dots. Browser speech gives no level: a still meter.
+   Reduced motion: one still level meter (the first n bars lit), no history. */
+
+const WAVE_BARS = 52;
+const wave = { levels: [], key: "", bars: [] };
+(() => {
+  for (let i = 0; i < WAVE_BARS; i++) wave.bars.push(document.createElement("i"));
+  el.wave.replaceChildren(...wave.bars);
+})();
+
+function feedLevel(level) {
+  const v = Math.max(0, Math.min(1, level || 0));
+  el.orb.style.setProperty("--level", v.toFixed(2));
+  if (el.wave.dataset.kind !== "level") return;
+  // A new speaker or a new step starts a fresh line.
+  const key = `${state.phase}:${state.floor}:${state.turnNo}`;
+  if (key !== wave.key) { wave.key = key; wave.levels = []; }
+  if (reduceMotion.matches) {
+    const lit = Math.round(v * WAVE_BARS);
+    wave.bars.forEach((b, i) => { b.className = i < lit ? "" : "q"; b.style.height = i < lit ? "55%" : ""; });
+    return;
+  }
+  wave.levels.push(v);
+  if (wave.levels.length > WAVE_BARS) wave.levels.shift();
+  wave.bars.forEach((b, i) => {
+    const l = wave.levels[i];
+    if (l == null) { if (b.className !== "q") { b.className = "q"; b.style.height = ""; } return; }
+    b.className = "";
+    b.style.height = `${Math.round(12 + l * 88)}%`;
+  });
 }
 
 /* ---------- Gemini Live (server relay) ----------
@@ -1458,7 +2070,7 @@ async function startLive() {
     live.ctx = ctx;
     ctx.resume().catch(() => {});
   } catch {
-    return fallbackToBrowser("Gemini Live failed. Still held.");
+    return fallbackToBrowser("Gemini Live failed. Browser voice now.");
   }
   let stream;
   try {
@@ -1485,7 +2097,7 @@ async function startLive() {
     live.outGain.connect(live.analyser);
     live.analyser.connect(ctx.destination);
   } catch {
-    return fallbackToBrowser("Gemini Live failed. Still held.");
+    return fallbackToBrowser("Gemini Live failed. Browser voice now.");
   }
   if (sid !== state.sessionId) return endLive("moved");
   openLiveSocket(sid);
@@ -1551,13 +2163,14 @@ function onLiveMessage(m) {
       fallbackToBrowser("Gemini Live is off. Still held.");
       break;
     case "error":
-      if (m.code === "cap") fallbackToBrowser("Live voice limit reached. Still held.");
-      else fallbackToBrowser("Gemini Live failed. Still held.");
+      if (m.code === "cap") fallbackToBrowser("Voice cap reached. Type instead.", true);
+      else fallbackToBrowser("Gemini Live failed. Browser voice now.");
       break;
     case "closed":
       if (m.reason === "end") break;
       if (OPEN_PHASES.includes(state.phase)) {
-        fallbackToBrowser(m.reason === "time cap" ? "Live voice limit reached. Still held." : "Gemini Live closed. Still held.");
+        if (m.reason === "time cap") fallbackToBrowser("Voice cap reached. Type instead.", true);
+        else fallbackToBrowser("Gemini Live closed. Still held.");
       } else endLive("closed");
       break;
     default:
@@ -1609,9 +2222,9 @@ function liveTick() {
     live.outLevel = Math.min(1, Math.sqrt(sq / buf.length) * 5);
   } else live.outLevel = 0;
   if (live.gateSpoke && !playing && performance.now() - live.lastAudioAt > TURN_GAP_MS) onGateTurnEnd();
-  if (state.phase !== "speaking" && state.phase !== "listening") return;
+  if (!["speaking", "listening", "readback"].includes(state.phase)) return;
   const level = state.phase === "speaking" ? live.outLevel : live.inLevel;
-  el.meter.style.setProperty("--level", level.toFixed(2));
+  feedLevel(level);
 }
 
 function onGateTurnEnd() {
@@ -1713,6 +2326,7 @@ function onLiveTool(m) {
   if (name === "say_go") {
     // The model cannot ship. The phone asks the ship tool, which re-hashes the bytes, exactly as in browser mode.
     if (!state.reviewerPassed) { state.reviewerPassed = true; state.review = "passed"; }
+    if (readbackOn()) { startReadback("live"); return; }
     bound();
     endLiveAfterTurn();
     callTool("ship");
@@ -1783,7 +2397,7 @@ function teardownAudio() {
     ctx: null, stream: null, node: null, srcNode: null, outGain: null, analyser: null,
     gateSpoke: false, muteGate: false, endAfterTurn: false, inLevel: 0, outLevel: 0,
   });
-  el.meter.style.removeProperty("--level");
+  el.orb.style.removeProperty("--level");
 }
 
 // Close the Live session. The honesty line still says Gemini Live ran: that conversation was Gemini.
@@ -1800,13 +2414,14 @@ function endLive(why = "end") {
 }
 
 // The relay is off or broke. One snackbar, browser speech from here on, and the gate stays held.
-function fallbackToBrowser(line) {
+function fallbackToBrowser(line, openTyped = false) {
   endLive("fallback");
   state.liveFailed = true;
   state.mode = "browser";
   live.model = "";
   renderVoiceMode();
   toast(line, "amber");
+  if (openTyped) { el.typed.hidden = false; renderKbd(); }
   buzz(30);
   if (!OPEN_PHASES.includes(state.phase) || !state.sessionId) return;
   const sess = state.session || {};
@@ -1901,6 +2516,19 @@ function applySession(s) {
   else if (s.silence_remaining_s === null) setRemaining(null);
   readReviewerLabel(s);
   renderHeader();
+  if (s.state === "closed" && state.phase === "readback" && state.rb) {
+    // The server closed the session during the readback: the second wrong readback. Nothing ships.
+    stopListening();
+    cancelSpeech();
+    state.rb.result = "mismatch";
+    state.endKind = "readback";
+    setPhase("held");
+    flapFromGate();
+    buzz([60, 60, 140]);
+    toast("Held. The readback did not match twice.", "red");
+    speakThenListen(copy("readbackHeld"), { listen: false });
+    return;
+  }
   if (s.state === "closed" && prev && prev !== "closed" && OPEN_PHASES.includes(state.phase)) {
     // The server's own countdown ran out: show it as a silence hold, not a bare close.
     if (SILENCE_CLOSE.test(String(s.prompt || ""))) {
@@ -1989,6 +2617,13 @@ function lockOn(g) {
   state.holdUntil = 0;
   state.certBand = "";
   state.silenceSent = false;
+  state.ringAt = performance.now();
+  state.listened = false;
+  state.stepMax = 0;
+  state.lastTag = "";
+  state.refusedNow = "";
+  state.rb = null;
+  state.outcome = { readback: "", log: "", cost: "" };
   state.marks = new Set();
   state.lastSessionState = (g.session && g.session.state) || "";
   state.lastGateStatus = g.status || "";
@@ -2001,6 +2636,7 @@ function lockOn(g) {
   setSub("");
   clearCaptions();
   el.typed.hidden = !HARNESS;
+  renderKbd();
   setPhase("paged");
   renderHeader();
   setGateLine(plainLine(g) || promptText() || "A release is held for you.");
@@ -2017,6 +2653,8 @@ function goIdle() {
   Object.assign(state, {
     gate: null, gateId: "", sessionId: "", session: null, boundSha: "", reviewerPassed: false, review: "",
     reasonSent: false, certBand: "", endKind: "", callStart: 0, callEnd: 0,
+    ringAt: 0, listened: false, stepMax: 0, lastTag: "", refusedNow: "", rb: null,
+    outcome: { readback: "", log: "", cost: "" },
   });
   setRemaining(null);
   hideReceipt();
@@ -2105,6 +2743,9 @@ el.primary.addEventListener("click", async () => {
       if (sandboxRunning()) { setGateLine("Sandbox running…"); break; }
       state.unlocked = true;
       if (!state.callStart) state.callStart = performance.now();
+      // The gate's first line is turn 1. Its first-audio time is the next one the relay measures.
+      state.turnNo = Math.max(state.turnNo, 1);
+      state.latAt = latencies().length;
       holdWake();
       if (liveWanted()) {
         // AudioContext and getUserMedia start inside the tap so the browser counts them as user-started.
@@ -2131,14 +2772,48 @@ el.primary.addEventListener("click", async () => {
       if (state.mode === "live" && live.ws) { liveHold(); break; }
       handleUtterance("hold", "tapped");
       break;
+    case "readback":
+      // Put on hold during the readback: the release call is never made.
+      if (state.rb && state.rb.busy) break;
+      if (state.rb) state.rb.busy = true;
+      stopListening();
+      cancelSpeech();
+      handleUtterance("hold", "tapped");
+      break;
     default:
       break;
   }
 });
 
+// The keyboard key: the typed answer is reachable in every phase. During the readback it switches to the typed boxes.
+function renderKbd() {
+  const open = !el.typed.hidden || (state.phase === "readback" && state.rb && state.rb.mode === "typed");
+  el.kbd.setAttribute("aria-expanded", open ? "true" : "false");
+  el.kbd.dataset.on = open ? "true" : "false";
+}
+el.kbd.addEventListener("click", () => {
+  if (state.phase === "readback" && state.rb && !state.rb.busy) {
+    if (state.rb.mode !== "typed") {
+      stopListening();
+      cancelSpeech();
+      state.rb.mode = "typed";
+      state.rb.quietAt = 0;
+      setPhase("readback");
+      openTypedReadback();
+      rbInputs()[0].focus();
+    }
+    renderKbd();
+    return;
+  }
+  el.typed.hidden = !el.typed.hidden;
+  if (!el.typed.hidden) el.typedInput.focus();
+  renderKbd();
+});
+
 // The mic stopped on its own: the floor says "Tap to talk" and a tap opens it again.
 el.floorBtn.addEventListener("click", () => {
   if (state.phase === "listening" && !micOn() && state.mode !== "live") startListening();
+  else if (state.phase === "readback" && state.rb && state.rb.mode === "spoken" && !micOn()) listenReadback();
 });
 
 el.lang.addEventListener("click", () => {
@@ -2151,8 +2826,12 @@ el.lang.addEventListener("click", () => {
 
 function syncLang() {
   const liveOn = state.mode === "live" && Boolean(live.model);
-  const code = state.lang === "hi" ? "HI" : "EN";
-  el.langCode.textContent = code;
+  // "EN / Hinglish": both names, the one in use is bold.
+  const en = document.createElement(state.lang === "hi" ? "span" : "b");
+  en.textContent = "EN";
+  const hi = document.createElement(state.lang === "hi" ? "b" : "span");
+  hi.textContent = "Hinglish";
+  el.langCode.replaceChildren(en, " / ", hi);
   el.lang.disabled = liveOn;
   el.langAuto.hidden = !liveOn;
   el.lang.setAttribute("aria-label", liveOn
@@ -2166,6 +2845,11 @@ el.typed.addEventListener("submit", (event) => {
   const text = el.typedInput.value.trim();
   if (!text || !state.sessionId || state.phase === "checking") return;
   el.typedInput.value = "";
+  if (state.phase === "readback") {
+    setYou(text, "", "typed");
+    onReadbackSpeech(text, true);
+    return;
+  }
   if (state.mode === "live" && live.ws && live.ready) {
     liveSendText(text);
     return;
