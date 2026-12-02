@@ -177,16 +177,35 @@ def check_known_file_hash(body: dict) -> dict:
     return _check("7", "known file hash", "allow", "file hash is not in the fixture list")
 
 
-def check_obfuscation_or_exfil(body: dict) -> dict:
+def check_install_code(body: dict) -> dict:
+    """Check 8: say what the install code does, each signal with a measured value and a cited line.
+
+    Any signal holds for a person (rule 6). No signal and readable code allows this one check.
+    A missing excerpt still blocks.
+    """
     if "source_excerpt" not in body:
-        return _check("8", "obfuscated or exfil", "block", "source excerpt was not supplied; fail closed")
+        return _check("8", "install code", "block", "source excerpt was not supplied; fail closed")
+    from shipgate.static_rules import analyse_install_code
+
     text = str(body.get("source_excerpt") or "")
-    lowered = text.lower()
-    obfuscated = "eval(" in lowered or "fromcharcode" in lowered or "atob(" in lowered
-    sends = ("process.env" in text or "os.environ" in text) and any(token in lowered for token in ("http", "fetch(", "curl ", "requests."))
-    if obfuscated or sends:
-        return _check("8", "obfuscated or exfil", "hold", "code looks obfuscated or reads environment values and sends them out")
-    return _check("8", "obfuscated or exfil", "allow", "excerpt does not show obfuscation or env exfiltration")
+    path = str(body.get("source_excerpt_path") or "")
+    report = analyse_install_code(text, path)
+    risky = [item for item in report["signals"] if item["kind"] != "integrity"]
+    decision = "hold" if risky else "allow"
+    item = _check("8", "install code", decision, report["summary"])
+    item.update(
+        {
+            "summary": report["summary"],
+            "why": report["why"],
+            "signals": report["signals"],
+            "excerpt": report["excerpt"],
+        }
+    )
+    return item
+
+
+# Older name, kept for callers.
+check_obfuscation_or_exfil = check_install_code
 
 
 def check_secrets_in_diff(body: dict) -> dict:
@@ -451,7 +470,7 @@ INSTALL_CHECKS = (
     check_malicious_advisory,
     check_registry_source,
     check_known_file_hash,
-    check_obfuscation_or_exfil,
+    check_install_code,
 )
 
 
@@ -544,8 +563,12 @@ def evaluate(body: dict, now: datetime | None = None) -> dict:
     from shipgate.why import WHY, spoken_why
 
     for item in checks:
-        item["why"] = WHY.get(item.get("id") or "", item.get("reason") or "")
+        item["why"] = item.get("why") or WHY.get(item.get("id") or "", item.get("reason") or "")
     why = spoken_why(checks)
+    for item in checks:
+        # Check 8 speaks what was found, not the generic template.
+        if item.get("id") == "8" and item.get("decision") != "allow" and item.get("summary"):
+            why["text"] = why["text"].replace(WHY["8"], f"{item['summary']} {item['why']}")
     reasons = [item["reason"] for item in checks if item["decision"] != "allow"]
     identity = sha256_hex(
         canonical(

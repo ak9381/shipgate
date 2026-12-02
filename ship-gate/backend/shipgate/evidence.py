@@ -27,6 +27,23 @@ def _escape_fence(text: str) -> str:
     return re.sub(r"PKG_DATA", "PKG-DATA-ESCAPED", text, flags=re.I)
 
 
+def numbered_lines(excerpt_id: str, text: str, numbers: list[int], width: int = 300) -> str:
+    """Cited source lines as `[E1:n] text`, n being the real line number in the file.
+
+    Long lines are clipped, not wrapped, so the number stays the file's own line.
+    """
+    lines = text.split("\n")
+    out = []
+    for number in numbers:
+        if not 1 <= number <= len(lines):
+            continue
+        raw = _escape_fence(lines[number - 1].rstrip())
+        if len(raw) > width:
+            raw = raw[:width] + f"… [line is {len(lines[number - 1]):,} chars]"
+        out.append(f"[{excerpt_id}:{number}] {raw or '(blank)'}")
+    return "\n".join(out)
+
+
 def build_bundle(header: str, findings: list[Finding], untrusted: dict) -> tuple[str, str, list[Finding]]:
     nonce = secrets.token_hex(16)
     numbered = list(findings)
