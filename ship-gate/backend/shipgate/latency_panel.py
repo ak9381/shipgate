@@ -36,7 +36,40 @@ def _percentile(values: list[float], fraction: float) -> float | None:
     return ordered[low] * (1 - weight) + ordered[high] * weight
 
 
+def live_turn_latency(events_by_gate: dict[str, list[dict]]) -> dict:
+    """Per-turn Gemini Live latency: end of the person's speech to the first model audio byte, server side.
+
+    Only turns from a real google-genai session count. Turns from injected fakes are never shown.
+    """
+    samples: list[float] = []
+    sources: dict[str, int] = {}
+    for events in events_by_gate.values():
+        for event in events:
+            payload = event.get("payload") or {}
+            if event.get("kind") != "live.turn" or payload.get("real") is not True:
+                continue
+            value = payload.get("latency_ms")
+            if not isinstance(value, (int, float)):
+                continue
+            samples.append(float(value))
+            key = str(payload.get("latency_source") or "unknown")
+            sources[key] = sources.get(key, 0) + 1
+    return {
+        "source": "gemini-live",
+        "n": len(samples),
+        "median_ms": _percentile(samples, 0.5),
+        "p95_ms": _percentile(samples, 0.95),
+        "end_of_speech_from": sources,
+        "note": (
+            "Measured on the server per Live turn: end of speech (Gemini VAD end, final transcript, or last audio frame) to first model audio byte."
+            if samples
+            else "No real Gemini Live turn measured. n = 0."
+        ),
+    }
+
+
 def decision_latency(events_by_gate: dict[str, list[dict]]) -> dict:
+    live = live_turn_latency(events_by_gate)
     samples: list[float] = []
     for events in events_by_gate.values():
         held = _iso_ms(events, "gate.opened")
@@ -65,6 +98,7 @@ def decision_latency(events_by_gate: dict[str, list[dict]]) -> dict:
             "p95_ms": None,
             "stages": ["t0 held", "t1 paged", "t2 speech start", "t3 answer", "t4 verdict"],
             "note": "No measured decisions. n = 0.",
+            "live_turns": live,
         }
     return {
         "n": len(samples),
@@ -72,4 +106,5 @@ def decision_latency(events_by_gate: dict[str, list[dict]]) -> dict:
         "p95_ms": _percentile(samples, 0.95),
         "stages": ["t0 held", "t1 paged", "t2 speech start", "t3 answer", "t4 verdict"],
         "note": "Computed from the audit log. Not a seeded bench.",
+        "live_turns": live,
     }

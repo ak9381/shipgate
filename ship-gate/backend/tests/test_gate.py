@@ -397,6 +397,8 @@ def test_silence_timeout_holds(client, monkeypatch):
     monkeypatch.setenv("SHIPGATE_SILENCE_SECONDS", "0.15")
     opened = client.post("/api/v1/install/check", json=suspicious()).json()
     assert opened["status"] == "awaiting"
+    # Pass 21: the countdown starts when the phone says the prompt was spoken.
+    assert client.post(f"/api/v1/voice/{opened['session_id']}/prompt-spoken").json()["armed"] is True
     time.sleep(0.45)
     assert client.get(f"/api/v1/gates/{opened['gate_id']}").json()["status"] == "held"
 

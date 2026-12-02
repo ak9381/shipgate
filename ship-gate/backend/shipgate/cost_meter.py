@@ -45,3 +45,42 @@ def quote_usage(tokens_in: int, tokens_out: int, tts_minutes: float, pushes: int
         "measured": tokens_in + tokens_out + pushes > 0,
         "note": prices.get("note") or "Not a bill.",
     }
+
+
+LIVE_PRICE_KEYS = {
+    "tokens_in_audio": "input_audio_usd_per_million",
+    "tokens_in_text": "input_text_usd_per_million",
+    "tokens_out_audio": "output_audio_usd_per_million",
+    "tokens_out_text": "output_text_usd_per_million",
+}
+
+
+def live_usage(lives: list[dict]) -> dict:
+    """Gemini Live tokens measured from usage_metadata, per gate, priced from prices.json 'live' when present."""
+    used = [item for item in lives if (item or {}).get("usage")]
+    totals: dict = {}
+    for item in used:
+        for key, value in item["usage"].items():
+            totals[key] = int(totals.get(key) or 0) + int(value or 0)
+    audio_in_s = round(sum(float(item.get("audio_in_s") or 0) for item in used), 3)
+    audio_out_s = round(sum(float(item.get("audio_out_s") or 0) for item in used), 3)
+    prices = load_prices().get("live") or {}
+    usd = None
+    if used and all(prices.get(key) is not None for key in LIVE_PRICE_KEYS.values()):
+        usd = sum(int(totals.get(field) or 0) / 1e6 * float(prices[key]) for field, key in LIVE_PRICE_KEYS.items())
+    unpriced = int(totals.get("tokens_in_other") or 0) + int(totals.get("tokens_out_other") or 0)
+    return {
+        "gates": len(used),
+        "tokens": totals,
+        "audio_in_s": audio_in_s,
+        "audio_out_s": audio_out_s,
+        "usd_total": usd,
+        "usd_per_decision": (usd / len(used)) if usd is not None and used else None,
+        "unpriced_tokens": unpriced,
+        "measured": bool(used),
+        "note": (
+            "Tokens from Gemini Live usage_metadata, summed per turn. Audio seconds measured from bytes relayed. Not a bill."
+            if used
+            else "No Gemini Live session has run. Nothing measured."
+        ),
+    }

@@ -1,0 +1,63 @@
+name: ship-gate release
+
+# Live CI/CD test against the deployed gate.
+# Builds a tiny demo-payments artefact (ship-gate/demo-release: esbuild pinned to 0.28.2 plus
+# its lockfile), hashes it, opens a release gate through the HMAC-signed CI webhook, and waits
+# for a person's spoken go on the phone. Nothing is installed until the gate is BOUND.
+# Exit 0 only when the gate is BOUND to this digest. Refused, held, paused, stopped,
+# rolled back, unreachable or timed out all fail the job. Nothing here calls Gemini.
+# One-time setup (repo variable SHIPGATE_API_URL, secret SHIPGATE_CI_HMAC_SECRET): see SETUP.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      wait_seconds:
+        description: "Seconds to wait for the spoken go"
+        required: false
+        default: "600"
+  push:
+    branches:
+      - demo/release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ship-gate-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
+      SHIPGATE_CI_HMAC_SECRET: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
+      SHIPGATE_WAIT_SECONDS: ${{ inputs.wait_seconds || '600' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Open the release gate and wait for a spoken go, or fail closed
+        id: gate
+        run: |
+          if [ -z "${SHIPGATE_API_URL}" ]; then
+            echo "fail closed: repo variable SHIPGATE_API_URL is unset"
+            exit 1
+          fi
+          if [ -z "${SHIPGATE_CI_HMAC_SECRET}" ]; then
+            echo "fail closed: secret SHIPGATE_CI_HMAC_SECRET is unset"
+            exit 1
+          fi
+          python3 ship-gate/scripts/ci_release_gate.py --commit-sha "${GITHUB_SHA}"
+      - name: Install the pinned dependency, only after the gate is bound
+        working-directory: ship-gate/demo-release
+        env:
+          BOUND_DIGEST: ${{ steps.gate.outputs.digest }}
+        run: |
+          now="$(python3 ../scripts/ci_release_gate.py --digest-only --commit-sha "${GITHUB_SHA}")"
+          if [ -z "${BOUND_DIGEST}" ] || [ "${now}" != "${BOUND_DIGEST}" ]; then
+            echo "fail closed: artefact changed after the go (bound ${BOUND_DIGEST}, now ${now})"
+            exit 1
+          fi
+          npm ci --ignore-scripts=false

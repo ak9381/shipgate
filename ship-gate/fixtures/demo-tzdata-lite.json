@@ -1,0 +1,36 @@
+{
+  "ecosystem": "npm",
+  "phase": "install",
+  "package_name": "tzdata-lite",
+  "version": "1.0.0",
+  "description": "Fictional demo package. Small timezone table for the payments service. Its postinstall script fetches timezone data.",
+  "published_at": "2026-11-29T00:00:00+00:00",
+  "scripts": {"postinstall": "node scripts/fetch-tzdata.js"},
+  "native_build": false,
+  "publisher": "payments-platform",
+  "previous_publisher": "payments-platform",
+  "added_dependencies": [],
+  "advisory_ids": [],
+  "resolved": "https://registry.npmjs.org/tzdata-lite/-/tzdata-lite-1.0.0.tgz",
+  "file_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "source_excerpt": "module.exports = function zoneFor(name) { return require('./zones.json')[name] }",
+  "diff_text": "",
+  "manifest_integrity": {"tzdata-lite@1.0.0": "sha512-fixture"},
+  "lock_integrity": {"tzdata-lite@1.0.0": "sha512-fixture"},
+  "workflows": [
+    {
+      "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+      "on": ["push"],
+      "permissions": "contents: read"
+    }
+  ],
+  "provenance": "verified",
+  "dockerfile": "FROM python:3.12.1\nUSER nobody\n",
+  "licence": "MIT",
+  "deprecated": false,
+  "yanked": false,
+  "published_metadata": {"name": "tzdata-lite", "version": "1.0.0"},
+  "tarball_metadata": {"name": "tzdata-lite", "version": "1.0.0"},
+  "service": "demo-payments",
+  "image_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+}

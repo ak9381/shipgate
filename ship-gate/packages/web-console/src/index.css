@@ -574,6 +574,14 @@ button:disabled {
   color: var(--red-ink);
 }
 
+.chip-sink {
+  margin-left: 8px;
+  padding: 3px 6px;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
 .line {
   display: grid;
   grid-template-columns: 84px minmax(0, 1fr) auto;

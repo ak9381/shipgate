@@ -95,20 +95,30 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | `SHIPGATE_GEMINI_MODEL` | `gemini-3.8-flash` | Model id for `generate_content`. Not confirmed on Vertex. |
 | `SHIPGATE_MAX_CALLS` | `8` | Per-process cap on investigation calls. Does not cover the reviewer. |
 | `SHIPGATE_MAX_TOKENS` | `50000` | Per-process token cap, same coverage. |
-| `SHIPGATE_LIVE`, `SHIPGATE_LIVE_MODEL` | unset, `gemini-3.1-flash-live-preview` | Live relay switch and model. Needs `SHIPGATE_LLM=gemini`, paid calls and a credential. |
+| `SHIPGATE_LIVE` | unset (off) | `gemini` turns on the Gemini Live relay at `/ws/live/{session_id}`. Also needs `SHIPGATE_ALLOW_PAID_CALLS=1`. Independent of `SHIPGATE_LLM`. Uses Vertex with `SHIPGATE_GCP_PROJECT` and `SHIPGATE_GCP_REGION` and Application Default Credentials (falls back to `GEMINI_API_KEY` only if no project is set). |
+| `SHIPGATE_LIVE_MODEL` | `gemini-3.8-live` | Live model id. Not yet confirmed by a real call from this code. |
+| `SHIPGATE_LIVE_VOICE` | `Despina` | Prebuilt voice name. `none` leaves it to the model. |
+| `SHIPGATE_LIVE_LANGUAGE` | `en-IN` | Speech language code. `none` leaves it to the model. |
+| `SHIPGATE_LIVE_MAX_SECONDS` | `180` | Each Live session closes after this many seconds. The gate stays as it was. |
+| `SHIPGATE_LIVE_MAX_SESSIONS` | `20` | Live sessions allowed per process (counted from process start, not concurrent). Then the socket refuses. |
 
 **Behaviour**
 
 | Name | Default | What it does |
 | --- | --- | --- |
 | `SHIPGATE_SILENCE_SECONDS` | `8` | Silence deadline before the safe route. |
+| `SHIPGATE_SILENCE_START` | `spoken` | `spoken`: the countdown for a new gate starts when the phone sends `prompt_spoken` (or its first `alert_ack`). `open`: at gate open (old behaviour). A health-spike alert always starts at once. |
 | `SHIPGATE_APPROVER_POLICY` | off | `1` means a spoken go or load-it must come from a CODEOWNERS approver. |
 | `SHIPGATE_IDENTITY`, `SHIPGATE_IDENTITY_LIVE` | `off` | `off`, `fake` (tests) or `iap` (header shape only). |
 | `SHIPGATE_ADVISORY_MODE` | `live` (API), `fixture` (tests and preinstall) | `live` queries OSV.dev for `/api/v1/install/check`. |
 | `SHIPGATE_PROVENANCE_MODE` | `fixture` | Provenance check source. |
-| `SHIPGATE_PIPELINE` | unset (fixture) | `live` raises. Only the `demo-payments` fixture works. |
+| `SHIPGATE_PIPELINE` | unset (fixture) | `live` raises. Only fixtures work: `ship demo-payments` adds the genuine new package `tzdata-lite` (fictional); `install lodahs` (or `ship demo-payments-lodahs`) opens the held lookalike line. |
+| `SHIPGATE_REGISTRY` | unset (fixture) | `live` reads the package from `https://registry.npmjs.org` (packument, version doc, and the tarball if it is 5 MB or less). `ship demo-payments` then adds `SHIPGATE_DEMO_PACKAGE`, and `install <name>@<version>` works for any exact version. The release clock is the real time. Checks fed by the registry carry the source `npm registry, live, read <time>`; the rest say `fixture`. Any network or parse error opens a blocked gate with `registry lookup failed`. `ship demo-payments-fixture`, `install tzdata-lite` and `install lodahs` stay on fixtures as offline fallbacks. Unset: no network call. |
+| `SHIPGATE_DEMO_PACKAGE` | `esbuild@0.28.2` | Exact `name@version` that `ship demo-payments` adds in live registry mode. |
+| `SHIPGATE_REGISTRY_TIMEOUT_MS` | `5000` | Timeout for each registry request. |
 | `SHIPGATE_AUDIT_PATH` | `backend/.shipgate-audit/audit.jsonl` | Where the chain is written. |
 | `SHIPGATE_CI_HMAC_SECRET` | unset | HMAC secret for `POST /api/v1/ci/webhook`. Unset plus non-loopback caller means 401. |
+| `SHIPGATE_AUDIT_SINK` | unset (off) | `cloud-logging` writes every audit chain event to Cloud Logging, log name `shipgate-audit`. Needs the `audit` extra (in the Docker image) and the Logging Log Writer role. Sink failures never block or allow a gate. Any other value writes nothing. |
 | `SHIPGATE_ALLOW_FIXTURE_MUTATION` | unset | `1` enables the one-bit-flip demo route. Leave off in any shared deploy. |
 
 **Google integrations (all off, all stubbed)**
@@ -194,6 +204,54 @@ gcloud run services update ship-gate --region=us-central1 --max-instances=1 \
 ```
 
 The Cloud Run service account also needs permission to call Vertex AI (the usual role is `roles/aiplatform.user`; check this). Confirm the model id exists in the region first. Roll back with `SHIPGATE_LLM=fake`.
+
+### Switching on Gemini Live (owner approved, hard cap Rs 500 from the credit)
+
+The Live relay is separate from the investigator switch above. The phone page opens `/ws/live/{session_id}`; the server holds the credential.
+
+```bash
+gcloud run services update ship-gate --region=us-central1 --max-instances=1 \
+  --update-env-vars=SHIPGATE_LIVE=gemini,SHIPGATE_ALLOW_PAID_CALLS=1,SHIPGATE_GCP_PROJECT=ship-gate,SHIPGATE_GCP_REGION=us-central1,SHIPGATE_LIVE_MAX_SESSIONS=20,SHIPGATE_LIVE_MAX_SECONDS=180
+```
+
+- The Cloud Run service account needs the **Vertex AI User** role (`roles/aiplatform.user`) on the project. Names only; no key files.
+- Locally: `gcloud auth application-default login`, then set the same variables.
+- Check `GET /api/v1/health`: `live_enabled` is true; `live_gemini` and `live_provider_label: gemini-live` turn on only after a session got real audio or a transcript back.
+- Spend: the caps limit sessions and seconds, not rupees. Watch Billing. `GET /api/v1/cost` shows Live tokens by modality from `usage_metadata`.
+- Roll back: `--update-env-vars=SHIPGATE_LIVE=off`.
+
+### Cloud Logging audit sink (judge ask 2)
+
+```bash
+gcloud run services update ship-gate --region=us-central1 \
+  --update-env-vars=SHIPGATE_AUDIT_SINK=cloud-logging,SHIPGATE_GCP_PROJECT=ship-gate
+```
+
+- The Cloud Run service account needs **Logs Writer** (`roles/logging.logWriter`).
+- Each chain event becomes one entry in log `shipgate-audit`. Its `insertId` is the event hash. `jsonPayload` has `gate_id`, `kind`, `hash`, `prev_hash`, `actor`, `provider_label`, `time`.
+- `GET /api/v1/gates/{id}/audit-export` says `integrated: true` only after every event of that gate was written without error, and lists the `insertIds`. `GET /api/v1/gates/{id}/audit-verify` re-walks the hash chain (read only).
+- Writes run on a background thread. With request-only CPU, a write can wait for the next request; the console polls, so it drains.
+- This is a Cloud Logging audit sink, not a Gemini Enterprise governance integration. The Live API sits under Gemini Enterprise Agent Platform.
+- Check in Logs Explorer: `logName="projects/ship-gate/logs/shipgate-audit"`.
+
+### Live release workflow on GitHub Actions (judge ask 1)
+
+`.github/workflows/ship-gate-release.yml` builds `ship-gate/demo-release` (the fictional `demo-payments`, with `esbuild` pinned to `0.28.2` and its lockfile), hashes it, opens a gate through the signed CI webhook, and waits for a spoken go on the phone. When the go is bound to that digest it calls the ship tool, which re-hashes the bytes on the server. Only then does the next step re-check the digest and run `npm ci --ignore-scripts=false`. Refused, held, paused, stopped, rolled back, unreachable or timed out all fail the job. At the end it prints the gate id, the console link (`<SERVICE_URL>/?gate=<id>`) and latency by source from `/api/v1/latency/decisions`.
+
+One-time setup (names only; never paste a value into a file):
+
+1. Make a random secret locally, for example `openssl rand -hex 32`. Do not commit it.
+2. GitHub repo settings, Secrets and variables, Actions:
+   - secret `SHIPGATE_CI_HMAC_SECRET` = that value;
+   - variable `SHIPGATE_API_URL` = `<SERVICE_URL>` (https, no trailing slash).
+   Or with the CLI: `gh secret set SHIPGATE_CI_HMAC_SECRET` (it prompts) and `gh variable set SHIPGATE_API_URL --body <SERVICE_URL>`.
+3. Cloud Run, same value: `gcloud run services update ship-gate --region=us-central1 --max-instances=1 --update-env-vars=SHIPGATE_CI_HMAC_SECRET=<value>`. Better: put it in Secret Manager and use `--update-secrets=SHIPGATE_CI_HMAC_SECRET=<secret-name>:latest` (the service account then needs Secret Manager Secret Accessor).
+4. Keep `--max-instances=1`. Gates live in memory, so a second instance would not know the gate.
+5. The live npm registry flag must be on for this run, so the gate reads `esbuild@0.28.2` from the real registry: `SHIPGATE_REGISTRY=live` (and `SHIPGATE_DEMO_PACKAGE=esbuild@0.28.2`, the default).
+
+Run it: Actions tab, "ship-gate release", Run workflow (optional `wait_seconds`, default 600). Or push to branch `demo/release`. Or `gh workflow run ship-gate-release.yml`. Then answer the phone: say why, then go.
+
+Local dry run against a local API: `SHIPGATE_API_URL=http://127.0.0.1:8741 python3 ship-gate/scripts/ci_release_gate.py`.
 
 ## 6. Run the demo from scratch
 

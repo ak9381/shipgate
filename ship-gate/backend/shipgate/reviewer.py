@@ -16,7 +16,9 @@ RISK_NAMES: dict[str, tuple[str, ...]] = {
         "recently published", "one day old", "1 day old", "day old", "days old", "hours old",
         "72 hours", "publish age", "published age", "too new", "fresh package", "new version",
     ),
-    "install scripts": ("install script", "postinstall", "post install", "preinstall", "install hook", "native build"),
+    "install scripts": (
+        "install script", "fetches timezone data", "fetch timezone data", "timezone data fetch", "downloads timezone data",
+        "postinstall", "post install", "preinstall", "install hook", "native build"),
     "typosquat": ("typosquat", "typo squat", "looks like lodash", "like lodash", "lookalike", "look alike", "misspel", "similar name"),
     "maintainer change": ("new publisher", "publisher changed", "publisher change", "new maintainer", "maintainer change", "maintainer changed", "different publisher"),
 }
@@ -128,7 +130,35 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
     }
 
 
+LOOKALIKE_QUESTION = (
+    "This name is a near miss of a popular package, a lookalike. A reason does not clear a lookalike. "
+    "Use the real package name. The gate stays held."
+)
+
+
+def _lookalike(gate_like: dict) -> bool:
+    for item in gate_like.get("findings") or []:
+        if str(item.get("detail") or "").lower() == "typosquat" or str(item.get("rule_id") or "").lower() == "preinstall-3":
+            return True
+    return False
+
+
+def lookalike_hold(text: str) -> dict:
+    """Deterministic floor: a typosquat finding is never cleared by a spoken reason, from any reviewer."""
+    return {
+        "verdict": "ask_follow_up",
+        "scores": {"clarity": 0, "consistency": 0, "completeness": 0, "risk_acknowledgement": 0},
+        "reasons": ["lookalike package name; a reason cannot clear it"],
+        "question": LOOKALIKE_QUESTION,
+        "label": reviewer_label(),
+        "live_gemini": False,
+        "floor": "lookalike",
+    }
+
+
 def review_answer(text: str, gate_like: dict) -> dict:
+    if _lookalike(gate_like):
+        return lookalike_hold(text)
     if os.environ.get("SHIPGATE_REVIEWER") == "gemini":
         return gemini_review(text, gate_like)
     cleaned = " ".join(text.strip().lower().replace(",", " ").split())

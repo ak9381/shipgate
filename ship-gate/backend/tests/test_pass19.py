@@ -29,13 +29,27 @@ def _demo_gate_view(client) -> dict:
 
 
 def test_natural_sentence_with_plain_risk_names_passes_the_fake_reviewer(client):
+    # Pass 21: the demo package is now the genuine tzdata-lite. lodahs is the held lookalike line.
     view = _demo_gate_view(client)
     result = review_answer(
-        "I need lodahs for the date fix and I accept the new publisher and the install script", view
+        "I need tzdata-lite for the invoice time zone fix and I accept the new package and the install script", view
     )
     assert result["verdict"] == "pass", result
     assert result["label"] == LABEL
     assert result["live_gemini"] is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "We need tzdata-lite for the invoice time zone fix, it is a new package with an install script, I accept that risk",
+        "tzdata-lite was published two days ago and has a postinstall hook, I am okay with that for the hotfix",
+        "tzdata-lite chahiye time zone fix ke liye, install script aur new package dono, haan risk accept karta hoon",
+    ],
+)
+def test_other_natural_phrasings_pass(client, text):
+    view = _demo_gate_view(client)
+    assert review_answer(text, view)["verdict"] == "pass"
 
 
 @pytest.mark.parametrize(
@@ -47,18 +61,20 @@ def test_natural_sentence_with_plain_risk_names_passes_the_fake_reviewer(client)
         "lodahs chahiye date fix ke liye, install script aur new publisher dono, haan risk accept karta hoon",
     ],
 )
-def test_other_natural_phrasings_pass(client, text):
-    view = _demo_gate_view(client)
-    assert review_answer(text, view)["verdict"] == "pass"
+def test_lodahs_phrasings_no_longer_pass_on_the_lookalike_line(client, text):
+    # Pass 21, deliberate change: these used to pass. A reason cannot clear a lookalike now.
+    opened = client.post("/api/v1/talk", json={"text": "install lodahs"}).json()
+    view = {"package": opened["gate"]["package"], "findings": opened["gate"]["findings"]}
+    assert review_answer(text, view)["verdict"] != "pass"
 
 
 @pytest.mark.parametrize(
     "text",
     [
         "just needed it",
-        "I need lodahs for the date fix please let it through now",  # no risk named, no acceptance
-        "I accept the new publisher and the install script for the date fix",  # package not named
-        "I need lodahs for the date fix and the new publisher and the install script",  # no acceptance
+        "I need tzdata-lite for the time zone fix please let it through now",  # no risk named, no acceptance
+        "I accept the new package and the install script for the time zone fix",  # package not named
+        "I need tzdata-lite for the time zone fix and the new package and the install script",  # no acceptance
     ],
 )
 def test_weak_reasons_do_not_pass(client, text):
@@ -69,17 +85,17 @@ def test_weak_reasons_do_not_pass(client, text):
 def test_rule_ids_still_pass(client):
     view = _demo_gate_view(client)
     rules = " ".join(item["rule_id"] for item in view["findings"])
-    text = f"I need this change for lodahs. I accept the risk. Findings: {rules}."
+    text = f"I need this change for tzdata-lite. I accept the risk. Findings: {rules}."
     assert review_answer(text, view)["verdict"] == "pass"
 
 
 def test_any_open_answer_reaches_the_reviewer_and_then_go_counts(client):
     opened = _open(client)
     sid, sha = opened["session_id"], opened["gate"]["artefact_sha256"]
-    weak = _say(client, sid, "the date picker is broken on mobile")
+    weak = _say(client, sid, "the invoices show the wrong time on mobile")
     assert weak["intent"] == "reason"
     assert weak["reviewer"]["verdict"] == "ask_follow_up"
-    good = _say(client, sid, "Sure, lodahs fixes the date bug, I accept the new publisher and the install script")
+    good = _say(client, sid, "Sure, tzdata-lite fixes the invoice time zone, I accept the new package and the install script")
     assert good["intent"] == "reason"
     assert good["reviewer"]["verdict"] == "pass"
     went = _say(client, sid, "go", sha)
@@ -96,7 +112,7 @@ def test_bare_go_before_a_pass_is_still_refused(client):
 def test_unknown_after_a_pass_does_not_rescore(client):
     opened = _open(client)
     sid = opened["session_id"]
-    _say(client, sid, "lodahs fixes the date bug, I accept the new publisher and the install script")
+    _say(client, sid, "tzdata-lite fixes the invoice time zone, I accept the new package and the install script")
     after = _say(client, sid, "hmm")
     assert after["intent"] == "unknown"
     gate = client.get(f"/api/v1/gates/{opened['gate_id']}").json()
@@ -126,7 +142,7 @@ def test_console_ws_pushes_reviewer_and_refused_ship_and_bitflip(client, monkeyp
     gid, sid, sha = opened["gate_id"], opened["session_id"], opened["gate"]["artefact_sha256"]
     with client.websocket_connect(f"/ws/console/{gid}") as socket:
         assert socket.receive_json()["type"] == "snapshot"
-        _say(client, sid, "lodahs fixes the date bug, I accept the new publisher and the install script")
+        _say(client, sid, "tzdata-lite fixes the invoice time zone, I accept the new package and the install script")
         pushed = socket.receive_json()
         assert pushed["gate"]["reviewer"]["verdict"] == "pass"
         refused = client.post(f"/api/v1/gates/{gid}/tools/ship", headers={"X-Shipgate-Voice-Session": sid})

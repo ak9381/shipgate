@@ -14,7 +14,9 @@ COPY backend /app/backend
 COPY config /app/config
 COPY fixtures /app/fixtures
 COPY --from=console /console/dist /app/packages/web-console/dist
-RUN pip install --no-cache-dir /app/backend
+# The gemini extra (google-genai) is needed for the Live relay. It is only used when the flags turn it on.
+# The audit extra (google-cloud-logging) is only used when SHIPGATE_AUDIT_SINK=cloud-logging.
+RUN pip install --no-cache-dir "/app/backend[gemini,audit]"
 WORKDIR /app/backend
 ENV PYTHONPATH=/app/backend
 ENV SHIPGATE_LLM=fake

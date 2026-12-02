@@ -104,6 +104,7 @@ class HealthIn(BaseModel):
 @app.get("/healthz")
 @app.get("/api/v1/health")
 def healthz() -> dict:
+    from shipgate import live_relay as live
     from shipgate.config import fixture_mutation_allowed
     from shipgate.reviewer import reviewer_label
 
@@ -114,7 +115,12 @@ def healthz() -> dict:
         "ok": True,
         "llm": mode,
         "provider_label": provider_label() if mode != "gemini" else "gemini",
-        "live_gemini": False,
+        "live_gemini": live.any_live_session(),
+        "live_enabled": live.live_enabled(),
+        "live_model": live.live_model(),
+        "live_voice": live.live_voice(),
+        "live_provider_label": "gemini-live" if live.live_enabled() and live.any_live_session() else "off",
+        "live_sessions_started": live.sessions_started(),
         "advisory_mode": advisory_mode(),
         "note": startup_banner(),
     }
@@ -211,18 +217,30 @@ def latency_decisions() -> dict:
     grouped: dict[str, list] = {}
     for event in store.events:
         grouped.setdefault(event["gate_id"], []).append(event)
-    return decision_latency(grouped)
+    from shipgate.latency_sources import by_source
+
+    body = decision_latency(grouped)
+    body.update(by_source(store.list_gates(), grouped))
+    return body
 
 
 @app.get("/api/v1/cost")
 def cost(releases_per_month: float | None = None) -> dict:
-    from shipgate.cost_meter import quote_usage
+    from shipgate.cost_meter import live_usage, quote_usage
     from shipgate.llm import MEASURED
 
     pushes = sum(1 for event in store.events if event.get("kind") == "page.pushed")
     tokens_in = sum(int(row.get("input_tokens") or 0) for row in MEASURED)
     tokens_out = sum(int(row.get("output_tokens") or 0) for row in MEASURED)
-    return quote_usage(tokens_in, tokens_out, 0.0, pushes, releases_per_month)
+    body = quote_usage(tokens_in, tokens_out, 0.0, pushes, releases_per_month)
+    body["live"] = live_usage([gate.live for gate in store.list_gates()])
+    from shipgate.decision_cost import cost_body
+
+    grouped: dict[str, list] = {}
+    for event in store.events:
+        grouped.setdefault(event["gate_id"], []).append(event)
+    body.update(cost_body(store.list_gates(), grouped, pushes, releases_per_month))
+    return body
 
 
 @app.get("/api/v1/gates/{gate_id}")
@@ -321,7 +339,9 @@ def device_mark(session_id: str, body: DeviceMarkIn) -> dict:
 def audit_export(format: str = "cloud-audit-log-shape"):
     if format != "cloud-audit-log-shape":
         raise HTTPException(status_code=400, detail="unsupported format")
-    note = "Local export in Cloud Audit Logs field shape. Not written to Cloud Logging. Not Gemini Enterprise."
+    from shipgate import audit_sink
+
+    note = audit_sink.export_note()
     lines = []
     for event in store.events:
         method = {
@@ -350,6 +370,7 @@ def audit_export(format: str = "cloud-audit-log-shape"):
                 "response": {"hash": event["hash"]},
             },
             "x_shipgate_note": note,
+            "x_shipgate_sink": audit_sink.event_status(event),
         }
         lines.append(json.dumps(record, sort_keys=True))
     response = PlainTextResponse("\n".join(lines) + ("\n" if lines else ""), media_type="application/x-ndjson")
@@ -378,6 +399,22 @@ async def utterance(session_id: str, request: Request) -> dict:
     )
     if result.get("reason") == "unknown session":
         raise HTTPException(status_code=404, detail="unknown session")
+    return result
+
+
+@app.post("/api/v1/voice/{session_id}/prompt-spoken")
+def voice_prompt_spoken(session_id: str) -> dict:
+    result = engine.prompt_spoken(session_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail="unknown session")
+    return result
+
+
+@app.post("/api/v1/voice/{session_id}/stop-speaking")
+def voice_stop_speaking(session_id: str) -> dict:
+    result = engine.stop_speaking(session_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("reason") or "unknown session")
     return result
 
 
@@ -462,6 +499,18 @@ def gate_audit_export(gate_id: str) -> dict:
     return decision_export(gate, store.events_for(gate_id))
 
 
+@app.get("/api/v1/gates/{gate_id}/audit-verify")
+def gate_audit_verify(gate_id: str) -> dict:
+    """Re-walk the hash chain and say ok or broken. Read only."""
+    from shipgate import audit_sink
+
+    if store.get_gate(gate_id) is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    body = audit_sink.verify_gate(gate_id)
+    body["sink"] = audit_sink.gate_status(gate_id, [str(event.get("hash") or "") for event in store.events_for(gate_id)])
+    return body
+
+
 @app.get("/api/v1/gates/{gate_id}/review-comment")
 def review_comment(gate_id: str) -> dict:
     from shipgate.reviewer import comment_payload
@@ -539,26 +588,21 @@ def flip_bit(gate_id: str) -> dict:
 
 @app.websocket("/ws/live/{session_id}")
 async def live_phone(websocket: WebSocket, session_id: str) -> None:
-    """Phone audio relay. No Google credential is read from the phone."""
-    from shipgate.live_relay import PaidCallsDisabled, live_enabled, open_live_session, relay_status
+    """Gemini Live relay. Binary PCM16 16 kHz in, binary PCM16 24 kHz out. No Google credential on the phone."""
+    from shipgate.live_relay import run_relay
 
     await websocket.accept()
-    if not live_enabled():
-        await websocket.send_json({"type": "relay_off", **relay_status()})
-        await websocket.close()
+    try:
+        await run_relay(websocket, session_id)
+    except WebSocketDisconnect:
         return
     try:
-        async for live_session in open_live_session(session_id):
-            await websocket.send_json({"type": "relay_on", "live_gemini": True, "credential_in_app": False})
-            incoming = await websocket.receive_json()
-            if incoming.get("type") == "barge_in":
-                await websocket.send_json({"type": "barge_ack", "live_gemini": True})
-            elif incoming.get("type") == "audio" and hasattr(live_session, "send_realtime_input"):
-                await live_session.send_realtime_input(audio=incoming.get("pcm_b64"))
-            break
-    except PaidCallsDisabled as exc:
-        await websocket.send_json({"type": "relay_off", "live_gemini": False, "credential_in_app": False, "reason": str(exc)})
-    await websocket.close()
+        await websocket.close()
+    except Exception:  # noqa: BLE001 - already closed by the phone
+        pass
+
+
+SPEECH_TYPES = {"utterance", "scripted", "decision", "speech"}
 
 
 @app.websocket("/ws/voice/{session_id}")
@@ -602,6 +646,14 @@ async def voice_ws(websocket: WebSocket, session_id: str) -> None:
                 elif kind == "silence":
                     result = engine.silence_transition(session_id, source="explicit") or {"effect": "unchanged"}
                     await websocket.send_json({"type": "silence", **result})
+                elif kind == "stop_speaking":
+                    result = engine.stop_speaking(session_id, int(message.get("client_ts_ns") or 0))
+                    await websocket.send_json({"type": "stop_speaking", **result})
+                elif kind == "prompt_spoken":
+                    result = engine.prompt_spoken(session_id)
+                    await websocket.send_json({"type": "prompt_spoken", **result})
+                elif kind not in SPEECH_TYPES:
+                    await websocket.send_json({"type": "error", "text": "unknown message"})
                 else:
                     result = engine.speak(
                         session_id,

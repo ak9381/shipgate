@@ -182,7 +182,28 @@ def decision_export(gate, events: list[dict]) -> dict:
     attestation = dict(getattr(gate, "attestation", None) or {})
     review = dict(getattr(gate, "review_record", None) or {})
     gate_id = getattr(gate, "id", "") or "gate"
+    from shipgate import audit_sink
+
+    sink = audit_sink.gate_status(gate_id, [str(event.get("hash") or "") for event in events])
+    if sink["integrated"]:
+        return {
+            "logName": sink["log_name"] or ("logs/" + audit_sink.LOG_NAME),
+            "insertId": sink["insert_ids"][-1],
+            "insertIds": sink["insert_ids"],
+            "timestamp": (events[-1].get("ts") if events else "") or "",
+            "severity": "NOTICE",
+            "jsonPayload": {
+                "label": audit_sink.LABEL,
+                "integrated": True,
+                "live_gemini": False,
+                "sent": True,
+                "reviewer": review,
+                "note": audit_sink.PLATFORM_NOTE,
+            },
+            "sink": sink,
+        }
     return {
+        "sink": sink,
         "logName": "projects/fake/logs/shipgate.googleapis.com%2Fdecision",
         "resource": {"type": "global", "labels": {"project_id": "fake"}},
         "timestamp": (approve or {}).get("ts") or getattr(gate, "created_at", "") or "",

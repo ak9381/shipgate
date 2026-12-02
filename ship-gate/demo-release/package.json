@@ -1,0 +1,9 @@
+{
+  "name": "demo-payments",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ship Gate demo release artefact. Fictional service. The one dependency is pinned and is installed only after the gate is bound.",
+  "dependencies": {
+    "esbuild": "0.28.2"
+  }
+}

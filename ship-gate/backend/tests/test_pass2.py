@@ -249,9 +249,15 @@ def test_default_env_dials_no_google_host(client, monkeypatch):
     assert open_live_session  # the real name stays importable for the spy target
 
 
-def test_fake_live_client_uses_hash_check(client, monkeypatch):
-    from shipgate.live_relay import handle_tool_call, open_live_session, serve_tool_calls
+def test_live_model_has_no_ship_tool_and_ship_still_rehashes(client, monkeypatch):
+    # Pass 21, deliberate change: the old relay exposed ship and widen to the model. The model now only
+    # gets get_hold_reasons, submit_reason, say_go, hold and stop. The HTTP ship tool still re-hashes.
+    from shipgate.live_relay import tool_declarations
 
+    names = {item["name"] for item in tool_declarations()}
+    assert names == {"get_hold_reasons", "submit_reason", "say_go", "hold", "stop"}
+    assert "ship" not in names and "widen" not in names
+    monkeypatch.setenv("SHIPGATE_ALLOW_FIXTURE_MUTATION", "1")
     opened = client.post(
         "/api/v1/install/check",
         json={
@@ -266,112 +272,15 @@ def test_fake_live_client_uses_hash_check(client, monkeypatch):
         },
     ).json()
     gate_id = opened["gate_id"]
-    before = client.get(f"/api/v1/gates/{gate_id}").json()
-    assert before["live_gemini"] is False
-
-    class BoomLive:
-        def connect(self, model=None, config=None):
-            raise RuntimeError("setup failed")
-
-    class BoomClient:
-        def __init__(self):
-            self.aio = type("Aio", (), {"live": BoomLive()})()
-
-    monkeypatch.setenv("SHIPGATE_LLM", "gemini")
-    monkeypatch.setenv("SHIPGATE_ALLOW_PAID_CALLS", "1")
-    monkeypatch.setenv("SHIPGATE_LIVE", "1")
-    monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
-
-    async def fail_setup():
-        agen = open_live_session(gate_id, client=BoomClient())
-        await agen.__anext__()
-
-    try:
-        asyncio.run(fail_setup())
-    except RuntimeError:
-        pass
-    else:
-        raise AssertionError("setup should fail before the gate is marked live")
-    assert client.get(f"/api/v1/gates/{gate_id}").json()["live_gemini"] is False
-
-    seen = {}
-
-    class Connect:
-        def __init__(self, session):
-            self.session = session
-
-        async def __aenter__(self):
-            return self.session
-
-        async def __aexit__(self, *_exc):
-            return False
-
-    class Live:
-        def connect(self, model=None, config=None):
-            seen["config"] = config
-            seen["model"] = model
-            return Connect(type("S", (), {})())
-
-    class OkClient:
-        def __init__(self):
-            self.aio = type("Aio", (), {"live": Live()})()
-
-    async def succeed():
-        agen = open_live_session(gate_id, client=OkClient())
-        await agen.__anext__()
-        await agen.aclose()
-
-    asyncio.run(succeed())
-    marked = client.get(f"/api/v1/gates/{gate_id}").json()
-    assert marked["live_gemini"] is True
-    assert marked["latency"]["cohort"] == "live-gemini"
-    declarations = seen["config"]["tools"][0]["function_declarations"]
-    assert {item["name"] for item in declarations} == {"ship", "widen"}
-    assert all(item["behavior"] == "BLOCKING" for item in declarations)
-    assert "gate_id" in declarations[0]["parameters"]["required"]
-
-    say_reason(client, opened['session_id'], opened["artefact_sha256"])
+    say_reason(client, opened["session_id"], opened["artefact_sha256"])
     client.post(
         f"/api/v1/voice/{opened['session_id']}/utterance",
         json={"text": "go", "artefact_sha256": opened["artefact_sha256"]},
     )
-    bad = handle_tool_call(
-        "ship",
-        {"gate_id": gate_id, "session_id": opened["session_id"], "artefact_sha256": "0" * 64},
-        "call-bad",
-    )
-    assert bad["accepted"] is False
+    client.post(f"/api/v1/gates/{gate_id}/fixture/flip-artefact-bit")
+    shipped = client.post(f"/api/v1/gates/{gate_id}/tools/ship", headers={"X-Shipgate-Voice-Session": opened["session_id"]})
+    assert shipped.status_code == 409
     assert client.get(f"/api/v1/gates/{gate_id}").json()["status"] != "rolling_out"
-
-    class Call:
-        def __init__(self):
-            self.name = "ship"
-            self.id = "call-ok"
-            self.args = {
-                "gate_id": gate_id,
-                "session_id": opened["session_id"],
-                "artefact_sha256": opened["artefact_sha256"],
-            }
-
-    class Chunk:
-        def __init__(self):
-            self.tool_call = type("Tool", (), {"function_calls": [Call()]})()
-            self.server_content = None
-
-    class Session:
-        def __init__(self):
-            self.sent = None
-
-        async def receive(self):
-            yield Chunk()
-
-        async def send_tool_response(self, function_responses):
-            self.sent = function_responses
-
-    session = Session()
-    asyncio.run(serve_tool_calls(session))
-    assert session.sent[0]["response"]["accepted"] is True
-    assert client.get(f"/api/v1/gates/{gate_id}").json()["status"] == "rolling_out"
 
 
 def test_audit_persists_across_a_new_process(tmp_path, monkeypatch):
@@ -553,45 +462,6 @@ def test_live_switches_still_open_a_gate(client, monkeypatch):
     assert dials == []
     assert constructed == []
     assert opened_live == []
-
-
-def test_tool_call_requires_the_artefact_hash(client, monkeypatch):
-    from shipgate.live_relay import handle_tool_call
-
-    opened = client.post(
-        "/api/v1/install/check",
-        json={
-            "package_name": "lodahs",
-            "version": "9.9.9",
-            "published_at": "2026-11-28T12:00:00+00:00",
-            "publisher": "new-user",
-            "previous_publisher": "lodash-team",
-            "scripts": {"postinstall": "node -e console.log(1)"},
-            "file_names": ["binding.gyp"],
-            "dependencies": [],
-        },
-    ).json()
-    say_reason(client, opened['session_id'], opened["artefact_sha256"])
-    client.post(
-        f"/api/v1/voice/{opened['session_id']}/utterance",
-        json={"text": "go", "artefact_sha256": opened["artefact_sha256"]},
-    )
-    calls = []
-    monkeypatch.setattr("shipgate.engine.ship", lambda *_a, **_k: calls.append("ship") or {"accepted": True})
-    missing = handle_tool_call(
-        "ship",
-        {"gate_id": opened["gate_id"], "session_id": opened["session_id"]},
-        "missing",
-    )
-    blank = handle_tool_call(
-        "ship",
-        {"gate_id": opened["gate_id"], "session_id": opened["session_id"], "artefact_sha256": " "},
-        "blank",
-    )
-    assert missing["status_code"] == 409
-    assert blank["status_code"] == 409
-    assert calls == []
-    assert client.get(f"/api/v1/gates/{opened['gate_id']}").json()["status"] != "rolling_out"
 
 
 def test_phone_acks_only_after_clock_pongs():

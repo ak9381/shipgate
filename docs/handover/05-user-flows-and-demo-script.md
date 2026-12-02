@@ -53,7 +53,7 @@ Use real timings only after a rehearsal. Speak slowly. Keep the two honesty pill
 | Time | On screen | Say |
 | --- | --- | --- |
 | 0:00 to 0:30 | Console, empty | "Every release and every install is approved by a click. Ship Gate makes the approval a conversation that checks you understood. Voice, on your phone, in your language." |
-| 0:30 to 1:00 | Type `ship demo-payments`, press Ask the phone | "Release day. A new dependency, `lodahs`, was published a few days ago and runs an install script." |
+| 0:30 to 1:00 | Type `ship demo-payments` (with `SHIPGATE_REGISTRY=live`), press Ask the phone. "live npm" chip shows | "Release day. We add esbuild 0.28.2, read live from the npm registry. It is not new and it has provenance, but its postinstall script runs on install." Reason that passes: "We need esbuild to bundle the console. Its install script only fetches the platform binary, and I accept that risk." Offline fallback: `ship demo-payments-fixture` (fictional `tzdata-lite`, labelled fixture) or `install lodahs` (fixture lookalike). |
 | 1:00 to 1:45 | Gate held. Findings, checks. Phone speaks the why | "It did not auto-pass. It held, and it told me why in plain words, with the hash it will bind to." |
 | 1:45 to 2:15 | Say "go". Refused. Say "just needed it". Reviewer asks | "A go does not count until the reviewer is satisfied. It is not a button." |
 | 2:15 to 3:00 | Give the real reason. Reviewer passes. Say "go" with the hash | "I named the risks. Now my yes is bound to this exact build." |

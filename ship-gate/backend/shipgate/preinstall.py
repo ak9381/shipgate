@@ -268,10 +268,11 @@ def check_provenance(body: dict) -> dict:
         return _check("e4", "provenance", "block", "provenance or signature result missing; fail closed")
     if state == "failed":
         return _check("e4", "provenance", "block", "provenance or signature verification failed")
+    note = str(body.get("provenance_reason") or "")
     if state == "missing":
-        return _check("e4", "provenance", "hold", "provenance attestation is missing")
+        return _check("e4", "provenance", "hold", note or "provenance attestation is missing")
     if state == "verified":
-        return _check("e4", "provenance", "allow", "fixture says the attestation was verified")
+        return _check("e4", "provenance", "allow", note or "fixture says the attestation was verified")
     return _check("e4", "provenance", "block", "provenance result is not a known value; fail closed")
 
 

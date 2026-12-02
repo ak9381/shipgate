@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -109,7 +111,17 @@ def _public_session(session: Session | None, provider_label: str = "fake-LLM", l
         ),
         "provider_label": provider_label,
         "live_gemini": live,
+        "prompt_short": short_prompt(session.prompt),
+        "silence_pending": bool(getattr(session, "silence_pending", False)),
     }
+
+
+_LONG_HEX = re.compile(r"\b([0-9a-f]{8})[0-9a-f]{56}\b")
+
+
+def short_prompt(prompt: str) -> str:
+    """Spoken-friendly prompt: each 64-char digest becomes its first 8 chars. The full prompt is kept too."""
+    return _LONG_HEX.sub(r"\1", prompt or "")
 
 
 def public_gate(gate: Gate) -> dict:
@@ -150,12 +162,16 @@ def public_gate(gate: Gate) -> dict:
         "attestation": dict(getattr(gate, "attestation", None) or {}),
         "rollout_name": getattr(gate, "rollout_name", "") or "",
         "identity_sha256": getattr(gate, "identity_sha256", "") or "",
+        # Where the package facts came from: {"kind": "live"|"fixture", "label", "chip", "read_at", "package"}.
+        "package_source": dict(getattr(gate, "package_source", None) or {}),
         "page": dict(getattr(gate, "page", None) or {}),
         "review_record": dict(getattr(gate, "review_record", None) or {}),
         "audit_events": store.events_for(gate.id),
         "chain": store.chain_report(),
         "package": gate.package,
         "reviewer": _public_reviewer(store.get_session(gate.session_id) if gate.session_id else None),
+        "live": dict(getattr(gate, "live", None) or {}),
+        "live_provider_label": "gemini-live" if (getattr(gate, "live", None) or {}).get("succeeded") else "off",
     }
 
 
@@ -360,6 +376,11 @@ def _finish(
             True,
         )
         store.append_event(gate.id, "voice.alerted", {"session_id": gate.session_id, "reason": gate.tier.get("level")}, ts)
+    opened = store.get_session(gate.session_id) if gate.session_id else None
+    if opened is not None and silence_starts_on() == "spoken":
+        # The countdown starts when the phone says the prompt finished speaking, not at gate open.
+        opened.deadline = None
+        opened.silence_pending = True
     from shipgate.page import build_page
 
     spoken = store.get_session(gate.session_id).prompt if gate.session_id else gate.tier["reason"]
@@ -1407,6 +1428,51 @@ def record_clock_sample(session_id: str, client_ts_ns: int, server_ns: int) -> d
     return {"ok": True, "samples": len(session.clock_samples), "clock_offset_ns": session.clock_offset_ns}
 
 
+def silence_starts_on() -> str:
+    """'spoken' (default): the silence countdown starts on prompt_spoken or the first alert_ack. 'open': at gate open."""
+    value = os.environ.get("SHIPGATE_SILENCE_START", "spoken").strip().lower()
+    return "open" if value == "open" else "spoken"
+
+
+def prompt_spoken(session_id: str) -> dict:
+    """The phone finished speaking the prompt. Start the silence countdown once. Silence still holds."""
+    session = store.get_session(session_id)
+    if session is None:
+        return {"ok": False, "reason": "unknown session"}
+    if not session.silence_pending or session.state != "awaiting_decision" or session.silence_consumed:
+        return {"ok": True, "armed": False, "silence_remaining_s": _public_session(session)["silence_remaining_s"]}
+    from shipgate.config import silence_seconds
+
+    session.silence_pending = False
+    session.deadline = time.monotonic() + silence_seconds()
+    gate = store.get_gate(session.gate_id)
+    if gate is not None:
+        store.append_event(gate.id, "voice.prompt_spoken", {"session_id": session.id, "silence_s": silence_seconds()}, _now())
+        _publish_gate(gate)
+    return {"ok": True, "armed": True, "silence_remaining_s": _public_session(session)["silence_remaining_s"]}
+
+
+def stop_speaking(session_id: str, client_ts_ns: int | None = None) -> dict:
+    """The person tapped to stop the phone talking. Record a mark only. The session stays open; nothing is cancelled."""
+    session = store.get_session(session_id)
+    if session is None:
+        return {"ok": False, "reason": "unknown session"}
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return {"ok": False, "reason": "unknown gate"}
+    server_ns = time.time_ns()
+    if not gate.latency:
+        gate.latency = {}
+    gate.latency.setdefault("tap_interrupts_ns", []).append(server_ns)
+    store.append_event(
+        gate.id,
+        "voice.tap_interrupt",
+        {"session_id": session.id, "client_ts_ns": int(client_ts_ns or 0), "effect": "none"},
+        _now(),
+    )
+    return {"ok": True, "state": session.state, "server_ns": server_ns}
+
+
 def alert_ack(session_id: str, client_ts_ns: int) -> dict:
     session = store.get_session(session_id)
     if session is None:
@@ -1414,6 +1480,8 @@ def alert_ack(session_id: str, client_ts_ns: int) -> dict:
     gate = store.get_gate(session.gate_id)
     if gate is None:
         return {"ok": False}
+    if session.silence_pending:
+        prompt_spoken(session_id)
     server_ns = time.time_ns()
     if gate.latency.get("t2_server_ns"):
         return {"ok": True, "t2_server_ns": gate.latency["t2_server_ns"], "ignored": True}

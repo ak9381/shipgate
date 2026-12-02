@@ -56,6 +56,8 @@ class Gate:
     identity_sha256: str = ""
     page: dict = field(default_factory=dict)
     review_record: dict = field(default_factory=dict)
+    # Gemini Live usage and turn marks for this gate. Empty until a Live session runs.
+    live: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -67,6 +69,8 @@ class Session:
     alert_reason: str = ""
     deadline: float | None = None
     silence_consumed: bool = False
+    # True while the first prompt waits to be spoken. The silence countdown starts on prompt_spoken.
+    silence_pending: bool = False
     decisions: list = field(default_factory=list)
     clock_samples: list = field(default_factory=list)
     clock_offset_ns: int = 0
@@ -150,6 +154,13 @@ class Store:
             fanout_audit(event)
         except Exception:
             log.exception("audit fanout")
+        # Cloud Logging audit sink. Off by default; never blocks or allows a gate.
+        try:
+            from shipgate.audit_sink import emit_event
+
+            emit_event(event)
+        except Exception:
+            log.exception("audit sink")
         return event
 
     def load_audit(self) -> dict:
@@ -263,6 +274,7 @@ class Store:
         session.alert_reason = reason
         session.deadline = time.monotonic() + silence_seconds()
         session.silence_consumed = False
+        session.silence_pending = False
 
     def clear_deadline(self, session: Session) -> None:
         session.deadline = None

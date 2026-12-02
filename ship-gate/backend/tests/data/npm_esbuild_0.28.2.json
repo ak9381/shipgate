@@ -1,0 +1,139 @@
+{
+ "_snapshot": "Trimmed copy of https://registry.npmjs.org/esbuild, read once on 2026-12-02 for offline tests. Emails and signatures removed. Only versions 0.28.1 and 0.28.2 kept.",
+ "dist-tags": {
+  "latest": "0.28.2"
+ },
+ "name": "esbuild",
+ "time": {
+  "0.28.1": "2026-06-11T22:47:05.085Z",
+  "0.28.2": "2026-08-08T20:00:55.454Z",
+  "created": "2017-11-26T05:52:58.272Z",
+  "modified": "2026-08-08T20:00:55.803Z"
+ },
+ "versions": {
+  "0.28.1": {
+   "_npmUser": {
+    "name": "GitHub Actions"
+   },
+   "bin": {
+    "esbuild": "bin/esbuild"
+   },
+   "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+   "dist": {
+    "attestations": {
+     "provenance": {
+      "predicateType": "https://slsa.dev/provenance/v1"
+     },
+     "url": "https://registry.npmjs.org/-/npm/v1/attestations/esbuild@0.28.1"
+    },
+    "fileCount": 7,
+    "integrity": "sha512-HrJrvZv5ayxBzPfwphOoNzkzOIIlifzk0KJrGK2c8R4+LKpMtpYLQeUdjnwjWv/LZlkH2laZk+4w78pi99D4Vw==",
+    "shasum": "ef45b4634c9c9d97a296aea4114a5f9840f95578",
+    "tarball": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.1.tgz",
+    "unpackedSize": 146953
+   },
+   "license": "MIT",
+   "main": "lib/main.js",
+   "maintainers": [
+    {
+     "name": "esbuild"
+    }
+   ],
+   "name": "esbuild",
+   "optionalDependencies": {
+    "@esbuild/aix-ppc64": "0.28.1",
+    "@esbuild/android-arm": "0.28.1",
+    "@esbuild/android-arm64": "0.28.1",
+    "@esbuild/android-x64": "0.28.1",
+    "@esbuild/darwin-arm64": "0.28.1",
+    "@esbuild/darwin-x64": "0.28.1",
+    "@esbuild/freebsd-arm64": "0.28.1",
+    "@esbuild/freebsd-x64": "0.28.1",
+    "@esbuild/linux-arm": "0.28.1",
+    "@esbuild/linux-arm64": "0.28.1",
+    "@esbuild/linux-ia32": "0.28.1",
+    "@esbuild/linux-loong64": "0.28.1",
+    "@esbuild/linux-mips64el": "0.28.1",
+    "@esbuild/linux-ppc64": "0.28.1",
+    "@esbuild/linux-riscv64": "0.28.1",
+    "@esbuild/linux-s390x": "0.28.1",
+    "@esbuild/linux-x64": "0.28.1",
+    "@esbuild/netbsd-arm64": "0.28.1",
+    "@esbuild/netbsd-x64": "0.28.1",
+    "@esbuild/openbsd-arm64": "0.28.1",
+    "@esbuild/openbsd-x64": "0.28.1",
+    "@esbuild/openharmony-arm64": "0.28.1",
+    "@esbuild/sunos-x64": "0.28.1",
+    "@esbuild/win32-arm64": "0.28.1",
+    "@esbuild/win32-ia32": "0.28.1",
+    "@esbuild/win32-x64": "0.28.1"
+   },
+   "scripts": {
+    "postinstall": "node install.js"
+   },
+   "version": "0.28.1"
+  },
+  "0.28.2": {
+   "_npmUser": {
+    "name": "GitHub Actions"
+   },
+   "bin": {
+    "esbuild": "bin/esbuild"
+   },
+   "description": "An extremely fast JavaScript and CSS bundler and minifier.",
+   "dist": {
+    "attestations": {
+     "provenance": {
+      "predicateType": "https://slsa.dev/provenance/v1"
+     },
+     "url": "https://registry.npmjs.org/-/npm/v1/attestations/esbuild@0.28.2"
+    },
+    "fileCount": 7,
+    "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
+    "shasum": "0f43bd1bad955b72d24e2261e3abe5957ccf0816",
+    "tarball": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
+    "unpackedSize": 147361
+   },
+   "license": "MIT",
+   "main": "lib/main.js",
+   "maintainers": [
+    {
+     "name": "esbuild"
+    }
+   ],
+   "name": "esbuild",
+   "optionalDependencies": {
+    "@esbuild/aix-ppc64": "0.28.2",
+    "@esbuild/android-arm": "0.28.2",
+    "@esbuild/android-arm64": "0.28.2",
+    "@esbuild/android-x64": "0.28.2",
+    "@esbuild/darwin-arm64": "0.28.2",
+    "@esbuild/darwin-x64": "0.28.2",
+    "@esbuild/freebsd-arm64": "0.28.2",
+    "@esbuild/freebsd-x64": "0.28.2",
+    "@esbuild/linux-arm": "0.28.2",
+    "@esbuild/linux-arm64": "0.28.2",
+    "@esbuild/linux-ia32": "0.28.2",
+    "@esbuild/linux-loong64": "0.28.2",
+    "@esbuild/linux-mips64el": "0.28.2",
+    "@esbuild/linux-ppc64": "0.28.2",
+    "@esbuild/linux-riscv64": "0.28.2",
+    "@esbuild/linux-s390x": "0.28.2",
+    "@esbuild/linux-x64": "0.28.2",
+    "@esbuild/netbsd-arm64": "0.28.2",
+    "@esbuild/netbsd-x64": "0.28.2",
+    "@esbuild/openbsd-arm64": "0.28.2",
+    "@esbuild/openbsd-x64": "0.28.2",
+    "@esbuild/openharmony-arm64": "0.28.2",
+    "@esbuild/sunos-x64": "0.28.2",
+    "@esbuild/win32-arm64": "0.28.2",
+    "@esbuild/win32-ia32": "0.28.2",
+    "@esbuild/win32-x64": "0.28.2"
+   },
+   "scripts": {
+    "postinstall": "node install.js"
+   },
+   "version": "0.28.2"
+  }
+ }
+}

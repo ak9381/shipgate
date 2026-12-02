@@ -1,12 +1,25 @@
 {
-  "tokens_in_usd_per_million": null,
-  "tokens_out_usd_per_million": null,
-  "tts_usd_per_minute": null,
-  "push_usd_each": null,
+  "tokens_in_usd_per_million": 0.75,
+  "tokens_out_usd_per_million": 3.75,
+  "tts_usd_per_minute": 0,
+  "push_usd_each": 0,
+  "live": {
+    "model": "gemini-3.8-live",
+    "input_text_usd_per_million": 0.75,
+    "input_audio_usd_per_million": 3.00,
+    "output_text_usd_per_million": 4.50,
+    "output_audio_usd_per_million": 12.00,
+    "audio_tokens_per_second": 25,
+    "billing_note": "Live API bills every token in the session context window on every turn, so earlier turns are billed again each turn."
+  },
+  "text_model": "gemini-3.8-flash",
+  "text_pricing_note": "Gemini 3.8 Flash introductory price $0.75 input / $3.75 output per 1M tokens through 31 Dec 2026; $1.5 / $7.5 from 1 Jan 2027.",
+  "tts_note": "0 because no separate text to speech service is billed: the phone uses the browser's own speech, or Gemini Live audio, which is priced under live.",
+  "push_note": "0 because no push service is used: the phone page polls the gate.",
+  "region": "us-central1 (non-global price column)",
+  "read_on": "2026-12-02",
   "sources": [
-    "https://cloud.google.com/vertex-ai/generative-ai/pricing",
-    "https://cloud.google.com/text-to-speech/pricing",
-    "https://firebase.google.com/docs/cloud-messaging"
+    "https://cloud.google.com/model-garden/pricing (redirected from https://cloud.google.com/vertex-ai/generative-ai/pricing), Gemini 3.8 Live API and Gemini 3.8 Flash rows, read 2 Dec 2026"
   ],
-  "note": "Prices are empty until copied from the cited page. This is not a bill."
+  "note": "List prices copied from the cited page on the date above. Not a bill. Re-check before quoting."
 }

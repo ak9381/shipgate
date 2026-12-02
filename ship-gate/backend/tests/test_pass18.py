@@ -73,9 +73,11 @@ def test_latency_and_cost_stay_empty_without_a_real_run(client):
     assert latency["median_ms"] is None
     assert latency["p95_ms"] is None
     cost = client.get("/api/v1/cost", params={"releases_per_month": 100}).json()
-    assert cost["usd_per_decision"] is None
-    assert cost["usd_per_month"] is None
-    assert cost["prices"]["tokens_in_usd_per_million"] is None
+    # Pass 21: prices.json now has cited list prices, so the meter can price. Nothing was measured, though.
+    assert cost["tokens_in"] == 0 and cost["tokens_out"] == 0
+    assert not cost["usd_per_decision"]
+    assert cost["live"]["measured"] is False
+    assert cost["live"]["usd_per_decision"] is None
 
 
 def test_each_unsafe_state_is_refused():

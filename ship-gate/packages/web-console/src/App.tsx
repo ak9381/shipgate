@@ -21,8 +21,19 @@ import {
 import { SplitFlap } from "./SplitFlap";
 
 type Chain = { ok?: boolean; count?: number; note?: string; unverified_count?: number };
-type Timeline = { n: number; median_ms: number | null; p95_ms: number | null; note?: string };
-type Meter = { usd_per_decision: number | null; usd_per_month: number | null; pushes?: number; note?: string };
+type SourceLatency = { source: string; n: number; median_ms: number | null; p95_ms: number | null; label?: string };
+type Timeline = {
+  n: number;
+  median_ms: number | null;
+  p95_ms: number | null;
+  note?: string;
+  sources?: Record<string, SourceLatency>;
+  main?: SourceLatency | null;
+};
+type PerDecision = { usd: number | null; n: number; reason?: string | null; source?: string; breakdown?: Record<string, number> };
+type Meter = { usd_per_decision: number | null; usd_per_month: number | null; pushes?: number; note?: string; per_decision?: PerDecision };
+type SinkStatus = { sink?: string; integrated?: boolean; insert_ids?: string[]; last_error?: string | null };
+type Verify = { result?: "ok" | "broken"; broken_at?: number | null; sink?: SinkStatus };
 type Economics = {
   assumptions?: { name: string; value: number; label: string }[];
   formula?: string[];
@@ -32,6 +43,7 @@ type Economics = {
 type Governance = { integrated?: boolean; registered?: boolean; label?: string; note?: string };
 type AuditExport = {
   insertId?: string;
+  sink?: SinkStatus;
   jsonPayload?: {
     label?: string;
     integrated?: boolean;
@@ -96,6 +108,7 @@ export default function App() {
   const [economics, setEconomics] = useState<Economics | null>(null);
   const [governance, setGovernance] = useState<Governance | null>(null);
   const [auditExport, setAuditExport] = useState<AuditExport | null>(null);
+  const [verify, setVerify] = useState<Verify | null>(null);
   const [line, setLine] = useState("ship demo-payments");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: "ok" | "bad" } | null>(null);
@@ -108,7 +121,14 @@ export default function App() {
       setGates(ordered);
       setChain(list.chain ?? null);
       setOffline(false);
-      setSelected((current) => (current && ordered.some((gate) => gate.id === current) ? current : (ordered[0]?.id ?? null)));
+      const linked = new URLSearchParams(window.location.search).get("gate");
+      setSelected((current) =>
+        current && ordered.some((gate) => gate.id === current)
+          ? current
+          : linked && ordered.some((gate) => gate.id === linked)
+            ? linked
+            : (ordered[0]?.id ?? null),
+      );
     } catch {
       setOffline(true);
     } finally {
@@ -149,6 +169,8 @@ export default function App() {
         }
         const exported = await readJson<AuditExport>(`/api/v1/gates/${selected}/audit-export`).catch(() => null);
         if (!stop) setAuditExport(exported);
+        const verified = await readJson<Verify>(`/api/v1/gates/${selected}/audit-verify`).catch(() => null);
+        if (!stop) setVerify(verified);
       } catch {
         /* The list poll owns the offline state. */
       }
@@ -239,8 +261,11 @@ export default function App() {
   const rows = gates.slice(0, 6).map((gate) => (shown && gate.id === shown.id ? shown : gate));
   const lines = useMemo(() => (shown ? conversation(shown, replays) : []), [shown, replays]);
   const route = shown ? routeFor(shown) : null;
-  const measured = (timeline?.n ?? 0) > 0 && timeline?.median_ms != null;
-  const priced = typeof meter?.usd_per_decision === "number";
+  /* Main view: real voice only (gemini-live, then device). Scripted runs never show there. */
+  const voice = timeline?.main && timeline.main.n > 0 && timeline.main.median_ms != null ? timeline.main : null;
+  const perDecision = meter?.per_decision;
+  const priced = typeof perDecision?.usd === "number" && (perDecision?.n ?? 0) > 0;
+  const sinkOn = auditExport?.sink?.integrated === true || verify?.sink?.integrated === true;
   const reviewerLabel = shown?.review_record?.reviewer?.label ?? shown?.reviewer?.label;
   const fakeReviewer = !reviewerLabel || /fake|not gemini/i.test(reviewerLabel);
   const providerLabel = health?.provider_label ?? "fake-LLM";
@@ -391,6 +416,10 @@ export default function App() {
                   <span className={chain?.ok === false ? "chain chain-bad" : "chain"}>
                     {chain?.ok === false ? "needs a look" : chain ? `intact · ${chain.count ?? 0}` : "loading"}
                   </span>
+                  {verify?.result ? (
+                    <span className={verify.result === "ok" ? "chain" : "chain chain-bad"}> · verify {verify.result}</span>
+                  ) : null}
+                  {sinkOn ? <span className="chip chip-sink">Cloud Logging</span> : null}
                 </h2>
                 <ul className="events">
                   {recentEvents(shown).map((event) => {
@@ -403,18 +432,20 @@ export default function App() {
                     );
                   })}
                 </ul>
-                {measured ? (
+                {voice ? (
                   <div className="measure">
-                    <span className="measure-label">Median</span>
+                    <span className="measure-label">Voice</span>
                     <span className="mono measure-value">
-                      {timeline?.median_ms} ms <span className="quiet">n = {timeline?.n}</span>
+                      {Math.round(voice.median_ms ?? 0)} ms <span className="quiet">n={voice.n} · {voice.source}</span>
                     </span>
                   </div>
                 ) : null}
                 {priced ? (
                   <div className="measure">
                     <span className="measure-label">Per decision</span>
-                    <span className="mono measure-value">${meter?.usd_per_decision}</span>
+                    <span className="mono measure-value">
+                      ${perDecision?.usd?.toFixed(4)} <span className="quiet">n={perDecision?.n} · list price 2 Dec</span>
+                    </span>
                   </div>
                 ) : null}
               </aside>
@@ -442,16 +473,23 @@ export default function App() {
 
                   <section className="block">
                     <h3>Timing</h3>
+                    <dl className="kv">
+                      {Object.values(timeline?.sources ?? {}).map((row) => (
+                        <div key={row.source}>
+                          <dt className="mono">{row.source}</dt>
+                          <dd className="mono">
+                            {row.n > 0 && row.median_ms != null
+                              ? `median ${Math.round(row.median_ms)} ms, p95 ${row.p95_ms == null ? "not measured" : Math.round(row.p95_ms)} ms, n=${row.n}`
+                              : "not measured"}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
                     <p>
-                      {measured ? (
-                        <>
-                          Latency: median {timeline?.median_ms} ms, p95 {timeline?.p95_ms ?? "not measured"} ms, n = {timeline?.n}.
-                        </>
-                      ) : (
-                        "Latency: not measured."
-                      )}
+                      {priced
+                        ? `Cost: $${perDecision?.usd?.toFixed(6)} per decision, n=${perDecision?.n}. ${perDecision?.source ?? ""}.`
+                        : "Cost: no measured run yet"}
                     </p>
-                    <p>{priced ? `Cost: $${meter?.usd_per_decision} per decision.` : "Cost: unknown."}</p>
                     <p className="quiet">
                       {String(shown.latency?.cohort ?? "no cohort")} · {String(shown.latency?.provider_label ?? "unlabeled")} · live_gemini{" "}
                       {String(shown.latency?.live_gemini ?? false)}. Not live Gemini Live latency unless the cohort is live-gemini.
@@ -480,6 +518,19 @@ export default function App() {
                       <div>
                         <dt>Rollout record</dt>
                         <dd className="mono">{auditExport?.jsonPayload?.approveRollout?.id || "none yet"}</dd>
+                      </div>
+                      <div>
+                        <dt>Cloud Logging audit sink</dt>
+                        <dd className="mono">
+                          {sinkOn ? `integrated · ${auditExport?.sink?.insert_ids?.length ?? verify?.sink?.insert_ids?.length ?? 0} entries` : "not integrated"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Chain verify</dt>
+                        <dd className="mono">
+                          {verify?.result ?? "not run"}
+                          {verify?.result === "broken" && verify.broken_at != null ? ` at ${verify.broken_at}` : ""}
+                        </dd>
                       </div>
                       <div>
                         <dt>Audit entry</dt>
