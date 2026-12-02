@@ -185,7 +185,8 @@ def _loopback(host: str | None) -> bool:
 
 
 def _require_hmac(raw: bytes, header: str | None, host: str | None = None) -> None:
-    secret = os.environ.get("SHIPGATE_CI_HMAC_SECRET")
+    # Strip surrounding whitespace: a secret piped into Secret Manager keeps a trailing newline.
+    secret = (os.environ.get("SHIPGATE_CI_HMAC_SECRET") or "").strip()
     if not secret:
         if not _loopback(host):
             raise HTTPException(status_code=401, detail="fail closed: unsigned non-loopback call")

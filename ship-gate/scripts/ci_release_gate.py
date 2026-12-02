@@ -86,7 +86,8 @@ def build_artefact(commit_sha: str, root: Path = DEMO_RELEASE) -> bytes:
 
 
 def sign(secret: str, raw: bytes) -> str:
-    return "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+    # Strip surrounding whitespace, the same way the server does.
+    return "sha256=" + hmac.new(secret.strip().encode(), raw, hashlib.sha256).hexdigest()
 
 
 def call(method: str, url: str, raw: bytes | None = None, headers: dict | None = None, timeout: float = 20) -> tuple[int, dict]:
