@@ -77,16 +77,29 @@ def _entries(doc: dict) -> list | None:
     return entries if isinstance(entries, list) else None
 
 
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,39}")
+
+
+def _safe(value: object, fallback: str) -> str:
+    """A name from a file goes into a spoken sentence only when it is a short plain identifier."""
+    text = str(value)
+    return text if _SAFE_NAME.fullmatch(text) else fallback
+
+
 def _entry_name(entry: object, index: int) -> str:
     if isinstance(entry, dict) and entry.get("name") is not None:
-        return str(entry["name"])
+        return _safe(entry["name"], f"#{index}")
     return f"#{index}"
 
 
 def _shape(entries: list) -> dict[str, dict[str, str]]:
     shape: dict[str, dict[str, str]] = {}
     for index, entry in enumerate(entries):
-        fields = {key: _json_type(value) for key, value in entry.items()} if isinstance(entry, dict) else {"value": _json_type(entry)}
+        fields = (
+            {_safe(key, f"field{i}"): _json_type(value) for i, (key, value) in enumerate(entry.items())}
+            if isinstance(entry, dict)
+            else {"value": _json_type(entry)}
+        )
         shape.setdefault(_entry_name(entry, index), fields)
     return shape
 
@@ -134,8 +147,8 @@ def check_config_shape(new_text: str | None, last_text: str | None, name: str, d
             before, after = last_shape[key].get(field_name, "missing"), new_shape[key].get(field_name, "missing")
             if before != after:
                 type_changes.append(f"{key}.{field_name} from {before} to {after}")
-    top_added = sorted(set(new_doc) - set(last_doc))
-    top_removed = sorted(set(last_doc) - set(new_doc))
+    top_added = sorted({_safe(k, "a key") for k in set(new_doc) - set(last_doc)})
+    top_removed = sorted({_safe(k, "a key") for k in set(last_doc) - set(new_doc)})
 
     sentences: list[str] = []
     over_limit = limit is not None and n > int(limit)
@@ -200,9 +213,10 @@ def check_content_fields(content_text: str | None, consumer_text: str | None) ->
         return _check("e13", "content fields", "block", "The reader manifest is missing or unreadable; fail closed.")
     if not isinstance(content, dict) or not isinstance(consumer, dict):
         return _check("e13", "content fields", "block", "The content file or reader manifest is not a JSON object; fail closed.")
-    template = str(content.get("template_type") or "")
+    template = _safe(content.get("template_type") or "", "") if content.get("template_type") else ""
     declared = content.get("fields_per_template")
     reader = str(consumer.get("reader") or "the reader")
+    reader = reader if re.fullmatch(r"[A-Za-z0-9 _.-]{1,40}", reader) else "the reader"
     reads = consumer.get("reads") if isinstance(consumer.get("reads"), dict) else {}
     if not template or not isinstance(declared, int):
         return _check("e13", "content fields", "block", "The content file does not declare its template type and field count; fail closed.")
@@ -211,7 +225,7 @@ def check_content_fields(content_text: str | None, consumer_text: str | None) ->
         return _check("e13", "content fields", "block", f"{reader.capitalize()} has no reader for template type {template}.")
     for index, instance in enumerate(content.get("instances") or []):
         fields = instance.get("fields") if isinstance(instance, dict) else None
-        ident = str(instance.get("id") if isinstance(instance, dict) else f"#{index}")
+        ident = _safe(instance.get("id"), f"#{index}") if isinstance(instance, dict) else f"#{index}"
         if not isinstance(fields, list):
             return _check("e13", "content fields", "block", f"Instance {ident} has no field list; fail closed.")
         if len(fields) != declared:
@@ -317,3 +331,113 @@ def ci_findings(body: dict) -> list:
         if page["decision"] != "allow":
             found.append(Finding("preinstall-e15", "high", page["reason"], "external scripts"))
     return found
+
+
+# ---------------------------------------------------------------- changed files sent from CI (B6, B13)
+
+MAX_CHANGES = 8
+MAX_CHANGE_BYTES = 256 * 1024
+_CHANGE_PATH = re.compile(r"[A-Za-z0-9_.-][A-Za-z0-9_./-]{0,199}")
+_CHANGE_TEXT_FIELDS = ("new", "last_good", "reader", "rollout")
+
+
+class InvalidChanges(ValueError):
+    pass
+
+
+def validate_changes(raw: object) -> list[dict]:
+    """The webhook's `changes` list. Raises InvalidChanges, and the route refuses the webhook (fail closed).
+
+    Each item: {path, kind: "config"|"content", new, last_good?, reader?, rollout?}. Texts are capped.
+    """
+    if raw is None or raw == []:
+        return []
+    if not isinstance(raw, list):
+        raise InvalidChanges("changes is not a list")
+    if len(raw) > MAX_CHANGES:
+        raise InvalidChanges(f"more than {MAX_CHANGES} changed files")
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise InvalidChanges("a changed file is not an object")
+        path = item.get("path")
+        if not isinstance(path, str) or not _CHANGE_PATH.fullmatch(path) or ".." in path.split("/") or path.startswith("/"):
+            raise InvalidChanges("a changed file path is not a plain repo path")
+        kind = item.get("kind")
+        if kind not in {"config", "content"}:
+            raise InvalidChanges(f"{path}: kind must be config or content")
+        texts = {}
+        for key in _CHANGE_TEXT_FIELDS:
+            value = item.get(key)
+            if value is None:
+                texts[key] = None
+                continue
+            if not isinstance(value, str):
+                raise InvalidChanges(f"{path}: {key} is not text")
+            if len(value.encode("utf-8")) > MAX_CHANGE_BYTES:
+                raise InvalidChanges(f"{path}: {key} is over {MAX_CHANGE_BYTES} bytes")
+            texts[key] = value
+        if texts["new"] is None:
+            raise InvalidChanges(f"{path}: the new file text is missing")
+        out.append({"path": path, "kind": kind, **texts})
+    return out
+
+
+def _artefact_copy(texts: dict[str, str] | None, path: str) -> str | None:
+    if not texts:
+        return None
+    for name, text in texts.items():
+        if name == path or name.endswith("/" + path):
+            return text
+    return None
+
+
+def _limit_key(change: dict) -> str:
+    """The policy limits key: the last good file's own name (from the base branch), else the file stem."""
+    try:
+        last = json.loads(change.get("last_good") or "")
+    except ValueError:
+        last = None
+    name = last.get("name") if isinstance(last, dict) else None
+    if isinstance(name, str) and _SAFE_NAME.fullmatch(name):
+        return name
+    return _safe(Path(change["path"]).stem, "config")
+
+
+def ci_change_checks(changes: list[dict], artefact_texts: dict[str, str] | None = None, policy: dict | None = None) -> dict:
+    """Run e12, or e13 and e14, on each changed file. Returns {checks, findings, headline, kind}.
+
+    When the artefact carries the file, the text sent must be the same bytes, or the check blocks.
+    """
+    from shipgate.models import Finding
+
+    if policy is None:
+        policy = load_policy()
+    checks: list[dict] = []
+    for change in changes:
+        path, kind = change["path"], change["kind"]
+        inside = _artefact_copy(artefact_texts, path)
+        number, name = ("e12", "config shape") if kind == "config" else ("e13", "content fields")
+        if inside is not None and inside != change["new"]:
+            found = [_check(number, name, "block", f"The {kind} file sent for checking is not the one inside the artefact; fail closed.")]
+        elif kind == "config":
+            found = [check_config_shape(change["new"], change.get("last_good"), _limit_key(change), None, policy)]
+        else:
+            found = [check_content_fields(change["new"], change.get("reader")), check_canary_ring(change.get("rollout"))]
+        for item in found:
+            item["file"] = path
+            item["source"] = "ci"
+        checks.extend(found)
+    findings = [
+        Finding(f"preinstall-{item['id']}", "block" if item["decision"] == "block" else "high", item["reason"], item["name"], file_path=item["file"])
+        for item in checks
+        if item["decision"] != "allow"
+    ]
+    headline = ""
+    for wanted in ("block", "hold"):
+        for item in checks:
+            if item["decision"] == wanted and not headline:
+                headline = str(item.get("headline") or item.get("reason") or "")
+    kinds = {change["kind"] for change in changes}
+    kind = "content" if "content" in kinds else "config" if kinds else ""
+    return {"checks": checks, "findings": findings, "headline": headline, "kind": kind}

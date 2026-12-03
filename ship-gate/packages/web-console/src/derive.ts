@@ -362,6 +362,8 @@ export function conversation(gate: Gate, replays: Replay[]): Line[] {
           say_go: "relayed your go. It cannot approve",
           hold: "relayed your hold",
           stop: "relayed your stop",
+          widen: "relayed your widen. The gate checks every target",
+          rollback: "relayed your roll back",
         };
         lines.push({ id, who: "Gemini", act: act[tool] ?? `called ${tool}`, tone: "neutral" });
         break;

@@ -50,7 +50,50 @@ Environment: `SHIPGATE_API_URL`, and either `SHIPGATE_CI_HMAC_SECRET` or `SHIPGA
 - Any other file (a binary, a jar, a zip) goes as a small release manifest that holds the file's
   sha256. The same for `--artefact sha256:<digest>`, which is how you bind a container image.
 - The go binds to the sha256 of what was sent. The job log prints both that and the pinned digest.
-- Your deploy step should deploy only that digest. Check it again right before you deploy.
+- The commit sent is the one checked out (`git rev-parse HEAD`), then CI env vars. On a manual
+  GitHub run `GITHUB_SHA` is the default-branch head, not the ref you released.
+- Right before the ship call, the client re-hashes the artefact it is about to deploy and sends that
+  digest in `X-Shipgate-Artefact-Sha256`. The gate refuses a different digest with 409 and marks the
+  gate rejected. Your deploy step should still deploy only that digest.
+
+### Changed config and content files
+
+`--config-files config/fees.json` (action input `config-files`) sends each file with its last good
+version, read with `git show <base-ref>:<path>` (default `origin/main`; check out with
+`fetch-depth: 0`). The webhook body carries:
+
+```json
+"changes": [
+  {"path": "config/fees.json", "kind": "config", "new": "<file text>", "last_good": "<file text or null>"},
+  {"path": "content/specials.json", "kind": "content", "new": "<text>", "reader": "<reader manifest>", "rollout": "<plan or null>"}
+]
+```
+
+- Config runs the shape check (e12) against `last_good` with the limits in
+  `ship-gate/config/change-policy.json`: entry count, size, added and removed entries, duplicate
+  names and type changes. A fee typed as `"2%"` where it was `2.0` holds, and the phone says
+  "It changes a type: visa.percent from number to string." A steady file passes the check, and the
+  phone still asks: a release from CI never takes the automatic path.
+- Content runs the field check (e13) against the reader manifest and the canary ring check (e14).
+- The text is data. It is never run. Names from the file are spoken only when they are short plain
+  identifiers. If the artefact carries the same path, the text sent must be the same bytes, or the
+  gate blocks.
+- Fail closed: at most 8 files, 256 KB per text, plain repo paths only, `kind` config or content.
+  Anything else and the webhook returns 400. A file that is not JSON blocks the gate. A missing
+  last good version holds with "There is no last good version to compare with".
+
+### One-bit test (TEST only)
+
+Two opt-in inputs, both off by default and both printing a `TEST:` line in the log:
+
+- `tamper-test-flip-bit: "true"` (CLI `--tamper-test-flip-bit`): after the go is bound and before
+  the ship call, the step changes one bit of the local artefact file. Its re-hash no longer matches,
+  the gate answers 409 ("The artefact the pipeline is about to deploy is not the approved build."),
+  the gate is rejected and the job fails closed. This is the real check, not a fixture.
+- `tamper-test-seconds: "20"` (CLI `--tamper-test-seconds 20`): the step waits that long before the
+  ship call. A presenter can call `POST /api/v1/gates/{id}/fixture/flip-artefact-bit` meanwhile
+  (only when the server runs with `SHIPGATE_ALLOW_FIXTURE_MUTATION=1`, and with the demo key when one
+  is set). The server's re-hash of its own copy then fails and the ship call gets 409.
 
 ## GitHub Actions
 
@@ -183,6 +226,56 @@ availableSecrets:
 timeout: 1200s
 ```
 
+## Canary on Cloud Run
+
+Ship Gate does not hold Cloud Run permissions. Your deploy job moves traffic; the gate decides. Two
+calls connect them.
+
+**1. Follow the gate.** After the action passes (bound), deploy the new revision with no traffic,
+then poll:
+
+```
+GET /api/v1/gates/{gate_id}/rollout
+{"gate_id": "g_...", "status": "rolling_out", "action": "serve", "percent": 10, "paused": false,
+ "rolled_back": false, "shipped": true, "approved_digest": "sha256:<hex>", "ring": 0,
+ "widen_refusal": null, "fleet": {...}}
+```
+
+| `action` | What the job does |
+| --- | --- |
+| `wait` | Nothing is shipped yet. Keep the new revision at 0 percent. |
+| `serve` | Send `percent` of traffic to the revision serving `approved_digest`. |
+| `freeze` | Paused. Leave traffic as it is. Do not widen. |
+| `roll_back` | Send all traffic back to the previous revision. |
+
+Any status the job does not know means `roll_back`. A spoken "widen" moves `percent` from 10 to
+50 and then 90 and 100; a spoken "roll back", a stop, or silence during a health alert gives
+`roll_back`.
+
+**2. Report what each revision serves.** After each traffic change, post a snapshot, signed like
+the webhook (`X-Shipgate-Signature: sha256=<hmac of the exact body>`, plus `X-Shipgate-Team` with a
+team key):
+
+```
+POST /api/v1/gates/{gate_id}/fleet/report
+{"source": "cloud-run",
+ "targets": [{"name": "chai-shop-00007-abc", "digest": "sha256:<hex>", "percent": 10}]}
+```
+
+- `targets` are the revisions that carry this release. `name` is the revision name, `digest` is
+  the digest that revision serves (read it from its label or a `/version` route, not from the gate),
+  `percent` is its traffic share. Leave the previous, known-good revision out.
+- Each snapshot replaces the last one. Up to 32 targets; body up to 32 KB.
+- Widen is refused while any reported target serves a different digest ("1 of 2 targets runs an
+  old build."), and while the new build serves less than the gate's percent ("The new build serves
+  0 percent. The gate is at 10 percent."). The refusal is spoken on the phone.
+- Fail closed: an unsigned or badly signed report gets 401, an unknown gate 404, and a malformed
+  report (no targets, a bad name, a digest that is not sha256, a percent outside 0 to 100) 400.
+
+Before any report the gate has no fleet, and widen is not held by the fleet check. Set
+`SHIPGATE_WIDEN_NEEDS_FLEET=1` on the server to refuse widen on a CI gate until a report arrives
+("No deploy job has reported what the revisions serve yet.").
+
 ## Per-team keys
 
 The server can hold one key per team, next to the shared key:
@@ -205,7 +298,10 @@ Make a key with `openssl rand -hex 32`. Put the JSON in Secret Manager, not in a
 - Gate unreachable or unhealthy: fail.
 - Refused, blocked, rejected, stopped, rolled back, or the voice session closed: exit 2.
 - A go without an accepted reason is refused by the server. A go for a different digest is refused.
-- A go on the gate but the ship tool refuses (bytes changed, session closed): exit 2.
+- A go on the gate but the ship tool refuses (bytes changed on the server or in the pipeline,
+  session closed): exit 2.
+- A changed config or content file over the caps, outside the checkout, or not readable: the job
+  fails before the gate opens.
 - Still held, paused or waiting for a reason at the timeout: exit 3.
 - The gate vanished (server restart): exit 2.
 

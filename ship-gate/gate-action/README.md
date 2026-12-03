@@ -70,6 +70,13 @@ manifest's sha256, and the job log prints the image digest it pins.
 | `sandbox-project-dir` | no | folder with `package.json` and `package-lock.json` (default `.`) |
 | `vendor-root` | no | repo folder that `file:` tarball dependencies are relative to (default `.`) |
 | `wait-seconds` | no | how long to wait for the go (default 600) |
+| `commit-sha` | no | commit to send (default: the commit checked out, `git rev-parse HEAD`) |
+| `release-ref` | no | branch or tag shown on the gate (default `GITHUB_REF`) |
+| `config-files` | no | changed config files to shape-check against `base-ref` |
+| `content-files`, `content-reader`, `content-rollout` | no | changed content files, the reader manifest, the rollout plan |
+| `base-ref` | no | git ref with the last good version (default `origin/main`; needs `fetch-depth: 0`) |
+| `tamper-test-seconds` | no | TEST: pause before the ship call (default 0, off) |
+| `tamper-test-flip-bit` | no | TEST: change one bit of the local artefact before the ship call; the gate must answer 409 (default false) |
 
 Outputs: `gate-id`, `digest` (set only when bound), `console-url`, `phone-url`.
 
@@ -87,8 +94,8 @@ the repo".
    action's own checkout (so they match the ref you pinned). The gate pages only after the sandbox
    report, or holds at its timeout. The sandbox step gets no secret; only the sender process holds
    the key.
-4. `ci_release_gate.py --wait-gate`: waits for an accepted go for this digest, calls the ship tool,
-   and exits 0 only when bound.
+4. `ci_release_gate.py --wait-gate`: waits for an accepted go for this digest, re-hashes the
+   artefact, calls the ship tool with that digest, and exits 0 only when bound.
 
 The phone rings only while someone has the Ship Gate phone page or app open. Open `phone-url`
 from the job log. See `docs/CONNECT.md` for other CI systems and the limits.

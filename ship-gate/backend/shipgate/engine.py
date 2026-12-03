@@ -867,9 +867,12 @@ def open_ci(body: dict) -> dict:
     findings.extend(advisories.package_advisories(dependencies, meta_body["package_name"], body.get("package_version")))
     findings.extend(advisories.jdk_findings(dockerfile, manifest))
     findings.extend(triage.fleet_canary_findings(files))
-    from shipgate.change_checks import ci_findings
+    from shipgate.change_checks import ci_change_checks, ci_findings
 
     findings.extend(ci_findings(body))
+    changed = ci_change_checks(body.get("changes") or [], files) if body.get("changes") else None
+    if changed:
+        findings.extend(changed["findings"])
     if decoded.get("flagged"):
         findings.append(
             Finding(
@@ -914,10 +917,13 @@ def open_ci(body: dict) -> dict:
         t0_server_ns=t0_server,
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
+        signals={"headline": changed["headline"]} if changed and changed["headline"] else None,
     )
     from shipgate.change_kinds import incident_class, kind_for_ci
 
     gate.change_kind = kind_for_ci(files)
+    if changed:
+        _attach_change_checks(gate, changed)
     gate.incident_class = incident_class(gate.change_kind)
     _note_run_url(gate, body)
     if body.get("sandbox_expected"):
@@ -927,6 +933,24 @@ def open_ci(body: dict) -> dict:
 
 class ArtefactRejected(Exception):
     pass
+
+
+def _attach_change_checks(gate: Gate, changed: dict) -> None:
+    """Show the CI config and content checks on the gate. A dependency change keeps its own kind."""
+    gate.checks = list(getattr(gate, "checks", None) or []) + changed["checks"]
+    if changed["headline"]:
+        gate.headline = changed["headline"]
+    if changed["kind"] and getattr(gate, "change_kind", "") in {"", "release", "config"}:
+        from shipgate.change_kinds import incident_class
+
+        gate.change_kind = changed["kind"]
+        gate.incident_class = incident_class(gate.change_kind)
+    store.append_event(
+        gate.id,
+        "ci.changes",
+        {"files": [{"file": c["file"], "check": c["id"], "decision": c["decision"]} for c in changed["checks"]]},
+        _now(),
+    )
 
 
 def _note_run_url(gate: Gate, body: dict) -> None:
@@ -996,6 +1020,12 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
 
     deps = ci_deps.check_artefact(package, _tar_text(scanned.texts, "package-lock.json"), _vendored_reader(raw, scanned.texts, body))
     findings.extend(deps.findings)
+    from shipgate.change_checks import ci_change_checks
+
+    # Changed config and content files, checked against the copy inside the artefact (B6, B13).
+    changed = ci_change_checks(body.get("changes") or [], scanned.texts) if body.get("changes") else None
+    if changed:
+        findings.extend(changed["findings"])
     if decoded.get("flagged"):
         findings.append(
             Finding(
@@ -1037,6 +1067,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         t0_server_ns=t0_server,
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
+        signals={"headline": changed["headline"]} if changed and changed["headline"] else None,
     )
     if deps.changes or deps.findings:
         from shipgate.change_kinds import incident_class
@@ -1050,6 +1081,9 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
             if item.get("rule_id") in deps.sources:
                 item["source"] = deps.sources[item["rule_id"]]
         _repoint_excerpts(gate)
+        _publish_gate(gate)
+    if changed:
+        _attach_change_checks(gate, changed)
         _publish_gate(gate)
     _note_run_url(gate, body)
     if body.get("sandbox_expected"):
@@ -1065,6 +1099,9 @@ def parse_intent(text: str) -> tuple[str, str]:
         return "start_release", cleaned[5:].strip()
     if any(token in f" {cleaned} " for token in (" mat ", " nahi ", " nahin ")) and ("widen" in cleaned or "go" in cleaned):
         return "hold", ""
+    # Roll back only tightens. It never needs a reviewer pass or a hash.
+    if cleaned.startswith(("roll back", "rollback", "roll it back")) or "rollback kar" in cleaned or "roll back kar" in cleaned:
+        return "rollback", ""
     for marker in ("swap karo ", "swap kar do ", "swap to ", "swap "):
         if cleaned.startswith(marker) or f" {marker}" in f" {cleaned}":
             rest = cleaned.split(marker, 1)[1]
@@ -1539,6 +1576,10 @@ def _speak(
         store.append_event(gate.id, "voice.why", {"text": text}, _now())
         _publish_gate(gate)
         return {"accepted": True, "intent": "why", "status": gate.status, "replay": replay, "shipped": False}
+    intent_now = scripted_intent or parse_intent(text)[0]
+    if intent_now == "rollback":
+        # Tightening is always allowed, on a closed session too.
+        return rollback(gate.id, session_id, text or "roll back", channel)
     if session.state == "closed":
         # Audit only. Do not append a decision: the ship tool still reads the earlier go.
         intent, _arg = (scripted_intent, "") if scripted_intent else parse_intent(text)
@@ -1916,12 +1957,17 @@ def _hold_after_go(session: Session) -> bool:
         intent = decision.get("intent")
         if intent == "go":
             return False
-        if intent == "hold" and decision.get("accepted", True):
+        if intent in {"hold", "rollback"} and decision.get("accepted", True):
             return True
     return False
 
 
-def ship(gate_id: str, session_id: str) -> dict:
+PIPELINE_MISMATCH = "The artefact the pipeline is about to deploy is not the approved build."
+
+
+def ship(gate_id: str, session_id: str, pipeline_sha256: str | None = None) -> dict:
+    """The ship tool. pipeline_sha256 is the digest the pipeline re-hashed from the bytes it is about to
+    deploy (X-Shipgate-Artefact-Sha256). When sent, it must equal the digest the go is bound to."""
     from shipgate.governance import release_blocked
 
     blocked, why = release_blocked()
@@ -1929,12 +1975,12 @@ def ship(gate_id: str, session_id: str) -> dict:
         return {"accepted": False, "status_code": 409, "reason": why}
     gate = store.get_gate(gate_id)
     if gate is None:
-        return _ship(gate_id, session_id, None)
+        return _ship(gate_id, session_id, None, pipeline_sha256)
     with gate_lock(gate.id):
-        return _ship(gate_id, session_id, gate)
+        return _ship(gate_id, session_id, gate, pipeline_sha256)
 
 
-def _ship(gate_id: str, session_id: str, gate) -> dict:
+def _ship(gate_id: str, session_id: str, gate, pipeline_sha256: str | None = None) -> dict:
     session = store.get_session(session_id) if session_id else None
     if gate is not None:
         refused = _advance_refused(gate, session)
@@ -1946,6 +1992,28 @@ def _ship(gate_id: str, session_id: str, gate) -> dict:
             store.append_event(gate.id, "tool.refused", {"tool": "go", "reason": refused}, _now())
             _publish_gate(gate)
             return {"accepted": False, "status_code": 409, "reason": refused, "status": gate.status}
+        if pipeline_sha256 is not None and session is not None and session.gate_id == gate.id:
+            sent = pipeline_sha256.strip().lower().removeprefix("sha256:")
+            if sent != (gate.announced_sha256 or "").lower():
+                # A changed bit in the pipeline's copy. Rejected, like a changed bit in the server's copy.
+                gate.status = "rejected"
+                gate.decision = "hold"
+                shown = sent[:64] if all(c in "0123456789abcdef" for c in sent) else "(not a sha256 digest)"
+                store.append_event(
+                    gate.id,
+                    "tool.rejected",
+                    {"tool": "go", "reason": PIPELINE_MISMATCH, "pipeline_sha256": shown, "bound": gate.announced_sha256},
+                    _now(),
+                )
+                _publish_gate(gate)
+                return {
+                    "accepted": False,
+                    "status_code": 409,
+                    "reason": PIPELINE_MISMATCH,
+                    "pipeline_sha256": shown,
+                    "bound": gate.announced_sha256,
+                    "status": gate.status,
+                }
     return _tool(gate_id, session_id, "go", _enter_rollout)
 
 
@@ -2032,6 +2100,52 @@ def widen(gate_id: str, session_id: str) -> dict:
         bound.rollout["percent"] = min(100, int(bound.rollout.get("percent") or 0) + 40)
 
     return _tool(gate_id, session_id, "widen", apply)
+
+
+ROLLED_FORWARD = {"rolling_out", "paused", "clear"}
+FINAL_HOLDS = {"rolled_back", "stopped", "blocked", "rejected"}
+
+
+def rollback(gate_id: str, session_id: str, text: str = "roll back", channel: str = "http") -> dict:
+    """The person said roll back. It only tightens.
+
+    A rollout that moved (rolling out, paused, clear) goes to rolled back at 0 percent. A gate that never
+    shipped is held, and a go not yet shipped is cancelled. A stopped, blocked, rejected or rolled back
+    gate stays as it is. No reviewer pass and no hash are needed: nothing moves forward.
+    """
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return {"accepted": False, "status_code": 404, "reason": "unknown gate"}
+    session = store.get_session(session_id) if session_id else None
+    if session is None or session.gate_id != gate.id:
+        return {"accepted": False, "status_code": 403, "reason": "voice session required"}
+    with gate_lock(gate.id):
+        before = int(gate.rollout.get("percent") or 0)
+        if gate.status in ROLLED_FORWARD:
+            gate.status = "rolled_back"
+            gate.rollout["percent"] = 0
+            effect = "rolled_back"
+        elif gate.status in FINAL_HOLDS:
+            effect = "unchanged"
+        else:
+            gate.status = "held"
+            effect = "held"
+        gate.decision = "hold" if gate.status != "blocked" else gate.decision
+        at = _now()
+        session.decisions.append({"intent": "rollback", "text": text, "artefact_sha256": "", "accepted": True, "at": at})
+        if session.alert_reason == "health_spike" or effect == "rolled_back":
+            session.silence_consumed = True
+        store.clear_deadline(session)
+        session.prompt = "Rolled back. The rollout is at 0 percent." if effect == "rolled_back" else "Held. Nothing ships."
+        store.append_event(
+            gate.id,
+            "tool.rollback",
+            {"effect": effect, "percent_before": before, "channel": channel, "blocking": True},
+            at,
+        )
+        _save_replay(gate, session, "decision", text, "rollback", gate.announced_sha256, True)
+        _publish_gate(gate)
+        return {"accepted": True, "status_code": 200, "intent": "rollback", "effect": effect, "status": gate.status, "rollout": gate.rollout, "shipped": False}
 
 
 def stop(gate_id: str) -> dict:

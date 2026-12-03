@@ -2479,6 +2479,12 @@ function onLiveTool(m) {
     else readLiveVerdict();
     return;
   }
+  if (name === "widen") {
+    // The server widened after its own checks (live rollout, every target on the approved build, re-hash).
+    toast("Widened to the next ring.");
+    refreshGate();
+    return;
+  }
   mark("t3_decision_recognised_ns");
   if (name === "say_go") {
     // The model cannot ship. The phone asks the ship tool, which re-hashes the bytes, exactly as in browser mode.
@@ -2490,8 +2496,8 @@ function onLiveTool(m) {
     return;
   }
   state.endKind = name === "stop" ? "stop" : "hold";
-  setPhase("held", { resumable: name !== "stop" });
-  setGateLine(copy(name === "stop" ? "stopped" : "held"));
+  setPhase("held", { resumable: name !== "stop" && name !== "rollback" });
+  setGateLine(name === "rollback" ? "Rolled back." : copy(name === "stop" ? "stopped" : "held"));
   mark("t4_ship_or_hold_ns");
   endLiveAfterTurn();
   refreshGate();

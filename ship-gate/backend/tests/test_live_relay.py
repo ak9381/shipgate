@@ -213,7 +213,7 @@ def test_config_matches_the_sdk_shapes(monkeypatch):
     assert config["speech_config"] == {"voice_config": {"prebuilt_voice_config": {"voice_name": "Despina"}}, "language_code": "en-IN"}
     assert config["input_audio_transcription"] == {} and config["output_audio_transcription"] == {}
     declarations = config["tools"][0]["function_declarations"]
-    assert {item["name"] for item in declarations} == {"get_hold_reasons", "submit_reason", "say_go", "hold", "stop"}
+    assert {item["name"] for item in declarations} == {"get_hold_reasons", "submit_reason", "say_go", "hold", "stop", "widen", "rollback"}
     for item in declarations:
         assert set(item) <= {"name", "description", "parameters", "behavior"}
         if "parameters" in item:

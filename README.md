@@ -34,7 +34,7 @@ The loop the problem statement asks for, mapped to the code:
 | Step | What does it | Where |
 | --- | --- | --- |
 | Voice | The phone page streams audio to a Gemini Live relay on the server. The phone holds no Google credential. | `ship-gate/backend/shipgate/live_relay.py`, `static/phone.js` |
-| Understanding | Gemini Live has five tools: `get_hold_reasons`, `submit_reason`, `say_go`, `hold`, `stop`. There is no ship tool. The model cannot release anything. | `live_relay.py` |
+| Understanding | Gemini Live has seven tools: `get_hold_reasons`, `submit_reason`, `say_go`, `hold`, `stop`, `widen`, `rollback`. There is no ship tool. The model cannot release anything. `widen` is refused unless the rollout is live and every target serves the approved digest; `rollback` only tightens. | `live_relay.py` |
 | Gemini reasoning | Gemini (`gemini-3.8-flash`) investigates the change from fenced evidence and must cite excerpt lines. A reviewer checks the spoken reason against the findings. | `llm.py`, `evidence.py`, `reviewer.py` |
 | Action | A policy floor decides the route. The model can only tighten it. The server binds the go to the build digest and hashes the bytes again before rollout. One changed bit is refused with HTTP 409. | `policy_floor.py`, `engine.py` |
 | Measurable outcome | Every step lands in a hash chained audit log. Each entry is also written to Cloud Logging. Latency and cost are read from that record. | `chain.py`, `audit_sink.py`, `latency_panel.py`, `decision_cost.py` |
@@ -79,7 +79,7 @@ Scorecard: [ship-gate/eval/results/2026-12-02-live.md](ship-gate/eval/results/20
 
 **Not measured yet:**
 
-* A real Gemini Live voice session with a person. The relay and the five tools are built and tested with a fake session. No person has spoken to it yet.
+* A real Gemini Live voice session with a person. The relay and the seven tools are built and tested with a fake session. No person has spoken to it yet.
 * A GitHub Actions run against the live service. The workflow exists and has not run.
 * Latency per voice turn and cost per decision. Both read "not measured" until real sessions exist.
 

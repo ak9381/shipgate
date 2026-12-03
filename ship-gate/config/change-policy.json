@@ -10,6 +10,7 @@
     "max_duplicate_keys": 0
   },
   "limits": {
-    "bot-features": {"max_entries": 200}
+    "bot-features": {"max_entries": 200},
+    "card-fees": {"max_entries": 20, "note": "Chai Shop demo fee table (fictional). A policy choice, not a measurement."}
   }
 }

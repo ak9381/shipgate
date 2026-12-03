@@ -163,7 +163,17 @@ def load_artefact(artefact: str, service: str, commit_sha: str) -> tuple[bytes, 
 
 
 def commit_from_env(env: dict | None = None) -> str:
+    """The commit checked out here (git rev-parse HEAD), then CI env vars, then 'local'.
+
+    git comes first: a manual GitHub run checks out its input ref while GITHUB_SHA is the default branch head.
+    """
     env = os.environ if env is None else env
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
     for key in ("GITHUB_SHA", "CI_COMMIT_SHA", "CIRCLE_SHA1", "GIT_COMMIT", "BUILD_SOURCEVERSION"):
         if env.get(key):
             return env[key]
@@ -258,11 +268,78 @@ def install_refused(gate: dict) -> bool:
     return release_state(gate) == "refused" and not install_allowed(gate)
 
 
+# ---------------------------------------------------------------- changed files and the pre-ship re-hash
+
+CHANGE_MAX_FILES = 8
+CHANGE_MAX_BYTES = 256 * 1024
+
+
+def git_show(base_ref: str, path: str) -> str | None:
+    """The file at the base ref (its last good version), or None when it is new there."""
+    try:
+        out = subprocess.run(["git", "show", f"{base_ref}:{path}"], capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0 or len(out.stdout) > CHANGE_MAX_BYTES:
+        return None
+    return out.stdout.decode("utf-8", "replace")
+
+
+def collect_changes(config_files: str, content_files: str, reader: str, rollout: str, base_ref: str) -> list[dict]:
+    """Same as ci_release_gate.collect_changes. ValueError fails closed."""
+    root = Path(".").resolve()
+
+    def read(rel: str) -> str:
+        path = (root / rel).resolve()
+        if root not in path.parents or not path.is_file():
+            raise ValueError(f"{rel} is not a file in this checkout")
+        data = path.read_bytes()
+        if len(data) > CHANGE_MAX_BYTES:
+            raise ValueError(f"{rel} is over {CHANGE_MAX_BYTES} bytes")
+        return data.decode("utf-8", "replace")
+
+    out = []
+    for kind, names in (("config", config_files), ("content", content_files)):
+        for rel in names.split():
+            item = {"path": rel, "kind": kind, "new": read(rel), "last_good": git_show(base_ref, rel) if base_ref else None}
+            if kind == "content":
+                item["reader"] = read(reader) if reader else None
+                item["rollout"] = read(rollout) if rollout else None
+            out.append(item)
+    if len(out) > CHANGE_MAX_FILES:
+        raise ValueError(f"more than {CHANGE_MAX_FILES} changed files")
+    return out
+
+
+def flip_one_bit(path: str) -> None:
+    """TEST ONLY (--tamper-test-flip-bit): change one bit of the local artefact before the ship call."""
+    data = bytearray(Path(path).read_bytes())
+    if not data:
+        raise ValueError("artefact is empty")
+    data[len(data) // 2] ^= 0x01
+    Path(path).write_bytes(bytes(data))
+    say(f"TEST: changing one bit of the local artefact before the ship call ({path}, byte {len(data) // 2})")
+
+
 # ---------------------------------------------------------------- waiting
 
 
-def wait_release(api: str, gate_id: str, session_id: str, digest: str, wait_s: float, poll_s: float) -> int:
-    """Poll until BOUND to this digest (0), a refusal (2), or the timeout (3). Calls ship once after the go."""
+def wait_release(
+    api: str,
+    gate_id: str,
+    session_id: str,
+    digest: str,
+    wait_s: float,
+    poll_s: float,
+    rehash=None,
+    tamper=None,
+    tamper_pause: float = 0,
+) -> int:
+    """Poll until BOUND to this digest (0), a refusal (2), or the timeout (3). Calls ship once after the go.
+
+    Before the ship call it re-hashes the artefact (rehash) and sends that digest; the gate refuses a
+    different one. tamper and tamper_pause are opt-in TEST hooks for the one-bit test.
+    """
     deadline = time.time() + wait_s
     shipped = False
     last = ""
@@ -293,11 +370,21 @@ def wait_release(api: str, gate_id: str, session_id: str, digest: str, wait_s: f
             continue
         if not shipped and spoken_go(gate, digest):
             shipped = True
+            if tamper_pause > 0:
+                say(f"TEST: waiting {tamper_pause:g} s before ship so a presenter can change one bit")
+                time.sleep(tamper_pause)
+            try:
+                if tamper is not None:
+                    tamper()
+                local = rehash() if rehash is not None else digest
+            except (OSError, ValueError) as exc:
+                say(f"fail closed: could not re-hash the artefact before ship ({exc})")
+                return REFUSED_EXIT
             code, body = call(
                 "POST",
                 f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}/tools/ship",
                 b"",
-                {"x-shipgate-voice-session": session_id},
+                {"x-shipgate-voice-session": session_id, "x-shipgate-artefact-sha256": "sha256:" + local},
             )
             if code != 200 or not body.get("accepted"):
                 say(f"fail closed: ship tool refused (HTTP {code}) {body.get('reason', '')}".rstrip())
@@ -379,6 +466,14 @@ def cmd_release(args) -> int:
     say("artefact sha256", pinned)
     if pinned != digest:
         say("release manifest sha256", digest, "(the gate binds to this; it pins the artefact above)")
+    try:
+        changes = collect_changes(args.config_files, args.content_files, args.content_reader, args.content_rollout, args.base_ref)
+    except ValueError as exc:
+        say(f"fail closed: {exc}")
+        return ERROR
+    if args.tamper_test_flip_bit and not Path(args.artefact).is_file():
+        say("fail closed: the tamper test needs an artefact file")
+        return ERROR
     body = {
         "event": "release",
         "repo": args.service,
@@ -387,6 +482,8 @@ def cmd_release(args) -> int:
         "artefact_b64": base64.b64encode(blob).decode(),
         "t0_ci_trigger_ns": time.time_ns(),
     }
+    if changes:
+        body["changes"] = changes
     if args.sandbox:
         body["sandbox_expected"] = True
     run_url = run_url_from_env()
@@ -416,7 +513,21 @@ def cmd_release(args) -> int:
         say("opened; held. Nothing ships without a spoken go.")
         return OK
     say("held. Open the phone link, give a reason, then say go. Nothing ships without it.")
-    return wait_release(api, gate_id, session_id, digest, args.wait, args.poll)
+    def rehash() -> str:
+        blob_now, _ = load_artefact(args.artefact, args.service, commit)
+        return hashlib.sha256(blob_now).hexdigest()
+
+    return wait_release(
+        api,
+        gate_id,
+        session_id,
+        digest,
+        args.wait,
+        args.poll,
+        rehash=rehash,
+        tamper=(lambda: flip_one_bit(args.artefact)) if args.tamper_test_flip_bit else None,
+        tamper_pause=args.tamper_test_seconds,
+    )
 
 
 def _write_outputs(values: dict) -> None:
@@ -550,6 +661,13 @@ def build_parser() -> argparse.ArgumentParser:
     release.add_argument("--sandbox", action="store_true", help="tell the gate a sandbox run will report first")
     release.add_argument("--open-only", action="store_true", help="open the gate, print links, exit 0")
     release.add_argument("--no-warm", action="store_true", help="skip the prewarm ping")
+    release.add_argument("--config-files", default="", help="space-separated changed config files to shape-check against --base-ref")
+    release.add_argument("--content-files", default="", help="space-separated changed content files to field-check")
+    release.add_argument("--content-reader", default="", help="reader manifest for the content files")
+    release.add_argument("--content-rollout", default="", help="rollout plan for the content files")
+    release.add_argument("--base-ref", default="origin/main", help="git ref with the last good version (default origin/main)")
+    release.add_argument("--tamper-test-seconds", type=float, default=0, help="TEST: pause this long after the go, before ship")
+    release.add_argument("--tamper-test-flip-bit", action="store_true", help="TEST: change one bit of the local artefact before ship")
     release.set_defaults(func=cmd_release)
 
     install = sub.add_parser("install", help="ask the gate before npm install (extra npm args go after --)")

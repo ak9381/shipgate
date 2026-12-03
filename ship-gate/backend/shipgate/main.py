@@ -107,6 +107,9 @@ class CIIn(BaseModel):
     sandbox_timeout_s: int | None = None
     # file: dependency tarballs the artefact does not carry, {repo path: base64}. Checked against the lockfile.
     vendored: dict[str, str] = Field(default_factory=dict)
+    # Changed config or content files with their last good version (B6, B13). Validated in the route:
+    # [{path, kind: "config"|"content", new, last_good?, reader?, rollout?}]. Data only; never run.
+    changes: object = None
 
 
 class UtteranceIn(BaseModel):
@@ -266,6 +269,12 @@ async def ci_webhook(request: Request) -> dict:
     data = body.model_dump()
     if data.get("run_url") and not RUN_URL.fullmatch(str(data["run_url"])):
         raise HTTPException(status_code=400, detail="fail closed: run_url is not a GitHub Actions run URL")
+    from shipgate.change_checks import InvalidChanges, validate_changes
+
+    try:
+        data["changes"] = validate_changes(data.get("changes"))
+    except InvalidChanges as exc:
+        raise HTTPException(status_code=400, detail=f"fail closed: {exc}") from None
     host = request.client.host if request.client else None
     if not _loopback(host):
         data["blame_root"] = None
@@ -480,17 +489,35 @@ def rollout_health(gate_id: str, body: HealthIn) -> dict:
     return result
 
 
-@app.post("/api/v1/gates/{gate_id}/fleet/report")
-def fleet_report(gate_id: str, body: dict = Body(...)) -> dict:
-    """A rollout target reports the build digest it runs. Widen waits until the current ring matches."""
-    from shipgate.fleet import report_for
+FLEET_REPORT_MAX_BYTES = 32 * 1024
 
-    result = report_for(gate_id, str(body.get("target") or ""), str(body.get("digest") or ""))
+
+@app.post("/api/v1/gates/{gate_id}/fleet/report")
+async def fleet_report(gate_id: str, request: Request) -> dict:
+    """A deploy job reports what each revision serves, HMAC signed like the CI webhook.
+
+    Widen waits until every reported target serves the approved digest (docs/CONNECT.md).
+    """
+    from shipgate.fleet import report_body_for
+
+    body = await _signed_json(request, FLEET_REPORT_MAX_BYTES)
+    result = report_body_for(gate_id, body)
     if result.get("status_code") == 404:
         raise HTTPException(status_code=404, detail="unknown gate")
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("reason") or "fail closed")
     return result
+
+
+@app.get("/api/v1/gates/{gate_id}/rollout")
+def rollout_state(gate_id: str) -> dict:
+    """What a deploy job polls to follow spoken decisions: action, percent, paused, rolled back."""
+    from shipgate.fleet import rollout_state as state_for
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return state_for(gate)
 
 
 @app.get("/api/v1/gates/{gate_id}/compliance-report")
@@ -818,8 +845,11 @@ def _run_tool(gate_id: str, session_id: str | None, fn) -> JSONResponse:
 def tool_ship(
     gate_id: str,
     x_shipgate_voice_session: str | None = Header(default=None),
+    x_shipgate_artefact_sha256: str | None = Header(default=None),
 ) -> JSONResponse:
-    return _run_tool(gate_id, x_shipgate_voice_session, engine.ship)
+    """Ship after a bound go. A pipeline sends the digest it re-hashed from the bytes it will deploy
+    (X-Shipgate-Artefact-Sha256); a different digest is rejected with 409."""
+    return _run_tool(gate_id, x_shipgate_voice_session, lambda g, s: engine.ship(g, s, x_shipgate_artefact_sha256))
 
 
 @app.post("/api/v1/gates/{gate_id}/tools/widen")

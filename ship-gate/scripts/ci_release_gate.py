@@ -29,6 +29,7 @@ import hmac
 import io
 import json
 import os
+import subprocess
 import sys
 import tarfile
 import time
@@ -209,6 +210,96 @@ def load_artefact(path: str, digest: str, service: str, commit_sha: str) -> tupl
     return release_manifest(service, pinned, "digest", commit_sha), pinned
 
 
+def resolve_commit(explicit: str, cwd: str = ".") -> str:
+    """The commit actually checked out. A manual run checks out its input ref, but GITHUB_SHA is the
+    default-branch head, so git comes first. Then GITHUB_SHA, then 'local'."""
+    if explicit.strip():
+        return explicit.strip()
+    try:
+        out = subprocess.run(["git", "-C", cwd, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return os.environ.get("GITHUB_SHA", "").strip() or "local"
+
+
+def rehasher(path: str, digest: str, service: str, commit_sha: str):
+    """A callable that re-reads the artefact the pipeline is about to deploy and returns the bound digest.
+
+    The ship call sends it (X-Shipgate-Artefact-Sha256). The server refuses a different one with 409.
+    """
+
+    def rehash() -> str:
+        if path or digest:
+            blob, _ = load_artefact(path, digest, service, commit_sha)
+        else:
+            blob = build_artefact(commit_sha)
+        return hashlib.sha256(blob).hexdigest()
+
+    return rehash
+
+
+def tamper_flip(path: str):
+    """TEST ONLY (tamper-test-flip-bit). Change one bit of the local artefact after the go and before
+    the ship call. The re-hash then differs and the server must refuse the ship call."""
+
+    def flip() -> None:
+        data = bytearray(Path(path).read_bytes())
+        if not data:
+            raise ValueError("artefact is empty")
+        data[len(data) // 2] ^= 0x01
+        Path(path).write_bytes(bytes(data))
+        print(f"TEST: changing one bit of the local artefact before the ship call ({path}, byte {len(data) // 2})", flush=True)
+
+    return flip
+
+
+CHANGE_MAX_FILES = 8
+CHANGE_MAX_BYTES = 256 * 1024
+
+
+def git_show(base_ref: str, path: str, cwd: str = ".") -> str | None:
+    """The file at the base ref (its last good version), or None when it is new there."""
+    try:
+        out = subprocess.run(["git", "-C", cwd, "show", f"{base_ref}:{path}"], capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0 or len(out.stdout) > CHANGE_MAX_BYTES:
+        return None
+    return out.stdout.decode("utf-8", "replace")
+
+
+def collect_changes(config_files: str, content_files: str, reader: str, rollout: str, base_ref: str, cwd: str = ".") -> list[dict]:
+    """Changed config and content files for the webhook. Raises ValueError to fail closed.
+
+    new comes from the checkout. last_good comes from `git show <base_ref>:<path>`. A file that is
+    missing, over the size cap or outside the repo fails the step; the gate never sees half a list.
+    """
+    root = Path(cwd).resolve()
+
+    def read(rel: str) -> str:
+        path = (root / rel).resolve()
+        if root not in path.parents or not path.is_file():
+            raise ValueError(f"{rel} is not a file in this checkout")
+        data = path.read_bytes()
+        if len(data) > CHANGE_MAX_BYTES:
+            raise ValueError(f"{rel} is over {CHANGE_MAX_BYTES} bytes")
+        return data.decode("utf-8", "replace")
+
+    out = []
+    for kind, names in (("config", config_files), ("content", content_files)):
+        for rel in names.split():
+            item = {"path": rel, "kind": kind, "new": read(rel), "last_good": git_show(base_ref, rel, cwd) if base_ref else None}
+            if kind == "content":
+                item["reader"] = read(reader) if reader else None
+                item["rollout"] = read(rollout) if rollout else None
+            out.append(item)
+    if len(out) > CHANGE_MAX_FILES:
+        raise ValueError(f"more than {CHANGE_MAX_FILES} changed files")
+    return out
+
+
 def team_headers() -> dict:
     """X-Shipgate-Team when SHIPGATE_TEAM_ID names a per-team key. The key itself is never sent."""
     team = os.environ.get("SHIPGATE_TEAM_ID", "").strip()
@@ -281,7 +372,8 @@ def latency_summary(api: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--api", default=os.environ.get("SHIPGATE_API_URL", ""))
-    parser.add_argument("--commit-sha", default=os.environ.get("GITHUB_SHA", "local"))
+    parser.add_argument("--commit-sha", default="", help="commit to send (default: git rev-parse HEAD, then GITHUB_SHA)")
+    parser.add_argument("--ref", default="", help="release ref to send (default: GITHUB_REF)")
     parser.add_argument("--wait-seconds", type=float, default=float(os.environ.get("SHIPGATE_WAIT_SECONDS", "600")))
     parser.add_argument("--poll-seconds", type=float, default=2.0)
     parser.add_argument("--digest-only", action="store_true", help="print the artefact digest and exit")
@@ -294,7 +386,15 @@ def main() -> int:
     parser.add_argument("--artefact", default="", help="artefact file to bind instead of the demo build")
     parser.add_argument("--artefact-digest", default="", help="sha256:<hex> to bind (a container image, say)")
     parser.add_argument("--vendor-root", default=".", help="project folder for file: tarball dependencies the artefact does not carry")
+    parser.add_argument("--config-files", default="", help="space-separated changed config files to shape-check (e12)")
+    parser.add_argument("--content-files", default="", help="space-separated changed content files to field-check (e13, e14)")
+    parser.add_argument("--content-reader", default="", help="reader manifest for the content files")
+    parser.add_argument("--content-rollout", default="", help="rollout plan for the content files")
+    parser.add_argument("--base-ref", default="origin/main", help="git ref holding the last good version of each changed file")
+    parser.add_argument("--tamper-test-seconds", type=float, default=0, help="TEST: pause this long after the go, before the ship call")
+    parser.add_argument("--tamper-test-flip-bit", action="store_true", help="TEST: change one bit of the local artefact before the ship call")
     args = parser.parse_args()
+    args.commit_sha = resolve_commit(args.commit_sha)
     custom = bool(args.artefact or args.artefact_digest)
     if args.digest_only:
         if custom:
@@ -326,7 +426,23 @@ def main() -> int:
     print("gate API:", health.get("provider_label"), "live_gemini", health.get("live_gemini"))
 
     if args.wait_gate:
-        return wait_for_go(api, args.wait_gate, args.session, args.digest, args.wait_seconds, args.poll_seconds)
+        tamper = None
+        if args.tamper_test_flip_bit:
+            if not args.artefact:
+                print("fail closed: the tamper test needs an artefact file")
+                return 1
+            tamper = tamper_flip(args.artefact)
+        return wait_for_go(
+            api,
+            args.wait_gate,
+            args.session,
+            args.digest,
+            args.wait_seconds,
+            args.poll_seconds,
+            rehash=rehasher(args.artefact, args.artefact_digest, args.service, args.commit_sha),
+            tamper=tamper,
+            tamper_pause=args.tamper_test_seconds,
+        )
 
     t0 = time.time_ns()
     if custom:
@@ -353,11 +469,19 @@ def main() -> int:
             else [],
         }
 
+    try:
+        changes = collect_changes(args.config_files, args.content_files, args.content_reader, args.content_rollout, args.base_ref)
+    except ValueError as exc:
+        print(f"fail closed: {exc}")
+        return 1
+    for change in changes:
+        print(f"{change['kind']} file {change['path']}: last good from {args.base_ref}" if change["last_good"] is not None else f"{change['kind']} file {change['path']}: no last good version at {args.base_ref}")
     raw = json.dumps(
         {
             "event": "release",
             "repo": args.service,
-            "ref": os.environ.get("GITHUB_REF", "refs/heads/main"),
+            "ref": args.ref or os.environ.get("GITHUB_REF", "refs/heads/main"),
+            **({"changes": changes} if changes else {}),
             "commit_sha": args.commit_sha,
             "artefact_b64": base64.b64encode(blob).decode(),
             **demo,
@@ -390,7 +514,7 @@ def main() -> int:
         if out:
             with open(out, "a", encoding="utf-8") as handle:
                 handle.write(
-                    f"gate_id={gate_id}\nsession_id={session_id}\ndigest={digest}\n"
+                    f"gate_id={gate_id}\nsession_id={session_id}\ndigest={digest}\ncommit_sha={args.commit_sha}\n"
                     f"console_url={api}/?gate={gate_id}\nphone_url={api}/phone?gate={gate_id}\n"
                 )
         print("opened; held" + (" until the sandbox reports" if args.sandbox else ""))
@@ -399,8 +523,22 @@ def main() -> int:
     return wait_for_go(api, gate_id, session_id, digest, args.wait_seconds, args.poll_seconds)
 
 
-def wait_for_go(api: str, gate_id: str, session_id: str, digest: str, wait_seconds: float, poll_seconds: float) -> int:
-    """Poll until BOUND to this digest (exit 0) or a refusal, closed session or timeout (exit 1)."""
+def wait_for_go(
+    api: str,
+    gate_id: str,
+    session_id: str,
+    digest: str,
+    wait_seconds: float,
+    poll_seconds: float,
+    rehash=None,
+    tamper=None,
+    tamper_pause: float = 0,
+) -> int:
+    """Poll until BOUND to this digest (exit 0) or a refusal, closed session or timeout (exit 1).
+
+    Before the ship call the pipeline re-hashes the artefact it is about to deploy (rehash) and sends
+    that digest; the server refuses a different one. tamper and tamper_pause are opt-in TEST hooks.
+    """
     if not gate_id or not digest:
         print("fail closed: no gate id or digest to wait on")
         return 1
@@ -434,12 +572,21 @@ def wait_for_go(api: str, gate_id: str, session_id: str, digest: str, wait_secon
             continue
         if not shipped and spoken_go(viewed, digest):
             shipped = True
-            code, body = call(
-                "POST",
-                api + f"/api/v1/gates/{gate_id}/tools/ship",
-                b"",
-                {"x-shipgate-voice-session": session_id},
-            )
+            if tamper_pause > 0:
+                print(f"TEST: waiting {tamper_pause:g} s before ship so a presenter can change one bit", flush=True)
+                time.sleep(tamper_pause)
+            headers = {"x-shipgate-voice-session": session_id}
+            try:
+                if tamper is not None:
+                    tamper()
+                local = rehash() if rehash is not None else digest
+            except (OSError, ValueError) as exc:
+                reason = f"could not re-hash the artefact before ship ({exc})"
+                break
+            headers["x-shipgate-artefact-sha256"] = "sha256:" + local
+            if local != digest:
+                print(f"local artefact sha256 {local} differs from the bound {digest}; the gate must refuse", flush=True)
+            code, body = call("POST", api + f"/api/v1/gates/{gate_id}/tools/ship", b"", headers)
             if code != 200 or not body.get("accepted"):
                 reason = f"ship tool refused (HTTP {code}) {body.get('reason', '')}"
                 break

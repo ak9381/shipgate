@@ -250,13 +250,14 @@ def test_default_env_dials_no_google_host(client, monkeypatch):
 
 
 def test_live_model_has_no_ship_tool_and_ship_still_rehashes(client, monkeypatch):
-    # Pass 21, deliberate change: the old relay exposed ship and widen to the model. The model now only
-    # gets get_hold_reasons, submit_reason, say_go, hold and stop. The HTTP ship tool still re-hashes.
+    # Pass 21 removed ship and widen from the model. B5 (demo plan v6, 3 Dec 2026) brings back a guarded
+    # widen (spoken widen heard, active rollout, every target on the approved digest, re-hash) and a
+    # rollback that only tightens. There is still no ship tool. The HTTP ship tool still re-hashes.
     from shipgate.live_relay import tool_declarations
 
     names = {item["name"] for item in tool_declarations()}
-    assert names == {"get_hold_reasons", "submit_reason", "say_go", "hold", "stop"}
-    assert "ship" not in names and "widen" not in names
+    assert names == {"get_hold_reasons", "submit_reason", "say_go", "hold", "stop", "widen", "rollback"}
+    assert "ship" not in names
     monkeypatch.setenv("SHIPGATE_ALLOW_FIXTURE_MUTATION", "1")
     opened = client.post(
         "/api/v1/install/check",

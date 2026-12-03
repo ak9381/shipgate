@@ -42,6 +42,7 @@ def test_config_is_accepted_by_the_real_sdk_types(monkeypatch):
     vad = built.realtime_input_config.automatic_activity_detection
     assert vad.silence_duration_ms == 500 and vad.prefix_padding_ms == 300
     behaviors = {d.name: d.behavior for d in built.tools[0].function_declarations}
+    assert set(behaviors) == {"get_hold_reasons", "submit_reason", "say_go", "hold", "stop", "widen", "rollback"}
     assert str(behaviors["submit_reason"]).endswith("NON_BLOCKING")
     assert all(str(b).endswith("BLOCKING") and not str(b).endswith("NON_BLOCKING") for n, b in behaviors.items() if n != "submit_reason")
     response = types.FunctionResponse(id="t1", name="submit_reason", response={"ok": True}, scheduling="WHEN_IDLE")

@@ -28,7 +28,7 @@ Verified on Cloud Run:
 
 Not yet done:
 
-- A real Gemini Live voice session with a person. The relay and five tools are built and tested with a fake session only.
+- A real Gemini Live voice session with a person. The relay and seven tools (widen and rollback added 3 Dec 2026) are built and tested with a fake session only.
 - A GitHub Actions run against the live service. `.github/workflows/ship-gate-release.yml` has never run. It needs the repo variable `SHIPGATE_API_URL` and the secret `SHIPGATE_CI_HMAC_SECRET`.
 - Measured latency per voice turn and measured cost per decision. The cost model in `ship-gate/docs/unit-economics.md` is labelled ASSUMPTION.
 - The demo video.

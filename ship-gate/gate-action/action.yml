@@ -48,6 +48,50 @@ inputs:
     description: Seconds to wait for the spoken go. Set the job's timeout-minutes above this.
     required: false
     default: "600"
+  commit-sha:
+    description: >
+      Commit to send. Empty sends the commit checked out (git rev-parse HEAD), so a manual run that
+      checks out an input ref sends that ref's commit, not the default-branch GITHUB_SHA.
+    required: false
+    default: ""
+  release-ref:
+    description: Branch or tag being released, shown on the gate. Empty sends GITHUB_REF.
+    required: false
+    default: ""
+  config-files:
+    description: >
+      Space-separated changed config files (for example config/fees.json). Each is sent with its last
+      good version from base-ref and shape-checked (types, entries, size) before anyone is asked.
+    required: false
+    default: ""
+  content-files:
+    description: Space-separated changed content files. Checked against content-reader and content-rollout.
+    required: false
+    default: ""
+  content-reader:
+    description: Reader manifest (the fields each template type is read with) for content-files.
+    required: false
+    default: ""
+  content-rollout:
+    description: Rollout plan with a canary ring for content-files. Empty means none, and the gate holds.
+    required: false
+    default: ""
+  base-ref:
+    description: Git ref with the last good version of each changed file. Check out with fetch-depth 0.
+    required: false
+    default: "origin/main"
+  tamper-test-seconds:
+    description: >
+      TEST ONLY. Pause this many seconds after the go is bound and before the ship call, so a presenter
+      can use the flip-artefact-bit route. Prints a TEST line. 0 turns it off.
+    required: false
+    default: "0"
+  tamper-test-flip-bit:
+    description: >
+      TEST ONLY. Change one bit of the local artefact after the go and before the ship call. The ship
+      call sends the re-hash, the gate refuses it with 409 and this step fails closed. Prints a TEST line.
+    required: false
+    default: "false"
 
 outputs:
   gate-id:
@@ -87,12 +131,26 @@ runs:
         SG_DIGEST: ${{ inputs.artefact-digest }}
         SG_SANDBOX: ${{ inputs.sandbox-package }}
         SG_VENDOR_ROOT: ${{ inputs.vendor-root }}
+        SG_COMMIT: ${{ inputs.commit-sha }}
+        SG_REF: ${{ inputs.release-ref }}
+        SG_CONFIG_FILES: ${{ inputs.config-files }}
+        SG_CONTENT_FILES: ${{ inputs.content-files }}
+        SG_CONTENT_READER: ${{ inputs.content-reader }}
+        SG_CONTENT_ROLLOUT: ${{ inputs.content-rollout }}
+        SG_BASE_REF: ${{ inputs.base-ref }}
       run: |
         if [ -z "${SHIPGATE_API_URL}" ]; then echo "fail closed: api-url is empty"; exit 1; fi
         if [ -z "${SHIPGATE_CI_HMAC_SECRET}" ]; then echo "fail closed: hmac-secret is empty"; exit 1; fi
         if [ -n "${SG_ARTEFACT}" ] && [ -n "${SG_DIGEST}" ]; then echo "fail closed: set artefact or artefact-digest, not both"; exit 1; fi
         if [ -z "${SG_ARTEFACT}" ] && [ -z "${SG_DIGEST}" ]; then echo "fail closed: set artefact or artefact-digest"; exit 1; fi
-        args=(--open-only --service "${SG_SERVICE}" --commit-sha "${GITHUB_SHA}")
+        # The commit checked out, not GITHUB_SHA (on a manual run that is the default-branch head).
+        commit="${SG_COMMIT:-$(git rev-parse HEAD 2>/dev/null || true)}"
+        if [ -z "${commit}" ]; then echo "note: not a git checkout; sending GITHUB_SHA"; commit="${GITHUB_SHA}"; fi
+        echo "commit ${commit}"
+        args=(--open-only --service "${SG_SERVICE}" --commit-sha "${commit}" --base-ref "${SG_BASE_REF}")
+        if [ -n "${SG_REF}" ]; then args+=(--ref "${SG_REF}"); fi
+        if [ -n "${SG_CONFIG_FILES}" ]; then args+=(--config-files "${SG_CONFIG_FILES}"); fi
+        if [ -n "${SG_CONTENT_FILES}" ]; then args+=(--content-files "${SG_CONTENT_FILES}" --content-reader "${SG_CONTENT_READER}" --content-rollout "${SG_CONTENT_ROLLOUT}"); fi
         if [ -n "${SG_ARTEFACT}" ]; then args+=(--artefact "${SG_ARTEFACT}"); else args+=(--artefact-digest "${SG_DIGEST}"); fi
         if [ -n "${SG_SANDBOX}" ]; then args+=(--sandbox); fi
         # file: tarball dependencies the artefact does not carry are sent from here, checked against its lockfile.
@@ -184,6 +242,21 @@ runs:
         GATE_ID: ${{ steps.open.outputs.gate_id }}
         SESSION_ID: ${{ steps.open.outputs.session_id }}
         OPENED_DIGEST: ${{ steps.open.outputs.digest }}
+        OPENED_COMMIT: ${{ steps.open.outputs.commit_sha }}
+        SG_SERVICE: ${{ inputs.service }}
+        SG_ARTEFACT: ${{ inputs.artefact }}
+        SG_DIGEST: ${{ inputs.artefact-digest }}
+        SG_TAMPER_SECONDS: ${{ inputs.tamper-test-seconds }}
+        SG_TAMPER_FLIP: ${{ inputs.tamper-test-flip-bit }}
       run: |
-        python3 "${GITHUB_ACTION_PATH}/../scripts/ci_release_gate.py" --wait-seconds "${SG_WAIT}" \
-          --wait-gate "${GATE_ID}" --session "${SESSION_ID}" --digest "${OPENED_DIGEST}"
+        # Before the ship call the script re-hashes the artefact it is about to deploy and sends that
+        # digest. The gate refuses a different one (409), so a changed bit fails this step.
+        args=(--wait-seconds "${SG_WAIT}" --wait-gate "${GATE_ID}" --session "${SESSION_ID}" --digest "${OPENED_DIGEST}"
+              --service "${SG_SERVICE}" --commit-sha "${OPENED_COMMIT}")
+        if [ -n "${SG_ARTEFACT}" ]; then args+=(--artefact "${SG_ARTEFACT}"); else args+=(--artefact-digest "${SG_DIGEST}"); fi
+        if [ "${SG_TAMPER_SECONDS:-0}" != "0" ]; then args+=(--tamper-test-seconds "${SG_TAMPER_SECONDS}"); fi
+        if [ "${SG_TAMPER_FLIP}" = "true" ]; then
+          echo "TEST: tamper-test-flip-bit is on. One bit of the local artefact will change before the ship call."
+          args+=(--tamper-test-flip-bit)
+        fi
+        python3 "${GITHUB_ACTION_PATH}/../scripts/ci_release_gate.py" "${args[@]}"
