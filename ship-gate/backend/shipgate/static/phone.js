@@ -57,6 +57,8 @@ const COPY = {
     passed: "Reason passed. Say go.",
     notUnderstood: "Not understood. Say why, go, or hold.",
     held: "Held. Nothing ships.",
+    onHold: "On hold. Nothing ships. Say go to continue.",
+    onHoldWhy: "On hold. Nothing ships. Say why, then go, to continue.",
     stopped: "Stopped. Nothing ships.",
     saved: "Reason saved.",
     silence: "Silence holds it. Nothing ships.",
@@ -124,7 +126,9 @@ const state = {
   reviewerPassed: false,
   review: "", // "" | "asks" | "passed" | "escalated": what the reviewer last said, for the step strip
   reasonSent: false,
-  endKind: "", // "silence" | "hold" | "stop" | "saved" | "closed" | "error"
+  endKind: "", // "silence" | "hold" | "stop" | "saved" | "closed" | "error" | "blocked" | "stopped" | "paused" | "rolled_back"
+  resumable: false, // held by the person: the session stays open, saying go again continues. Never rings.
+  toolBusy: false, // this page's own ship or widen call is in flight: it settles the screen itself
   remaining: null,
   remainingAt: 0,
   silenceSent: false,
@@ -187,7 +191,12 @@ const nowNs = () => Math.round((performance.timeOrigin + performance.now()) * 1e
 const mmss = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 const clock = () => new Date().toLocaleTimeString("en-GB", { hour12: false });
 const capFirst = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
-const buzz = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* no haptics */ } };
+// Chrome blocks vibrate before the first tap and logs an error, so only buzz once the page has been touched.
+const buzz = (p) => {
+  try {
+    if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(p);
+  } catch { /* no haptics */ }
+};
 const asking = () => Boolean(state.session && state.session.state === "asking_why");
 
 async function api(path, opts = {}) {
@@ -239,6 +248,7 @@ function flapFromGate() {
     if (st === "stopped") return setFlap("STOPPED", "red");
     if (st === "paused") return setFlap("PAUSED", "amber");
     if (st === "rolled_back") return setFlap("ROLLED BACK", "amber");
+    if (st === "blocked") return setFlap("BLOCKED", "red");
     return setFlap("HELD", "amber");
   }
   const g = state.gate;
@@ -261,8 +271,12 @@ const SETTLED = ["idle", "held", "refused", "closed", "done"];
 const ENDED = ["held", "refused", "closed", "done", "bound"];
 const OPEN_PHASES = ["paged", "connecting", "speaking", "listening", "nomic", "readback"];
 
-function setPhase(phase) {
+// opts.resumable: a hold the person chose. The session stays open, so the screen is settled but not final.
+// A repaint of the same phase (setPhase(state.phase)) keeps the flag.
+function setPhase(phase, { resumable } = {}) {
   const was = state.phase;
+  const keep = resumable === undefined && phase === was && state.resumable;
+  state.resumable = phase === "held" && Boolean(resumable === undefined ? keep : resumable);
   if (SETTLED.includes(phase) && !SETTLED.includes(was)) state.settledAt = performance.now();
   if (ENDED.includes(phase) && !ENDED.includes(was) && state.callStart && !state.callEnd) state.callEnd = performance.now();
   if (phase === "listening") state.listened = true;
@@ -300,8 +314,9 @@ function setPill(text, kind, icon = "", ring = false) {
 }
 
 function renderPrimary() {
-  const ended = ENDED.includes(state.phase);
+  const ended = ENDED.includes(state.phase) && !state.resumable;
   el.bar.hidden = ended;
+  if (state.resumable) { setPill("Continue", "tonal", "mic"); renderKbd(); return; }
   switch (state.phase) {
     case "idle": setPill("Waiting", "off"); break;
     case "paged": setPill(asking() ? "Answer" : "Hear why", "filled", "play", true); break;
@@ -427,8 +442,8 @@ function renderEnded() {
   const on = ENDED.includes(p) && p !== "bound";
   el.ended.hidden = !on;
   if (!on) return;
-  setIcon(el.endedIcon, "hangup");
-  el.endedText.textContent = state.callStart ? "Call ended" : "Not answered";
+  setIcon(el.endedIcon, state.resumable ? "pause" : "hangup");
+  el.endedText.textContent = state.resumable ? "On hold" : state.callStart ? "Call ended" : "Not answered";
   renderTimer();
 }
 
@@ -438,14 +453,15 @@ function renderTimer() {
   let text = "";
   const t = performance.now();
   if (state.gate) {
-    if (ENDED.includes(state.phase) && state.phase !== "bound") {
+    if (state.resumable) text = "on hold";
+    else if (ENDED.includes(state.phase) && state.phase !== "bound") {
       text = state.callStart ? `${mmss(((state.callEnd || t) - state.callStart) / 1000)} ended` : "ended";
     } else if (state.callStart) text = `${mmss((t - state.callStart) / 1000)} on call`;
     else if (sandboxRunning()) text = "waiting for the sandbox";
     else if (state.ringAt) text = `${mmss((t - state.ringAt) / 1000)} ringing`;
   }
   if (el.timer.textContent !== text) el.timer.textContent = text;
-  const ended = state.callStart ? mmss(((state.callEnd || t) - state.callStart) / 1000) : "";
+  const ended = state.callStart && !state.resumable ? mmss(((state.callEnd || t) - state.callStart) / 1000) : "";
   if (el.endedR.textContent !== ended) el.endedR.textContent = ended;
 }
 
@@ -479,6 +495,10 @@ function shortWhy() {
     case "silence": return asking() ? "No reason was spoken." : "Silence held it.";
     case "hold": return state.review === "escalated" ? "Escalated to a second approver." : "You put it on hold.";
     case "stop": return "You stopped it.";
+    case "stopped": return "The desk stopped it.";
+    case "blocked": return "Blocked. Nothing installs.";
+    case "paused": return "The rollout is paused.";
+    case "rolled_back": return "The rollout was rolled back.";
     case "saved": return "Your reason is saved.";
     case "readback": return "The readback did not match.";
     case "error": return "The gate could not be reached.";
@@ -528,6 +548,9 @@ function phoneView() {
     case "refused": return { step: 6, end: true, bad: true, h: "Nothing shipped.", now: state.refusedNow || "The build changed after your yes.", next: "The desk starts a new one." };
     case "held":
     case "closed":
+      if (state.resumable) {
+        return { step: state.stepMax || 4, end: true, h: "On hold.", now: "Nothing ships.", next: state.reviewerPassed ? "Say go to continue." : "Say why, then go, to continue." };
+      }
       return { step: state.stepMax || 4, end: true, h: state.endKind === "saved" ? "Reason saved." : "Nothing ships.", now: shortWhy(), next: "The desk can start again." };
     default: return { step: 0, h: "", now: "", next: "" };
   }
@@ -561,7 +584,7 @@ function renderSteps() {
   el.stepline.hidden = !step;
   if (step) {
     setText(el.stepNo, `Step ${step} of 6`);
-    setText(el.stepName, `${STEP_NAMES[step - 1]}${v.end ? " · ended" : ""}`);
+    setText(el.stepName, `${STEP_NAMES[step - 1]}${v.end ? (state.resumable ? " · on hold" : " · ended") : ""}`);
     const box = state.gate && state.gate.sandbox;
     const noSandbox = !(box && box.state);
     [...el.segs.children].forEach((seg, i) => {
@@ -1089,7 +1112,10 @@ function sandboxRunning(g = state.gate) {
 function renderRunbar() {
   const g = state.gate;
   const h = state.health || {};
-  const liveRan = Boolean(g && g.live && g.live.succeeded);
+  // This gate's own Live session succeeded earlier. While a call rings or runs here on browser speech,
+  // that earlier run says nothing about the voice now, so only this page's open, ready socket counts then.
+  const callOpen = OPEN_PHASES.includes(state.phase) || state.phase === "checking";
+  const liveRan = Boolean(g && g.live && g.live.succeeded) && !callOpen;
   const liveNow = state.mode === "live" && live.ready;
   let mode = "NO GATE";
   let note = "";
@@ -1548,7 +1574,7 @@ async function onReply(r) {
 
   if (intent === "hold" && r.accepted) {
     state.endKind = "hold";
-    setPhase("held");
+    setPhase("held", { resumable: !(r.status && r.status !== "held") });
     speakThenListen(copy("held"), { listen: false });
     mark("t4_ship_or_hold_ns");
     return;
@@ -1606,6 +1632,7 @@ async function refuse(reason, r = {}, status = 0) {
 
 async function callTool(path) {
   let res;
+  state.toolBusy = true;
   try {
     res = await api(`/api/v1/gates/${state.gateId}/tools/${path}`, {
       method: "POST",
@@ -1614,6 +1641,7 @@ async function callTool(path) {
   } catch {
     res = { ok: false, status: 0, body: null };
   }
+  state.toolBusy = false;
   mark("t4_ship_or_hold_ns");
   const b = res.body || {};
   if (res.ok && b.accepted) {
@@ -2340,7 +2368,7 @@ function onLiveTool(m) {
     return;
   }
   state.endKind = name === "stop" ? "stop" : "hold";
-  setPhase("held");
+  setPhase("held", { resumable: name !== "stop" });
   setGateLine(copy(name === "stop" ? "stopped" : "held"));
   mark("t4_ship_or_hold_ns");
   endLiveAfterTurn();
@@ -2385,7 +2413,7 @@ async function liveHold() {
     res = await api(`/api/v1/voice/${state.sessionId}/utterance`, { method: "POST", body: JSON.stringify({ text: "hold", artefact_sha256: state.boundSha }) });
   } catch { res = { ok: false }; }
   state.endKind = res.ok ? "hold" : "error";
-  setPhase("held");
+  setPhase("held", { resumable: res.ok });
   if (res.ok) setGateLine(copy("held"));
   else toast("Gate unreachable. Nothing ships.", "red");
   mark("t4_ship_or_hold_ns");
@@ -2589,14 +2617,99 @@ function onAskWhy(m) {
 const urgent = (g) => (g.session && (g.session.state === "asking_why" || g.session.alert_reason === "health_spike") ? 1 : 0);
 const SETTLED_STATUS = new Set(["rejected", "rolling_out", "clear", "blocked", "rolled_back", "stopped", "paused"]);
 
+// Held because the person said hold, not because a check or the model held it. The engine keeps that session
+// open so a later go continues, but it must not ring again. A fresh gate held because the model failed has no
+// accepted decision yet, so it still rings. Read from this gate's own audit events, newest first.
+function personHeld(g) {
+  if (!g || g.status !== "held" || !g.session || g.session.state === "closed") return false;
+  const events = Array.isArray(g.audit_events) ? g.audit_events : [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i] || {};
+    const p = e.payload || {};
+    if (e.kind === "voice.decision" && p.accepted === true) return p.intent === "hold";
+    if (e.kind === "live.tool" && p.tool === "hold" && p.accepted) return true;
+    // A newer page, reason or question means the call moved on after the hold.
+    if (["voice.alerted", "reviewer.verdict", "voice.why", "voice.ask_why"].includes(e.kind)) return false;
+  }
+  return false;
+}
+
 function pickGate(gates) {
   const open = gates.filter((g) => {
     if (!g.session_id || !g.session || g.session.state === "closed") return false;
     if (urgent(g)) return true;
     return g.session.state !== "bound" && !SETTLED_STATUS.has(g.status);
   });
-  open.sort((a, b) => urgent(b) - urgent(a) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  // A gate that rings beats one the person already put on hold.
+  const quiet = (g) => (personHeld(g) ? 1 : 0);
+  open.sort((a, b) => urgent(b) - urgent(a) || quiet(a) - quiet(b) || String(b.created_at || "").localeCompare(String(a.created_at || "")));
   return open[0] || null;
+}
+
+// A final screen: nothing more can happen on this call. A resumable hold is not final.
+const isFinal = () => ENDED.includes(state.phase) && state.phase !== "bound" && !state.resumable;
+
+const FINAL_KIND = { blocked: "blocked", stopped: "stopped", paused: "paused", rolled_back: "rolled_back" };
+
+// The gate reached a final status somewhere else (the console, the API, the ship tool). Show one coherent end
+// screen: no ringing, no "Hear why". A request this page has in flight settles the screen itself.
+function syncFinal() {
+  const g = state.gate;
+  if (!g || state.phase === "idle") return;
+  // Put on hold from another screen while this one still rings: stop ringing, show the hold.
+  if (state.phase === "paged" && personHeld(g)) { showOnHold(); return; }
+  const st = g.status || "";
+  if (!SETTLED_STATUS.has(st) || urgent(g) || asking()) return;
+  if (isFinal() || state.phase === "checking" || state.toolBusy) return;
+  if (state.phase === "readback" && state.rb && state.rb.busy) return;
+  endLive("final");
+  stopListening();
+  cancelSpeech();
+  state.ringAt = 0;
+  if (st === "rejected") {
+    const events = Array.isArray(g.audit_events) ? g.audit_events : [];
+    const last = [...events].reverse().find((e) => e.kind === "tool.rejected" || e.kind === "tool.refused");
+    const reason = String((last && last.payload && last.payload.reason) || "");
+    const said = g.artefact_sha256 || "";
+    const now = g.recomputed_sha256 || "";
+    const changed = (said && now && said !== now) || /hash|changed|digest|mismatch|match/i.test(reason);
+    state.refusedNow = changed ? "The build changed after your yes." : reason ? `${capFirst(reason.replace(/\.$/, ""))}.` : "Refused. Nothing shipped.";
+    setPhase("refused");
+    flapFromGate();
+    if (changed && said && now && said !== now) showReceipt("changed", { said, now });
+    setGateLine(copy(changed ? "changed" : "refused"));
+  } else if (st === "rolling_out" || st === "clear") {
+    setPhase("done");
+    flapFromGate();
+    const pct = rollPct();
+    setGateLine(pct != null ? `Rollout started at ${pct}%.` : "Rollout started.");
+  } else {
+    state.endKind = FINAL_KIND[st] || "closed";
+    setPhase("held");
+    flapFromGate();
+    setGateLine(shortWhy());
+  }
+  setSub("");
+}
+
+// Show a gate the person already put on hold: settled, resumable, silent.
+function showOnHold() {
+  state.endKind = "hold";
+  state.ringAt = 0;
+  setPhase("held", { resumable: true });
+  flapFromGate();
+  setGateLine(copy(state.reviewerPassed ? "onHold" : "onHoldWhy"));
+}
+
+// Typed text arrived on a final screen. If a newer gate is ringing, switch to it so the text goes there.
+async function switchToNewer() {
+  try {
+    const r = await api("/api/v1/gates");
+    const gates = r.ok && r.body && Array.isArray(r.body.gates) ? r.body.gates : [];
+    const next = pickGate(gates);
+    if (next && next.id !== state.gateId && !personHeld(next)) { lockOn(next); return true; }
+  } catch { /* stays on the final screen */ }
+  return false;
 }
 
 function lockOn(g) {
@@ -2619,6 +2732,7 @@ function lockOn(g) {
   state.review = state.reviewerPassed ? "passed" : rv === "escalate" ? "escalated" : rv ? "asks" : "";
   state.reasonSent = Boolean(rv);
   state.endKind = "";
+  state.toolBusy = false;
   state.callStart = 0;
   state.callEnd = 0;
   state.holdUntil = 0;
@@ -2642,13 +2756,15 @@ function lockOn(g) {
   hideToast();
   setSub("");
   clearCaptions();
-  el.typed.hidden = !HARNESS;
+  el.typed.hidden = !HARNESS && !el.typedInput.value;
   renderKbd();
+  openSocket();
+  if (personHeld(g)) { showOnHold(); renderHeader(); return; }
   setPhase("paged");
   renderHeader();
   setGateLine(plainLine(g) || promptText() || "A release is held for you.");
+  if (SETTLED_STATUS.has(g.status) && !urgent(g)) { syncFinal(); return; }
   buzz([80, 120, 80]);
-  openSocket();
 }
 
 function goIdle() {
@@ -2680,6 +2796,7 @@ async function refreshGate() {
       state.gate = r.body;
       if (r.body.session) applySession(r.body.session);
       renderHeader();
+      syncFinal();
     }
   } catch { /* poll will retry */ }
 }
@@ -2697,7 +2814,9 @@ async function poll() {
     const holding = performance.now() < state.holdUntil;
     const settled = state.phase === "idle" || (SETTLED.includes(state.phase) && performance.now() - state.settledAt > SETTLE_HOLD_MS);
     const jump = next && urgent(next) && !(mine && urgent(mine));
-    if (!holding && next && next.id !== state.gateId && (settled || jump || !mine)) {
+    // An older gate the person put on hold never takes the screen from another gate's outcome.
+    const quietNext = next && state.gateId && personHeld(next);
+    if (!holding && next && next.id !== state.gateId && !quietNext && (settled || jump || !mine)) {
       lockOn(next);
     } else if (mine) {
       if (mine.session_id && mine.session_id !== state.sessionId) {
@@ -2707,6 +2826,7 @@ async function poll() {
         if (mine.session) applySession(mine.session);
         readReviewerLabel(mine);
         renderHeader();
+        syncFinal();
       }
     } else if (!holding && !next && !mine && state.gateId) {
       goIdle();
@@ -2745,6 +2865,16 @@ async function unlockMic() {
 }
 
 el.primary.addEventListener("click", async () => {
+  if (state.resumable) {
+    // Pick the call up again: open the mic. The gate does not repeat why, and nothing ships until a go binds.
+    state.unlocked = true;
+    if (!state.callStart) state.callStart = performance.now();
+    state.callEnd = 0;
+    holdWake();
+    if (liveWanted()) { startLive(); return; }
+    startListening();
+    return;
+  }
   switch (state.phase) {
     case "paged": {
       if (sandboxRunning()) { setGateLine("Sandbox running…"); break; }
@@ -2847,10 +2977,22 @@ function syncLang() {
   document.documentElement.lang = state.lang === "hi" ? "hi-IN" : "en-IN";
 }
 
-el.typed.addEventListener("submit", (event) => {
+el.typed.addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = el.typedInput.value.trim();
   if (!text || !state.sessionId || state.phase === "checking") return;
+  if (isFinal()) {
+    // The last call is over. Send to a newer ringing gate, or keep the text in the box for the next call.
+    if (await switchToNewer()) {
+      el.typedInput.value = "";
+      el.typed.hidden = false;
+      renderKbd();
+      handleUtterance(text, "typed");
+    } else {
+      toast("That call has ended. Your text is kept for the next call.", "amber");
+    }
+    return;
+  }
   el.typedInput.value = "";
   if (state.phase === "readback") {
     setYou(text, "", "typed");
