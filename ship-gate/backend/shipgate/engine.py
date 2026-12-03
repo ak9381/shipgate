@@ -793,6 +793,41 @@ def _tar_text(texts: dict[str, str], suffix: str) -> str | None:
     return None
 
 
+def _vendored_reader(raw: bytes, texts: dict[str, str], body: dict):
+    """Read a file: dependency's tarball for the gate. First from the artefact (next to its package.json),
+    then from the signed webhook's "vendored" field ({repo path: base64}). Bytes only; nothing runs.
+    The lockfile integrity check (e2) binds field bytes to the lockfile inside the artefact.
+    """
+    import posixpath
+
+    from shipgate import ci_deps
+
+    root = ""
+    for path in texts:
+        if path == "package.json" or path.endswith("/package.json"):
+            if not root or path.count("/") < root.count("/") + 1:
+                root = posixpath.dirname(path)
+            if path.count("/") <= 1:
+                break
+    supplied = body.get("vendored") if isinstance(body.get("vendored"), dict) else {}
+
+    def read(rel: str) -> tuple[bytes | None, str]:
+        data, problem = scan.read_member(raw, posixpath.join(root, rel) if root else rel, ci_deps.VENDORED_MAX_BYTES)
+        if data is not None:
+            return data, ""
+        encoded = supplied.get(rel)
+        if not isinstance(encoded, str):
+            return None, problem
+        if len(encoded) > (ci_deps.VENDORED_MAX_BYTES // 3) * 4 + 4:
+            return None, f"{rel[:120]} is over the {ci_deps.VENDORED_MAX_BYTES} byte cap"
+        try:
+            return base64.b64decode(encoded, validate=True), ""
+        except Exception:
+            return None, f"{rel[:120]} is not valid base64"
+
+    return read
+
+
 def open_ci(body: dict) -> dict:
     started = time.perf_counter()
     t0_server = time.time_ns()
@@ -959,7 +994,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
     # Each dependency the artefact's package.json lists gets the same checks as 'install <name>@<version>'.
     from shipgate import ci_deps
 
-    deps = ci_deps.check_artefact(package, _tar_text(scanned.texts, "package-lock.json"))
+    deps = ci_deps.check_artefact(package, _tar_text(scanned.texts, "package-lock.json"), _vendored_reader(raw, scanned.texts, body))
     findings.extend(deps.findings)
     if decoded.get("flagged"):
         findings.append(

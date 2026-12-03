@@ -199,6 +199,7 @@ class Box:
             "NODE_OPTIONS": f"--require={self.hook}",
             "SHIPGATE_HOOK_LOG": str(hook_log),
             "SHIPGATE_HOOK_BLOCK": "1",
+            "SHIPGATE_HOOK_CANARY": "1",
             "SHIPGATE_HOOK_ALLOW": json.dumps([str(p) for p in allow]),
         }
 
@@ -448,9 +449,17 @@ def stage_vulns(app: Path, state: dict, events: Events) -> tuple[dict, list[dict
     return result, osv
 
 
+SECRET_SEND = "It reads a secret and tries to send data while it installs."
+
+
+def secret_send_text(keys: list[str], hosts: list[str]) -> str:
+    """The plain finding, with the key names and hosts after it for the record."""
+    return f"{SECRET_SEND} Read {', '.join(keys[:3])}; tried {', '.join(hosts[:3])} with the network cut."
+
+
 def lifecycle_targets(app: Path, state: dict) -> list[dict]:
     targets = []
-    for path in P.install_script_paths(state["lock"], state["change"]["paths"]):
+    for path in P.install_targets(state["lock"], state["change"]["paths"], state.get("adds_top") or []):
         pkg = read_json(app / path / "package.json")
         scripts = {k: str(v) for k, v in (pkg.get("scripts") or {}).items() if k in LIFECYCLE and v}
         if not scripts and (app / path / "binding.gyp").exists():
@@ -527,6 +536,8 @@ def stage_install(ws: Path, app: Path, state: dict, box: Box, iso: dict, events:
     evidence["scripts"] = [{k: r[k] for k in ("label", "exit", "duration_ms", "output_tail", "trace_file", "hook_file")} for r in runs]
     evidence["sandbox_log"] = log_note or ("read" if iso["mode"] == "sandbox-exec" else "n/a")
     observers = "strace+unshare and Node hook" if iso["mode"] != "sandbox-exec" else "Node hook and sandbox-exec"
+    if summary["secret_send"]:
+        findings.append(finding("fail", secret_send_text(summary["secret_keys"], [h["host"] for h in summary["hosts"]]), observers))
     if summary["hosts"]:
         hosts = ", ".join(h["host"] for h in summary["hosts"][:4])
         findings.append(finding("fail", f"install script tried to reach {len(summary['hosts'])} host(s) with the network cut: {hosts}", observers))
@@ -647,7 +658,9 @@ def headline(sections: dict) -> str:
     install = sections["install"]
     ev = install.get("evidence") or {}
     vulns = sections["vulnerabilities"]
-    if ev.get("hosts"):
+    if ev.get("hosts") and ev.get("secret_keys"):
+        parts.append(SECRET_SEND)
+    elif ev.get("hosts"):
         n = len(ev["hosts"])
         parts.append(f"install script tried to reach {n} host{'s' if n != 1 else ''} with the network cut.")
     elif ev.get("secret_keys"):
@@ -749,6 +762,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if args.lockfile:
             adds_top = sorted({P.package_name(p) for p in state["change"]["paths"] if p.count("node_modules/") == 1})[:10]
+        state["adds_top"] = adds_top
         sections["vulnerabilities"], osv = stage_vulns(app, state, events)
         sections["install"] = stage_install(ws, app, state, box, iso, events, args.no_scripts)
         sections["build_test"] = stage_build_test(ws, app, state, box, iso, events)

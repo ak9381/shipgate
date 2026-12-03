@@ -38,6 +38,12 @@ inputs:
     description: Folder with package.json and package-lock.json for the sandbox run.
     required: false
     default: "."
+  vendor-root:
+    description: >
+      Repo folder that file: tarball dependencies (file:vendor/x.tgz) are relative to. Used only for a
+      tarball the artefact does not already carry; the gate checks it against the artefact's lockfile.
+    required: false
+    default: "."
   wait-seconds:
     description: Seconds to wait for the spoken go. Set the job's timeout-minutes above this.
     required: false
@@ -80,6 +86,7 @@ runs:
         SG_ARTEFACT: ${{ inputs.artefact }}
         SG_DIGEST: ${{ inputs.artefact-digest }}
         SG_SANDBOX: ${{ inputs.sandbox-package }}
+        SG_VENDOR_ROOT: ${{ inputs.vendor-root }}
       run: |
         if [ -z "${SHIPGATE_API_URL}" ]; then echo "fail closed: api-url is empty"; exit 1; fi
         if [ -z "${SHIPGATE_CI_HMAC_SECRET}" ]; then echo "fail closed: hmac-secret is empty"; exit 1; fi
@@ -88,6 +95,8 @@ runs:
         args=(--open-only --service "${SG_SERVICE}" --commit-sha "${GITHUB_SHA}")
         if [ -n "${SG_ARTEFACT}" ]; then args+=(--artefact "${SG_ARTEFACT}"); else args+=(--artefact-digest "${SG_DIGEST}"); fi
         if [ -n "${SG_SANDBOX}" ]; then args+=(--sandbox); fi
+        # file: tarball dependencies the artefact does not carry are sent from here, checked against its lockfile.
+        args+=(--vendor-root "${SG_VENDOR_ROOT:-.}")
         python3 "${GITHUB_ACTION_PATH}/../scripts/ci_release_gate.py" "${args[@]}"
 
     # The sandbox steps below are the same as ship-gate/sandbox/action.yml. They call its scripts from

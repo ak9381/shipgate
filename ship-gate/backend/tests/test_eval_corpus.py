@@ -91,6 +91,13 @@ def test_no_obfuscated_claim_on_genuine_install_scripts_or_clean_packages(offlin
     assert [row["spec"] for row in rows if "obfuscated" in row["kinds"]] == []
 
 
+def test_no_secret_send_claim_on_genuine_install_scripts_or_clean_packages(offline):
+    """False-alarm check: real packages that fetch their own binary are not called a secret send."""
+    rows = _rows(offline, "install_script") + _rows(offline, "clean")
+    assert rows
+    assert [row["spec"] for row in rows if "secret-send" in row["kinds"]] == []
+
+
 def test_nothing_in_the_corpus_is_allowed(offline):
     """Voice on every install: no case auto-passes."""
     assert [row["spec"] for row in offline["rows"] if row.get("decision") == "allow"] == []

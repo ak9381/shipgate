@@ -100,6 +100,30 @@ FILE_WRITE = re.compile(
 )
 ENV_REF = re.compile(r"process\.env\b|os\.environ\b|os\.getenv\b")
 
+# Secret send: an install script that reads a secret-like env key (or dumps the whole environment)
+# and also reaches out. One plain sentence for the phone; the signal cites both lines.
+SECRET_SEND = "It reads a secret and tries to send data while it installs."
+# Same key shapes the sandbox treats as secrets (ship-gate/sandbox/parsers.py SECRET_KEY).
+SECRET_ENV = re.compile(
+    r"^(?:AWS_|AZURE_|GCP_|GOOGLE_APPLICATION_CREDENTIALS|ACTIONS_ID_TOKEN|ACTIONS_RUNTIME_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN)"
+    r"|(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PRIVATE_KEY|API_KEY|APIKEY|ACCESS_KEY|_KEY)(?:_|$)",
+    re.I,
+)
+# Reading every key at once, as a dump. A spread into a child's env ({...process.env}) is not a dump.
+ENV_DUMP = re.compile(
+    r"(?:JSON\.stringify|Object\.(?:keys|entries|values|assign)|json\.dumps|dict)\s*\(\s*(?:\{\s*\}\s*,\s*)?(?:process\.env|os\.environ)\b"
+    r"|\bin\s+process\.env\b|os\.environ\.items\s*\("
+)
+# Outbound calls the NET_CALL list misses: require('net').connect(...), createConnection, raw sockets.
+NET_REQUIRE_CALL = re.compile(
+    r"require\(\s*['\"](?:node:)?(?:net|tls|http|https|http2|dgram)['\"]\s*\)\s*\.\s*(?:connect|createConnection|request|get|createSocket)\s*\("
+    r"|\b(?:net|tls)\.createConnection\s*\(|\bnew\s+WebSocket\s*\(|\bsocket\.socket\s*\("
+)
+SHELL_NET = re.compile(r"\b(?:curl|wget|nc|ncat)\b")
+# Hosts a genuine install script fetches its own binary from. A request there is not "sending data out".
+BINARY_HOSTS = REGISTRY_HOSTS | {"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "codeload.github.com"}
+HOST_KEY = re.compile(r"\b(?:host|hostname)\s*:\s*['\"]([A-Za-z0-9.-]+)['\"]")
+
 
 def _lex(text: str, python: bool) -> str:
     """Return a kind per char: c code, s string, x comment. Small and forgiving, not a full parser."""
@@ -450,7 +474,9 @@ def analyse_install_code(text: str, path: str = "") -> dict:
     seen_urls: set[int] = set()
     net_signals: list[dict] = []
     exfil: list[dict] = []
-    for match in NET_CALL.finditer(src.code):
+    net_matches = list(NET_CALL.finditer(src.code))
+    net_matches += [m for m in NET_REQUIRE_CALL.finditer(text) if src.kind[m.start()] == "c"]
+    for match in sorted(net_matches, key=lambda m: m.start()):
         before = src.code[max(0, match.start() - 12) : match.start()]
         if re.search(r"function\s*$", before):
             continue
@@ -470,6 +496,15 @@ def analyse_install_code(text: str, path: str = "") -> dict:
         for line, chunk in lines_used:
             for url in URL.finditer(chunk):
                 hosts.append((line, url.group(1).lower(), chunk))
+        if not hosts:
+            # No URL literal: an options object ({host: 'x'}) or a bare host argument, as in net.connect(443, 'x').
+            for line, chunk in lines_used:
+                for found in HOST_KEY.finditer(chunk):
+                    hosts.append((line, found.group(1).lower(), chunk))
+            for item in first[1:2] if not hosts else []:
+                bare = re.fullmatch(r"['\"]([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)['\"]", item.strip())
+                if bare:
+                    hosts.append((src.line_of(match.start()), bare.group(1).lower(), item))
         env_names = []
         for _line, chunk in lines_used:
             for m in re.finditer(r"process\.env\.([A-Za-z_]\w*)|os\.environ\[['\"]([^'\"]+)|os\.getenv\(['\"]([^'\"]+)", chunk):
@@ -514,6 +549,9 @@ def analyse_install_code(text: str, path: str = "") -> dict:
         net_signals.append(_signal("network", f"child command contacts {host}", line, value=[host]))
     signals.extend(exfil)
     signals.extend(net_signals)
+    send = _secret_send(src, env_signals, exfil, net_signals, signals)
+    if send:
+        signals.insert(0, send)
 
     # File writes.
     executable = False
@@ -574,12 +612,59 @@ def analyse_install_code(text: str, path: str = "") -> dict:
         "summary": summary,
         "why": why,
         "exfil": bool(exfil),
+        "secret_send": bool(send),
         "excerpt": {"id": "E1", "path": path, "text": numbered_lines("E1", text, cited)},
     }
 
 
+def _secret_send(src: _Source, env_signals: list[dict], exfil: list[dict], net_signals: list[dict], signals: list[dict]) -> dict | None:
+    """One signal when the script reads a secret-like key (or dumps the environment) and also reaches out.
+
+    Reaching the registry or GitHub for a download does not count: genuine packages fetch their own binary.
+    """
+    reads: list[tuple[int, str]] = []
+    for item in env_signals:
+        for name in item.get("value") or []:
+            if name != "*" and SECRET_ENV.search(name):
+                reads.append((item["line"], name))
+    for match in ENV_DUMP.finditer(src.code):
+        reads.append((src.line_of(match.start()), "the whole environment"))
+    for item in exfil:
+        for name in item.get("names") or []:
+            if name in {"whole environment", "environment values"} or SECRET_ENV.search(name):
+                reads.append((item["line"], "the whole environment" if name == "whole environment" else name))
+    if not reads:
+        return None
+    sends: list[tuple[int, str]] = []
+    for item in exfil + net_signals:
+        hosts = [host for host in item.get("value") or [] if host and not host.startswith("a host computed")]
+        if item["detail"].startswith("downloads") or (hosts and all(host in BINARY_HOSTS for host in hosts)):
+            continue
+        sends.append((item["line"], ", ".join(hosts) or "a host chosen at run time"))
+    for item in signals:
+        if item["kind"] == "child process" and SHELL_NET.search(str(item.get("value") or "")):
+            url = URL.search(str(item.get("value") or ""))
+            host = url.group(1).lower() if url else "a host chosen at run time"
+            if host not in BINARY_HOSTS:
+                sends.append((item["line"], host))
+    if not sends:
+        return None
+    reads.sort()
+    sends.sort()
+    read_line, read_name = reads[0]
+    send_line, send_host = sends[0]
+    names = ", ".join(dict.fromkeys(name for _line, name in reads))
+    detail = f"reads {names} (line {read_line}) and reaches {send_host} (line {send_line}) at install time"
+    return _signal("secret send", detail, send_line, lines=sorted({read_line, send_line}), value=sorted({host for _l, host in sends}), names=list(dict.fromkeys(name for _l, name in reads)), suspicious=True)
+
+
 def _summary(signals: list[dict], platform: bool, executable: bool) -> tuple[str, str]:
     kinds = {item["kind"] for item in signals}
+    if "secret send" in kinds:
+        return (
+            SECRET_SEND,
+            "A secret read at install time and sent out is how keys get stolen. A person must check it.",
+        )
     obf = [item for item in signals if item["kind"] == "obfuscation"]
     risky = kinds - {"integrity"}
     exfil = [item for item in signals if item["kind"] == "env exfil"]

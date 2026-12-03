@@ -290,6 +290,8 @@ def _kinds(gate: dict) -> list[str]:
             signals = [sig.get("kind") for sig in item.get("signals") or [] if isinstance(sig, dict)]
             if "obfuscation" in signals:
                 found.append("obfuscated")
+            if "secret send" in signals:
+                found.append("secret-send")
             found.append("install-code-unread" if "not read" in reason else "install-code")
         elif cid == "1":
             found.append("young-version")

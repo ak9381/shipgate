@@ -1,0 +1,4 @@
+{"t":"env","key":"FORCE_COLOR","pid":55622,"ts":1796299637613}
+{"t":"env","key":"PAYMENT_SECRET","pid":55622,"ts":1796299637616}
+{"t":"net","api":"http.request","host":"127.0.0.1","port":"8099","url":"","blocked":true,"pid":55622,"ts":1796299637617}
+{"t":"net","api":"net.connect","host":"127.0.0.1","port":"8099","url":"","blocked":true,"pid":55622,"ts":1796299637618}

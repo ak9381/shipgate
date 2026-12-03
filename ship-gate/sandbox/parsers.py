@@ -86,6 +86,27 @@ def install_script_paths(lock: dict, only: list[str] | None = None) -> list[str]
     )
 
 
+def is_local(entry: dict) -> bool:
+    """A package from a file or folder in the repo (file:vendor/x.tgz, a link), not from a registry."""
+    resolved = str(entry.get("resolved") or "")
+    return bool(entry.get("link")) or resolved.startswith("file:") or (bool(resolved) and "://" not in resolved)
+
+
+def install_targets(lock: dict, change_paths: list[str], names: list[str]) -> list[str]:
+    """Install paths whose scripts the sandbox runs: new or changed packages, packages named with --add,
+    and every package from a file in the repo (never from npm, so never trusted by name)."""
+    wanted = set(change_paths)
+    named = set(names)
+    out = []
+    for path, entry in lock_packages(lock).items():
+        if not entry.get("hasInstallScript") or not path.startswith("node_modules/"):
+            continue
+        top = path.count("node_modules/") == 1
+        if path in wanted or is_local(entry) or (top and package_name(path) in named):
+            out.append(path)
+    return sorted(out)
+
+
 def all_pairs(lock: dict) -> list[tuple[str, str]]:
     """Unique (name, version) for every package in the lockfile, links and local files excluded."""
     pairs = set()
@@ -423,6 +444,8 @@ def install_summary(hook: dict, strace: dict | None, sandbox_denials: list[dict]
         "processes": procs[:40],
         "env_keys": env_keys[:80],
         "secret_keys": secrets,
+        # A secret-like key read and a network attempt in the same run. The gate blocks on it.
+        "secret_send": bool(secrets) and bool(hosts),
         "native_addons": list(hook.get("native") or [])[:20],
     }
 

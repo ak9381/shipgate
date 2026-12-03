@@ -22,6 +22,7 @@ It never speaks for the person and never calls Gemini.
 from __future__ import annotations
 
 import argparse
+import base64
 import gzip
 import hashlib
 import hmac
@@ -122,6 +123,66 @@ def release_manifest(service: str, artefact_sha256: str, name: str, commit_sha: 
     with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as handle:
         handle.write(raw.getvalue())
     return out.getvalue()
+
+
+VENDORED_MAX_FILES = 4
+VENDORED_MAX_BYTES = 5 * 1024 * 1024
+
+
+def vendored_files(blob: bytes, root: Path) -> dict[str, str]:
+    """{repo path: base64} for file: tarball dependencies the artefact names but does not carry.
+
+    Read from the project folder (root) only; a path that leaves it is skipped. The gate checks each
+    file against the lockfile integrity inside the artefact, so these bytes cannot swap the package.
+    Capped at 4 files and 5 MB. Anything unreadable is left out, and the gate holds on it.
+    """
+    import posixpath
+
+    try:
+        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:*") as tar:
+            members = {m.name.lstrip("./"): m for m in tar.getmembers() if m.isfile()}
+            texts = {}
+            for name in members:
+                if name.split("/")[-1] in {"package.json", "package-lock.json"} and name.count("/") <= 1:
+                    handle = tar.extractfile(members[name])
+                    texts[name] = handle.read(2 * 1024 * 1024).decode("utf-8", "replace") if handle else ""
+    except (tarfile.TarError, OSError, EOFError):
+        return {}
+    pkg_path = next((n for n in sorted(texts, key=lambda n: n.count("/")) if n.endswith("package.json") and not n.endswith("-lock.json")), "")
+    if not pkg_path:
+        return {}
+    prefix = posixpath.dirname(pkg_path)
+    try:
+        package = json.loads(texts[pkg_path])
+        lock = json.loads(texts.get(posixpath.join(prefix, "package-lock.json") if prefix else "package-lock.json") or "{}")
+    except ValueError:
+        return {}
+    wanted = []
+    for section in ("dependencies", "devDependencies", "optionalDependencies"):
+        for name, spec in (package.get(section) or {}).items() if isinstance(package.get(section), dict) else []:
+            entry = ((lock.get("packages") or {}).get(f"node_modules/{name}") or {}) if isinstance(lock, dict) else {}
+            for value in (str(entry.get("resolved") or ""), str(spec)):
+                if value.startswith("file:"):
+                    wanted.append(value[5:])
+                    break
+    out: dict[str, str] = {}
+    used = 0
+    base = Path(root).resolve()
+    for rel in sorted(set(wanted)):
+        norm = posixpath.normpath(rel)
+        if not norm.endswith((".tgz", ".tar.gz", ".tar")) or norm.startswith(("../", "/")) or norm == "..":
+            continue
+        if (posixpath.join(prefix, norm) if prefix else norm) in members:
+            continue
+        path = (base / norm).resolve()
+        if base not in path.parents or not path.is_file() or len(out) >= VENDORED_MAX_FILES:
+            continue
+        data = path.read_bytes()
+        if used + len(data) > VENDORED_MAX_BYTES:
+            continue
+        used += len(data)
+        out[norm] = base64.b64encode(data).decode()
+    return out
 
 
 def normal_digest(value: str) -> str:
@@ -232,6 +293,7 @@ def main() -> int:
     parser.add_argument("--service", default="demo-payments", help="service name shown on the gate (repo field)")
     parser.add_argument("--artefact", default="", help="artefact file to bind instead of the demo build")
     parser.add_argument("--artefact-digest", default="", help="sha256:<hex> to bind (a container image, say)")
+    parser.add_argument("--vendor-root", default=".", help="project folder for file: tarball dependencies the artefact does not carry")
     args = parser.parse_args()
     custom = bool(args.artefact or args.artefact_digest)
     if args.digest_only:
@@ -279,8 +341,6 @@ def main() -> int:
         blob = build_artefact(args.commit_sha)
     digest = hashlib.sha256(blob).hexdigest()
     print("artefact sha256", digest)
-    import base64
-
     demo = {}
     if not custom:
         # The package the release brings in. The tarball path reads names from package.json;
@@ -303,6 +363,8 @@ def main() -> int:
             **demo,
             "t0_ci_trigger_ns": t0,
             "sandbox_expected": bool(args.sandbox),
+            # file: tarball dependencies the artefact does not carry. The gate matches each to the lockfile.
+            **({"vendored": vendored} if custom and (vendored := vendored_files(blob, Path(args.vendor_root))) else {}),
             # "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}", so the console can link the run.
             **({"run_url": url} if (url := run_url_from_env()) else {}),
         }

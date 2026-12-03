@@ -223,3 +223,34 @@ def read_install_files(data: bytes, wanted: set[str]) -> tuple[dict[str, str], s
     except (tarfile.TarError, OSError, EOFError) as exc:
         return texts, f"tarball could not be read ({type(exc).__name__})"
     return texts, ""
+
+
+def read_member(data: bytes, path: str, cap: int) -> tuple[bytes | None, str]:
+    """(bytes, "") for one regular file in the archive, or (None, problem). Never extracts, never executes.
+
+    Used for a vendored package tarball inside a release artefact. A link, an oversize file or a broken
+    archive is a problem; the caller holds on it.
+    """
+    if len(data) > COMPRESSED_MAX:
+        return None, f"compressed tarball is {len(data)} bytes, over the {COMPRESSED_MAX} byte cap"
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tar:
+            for count, member in enumerate(tar, 1):
+                if count > MAX_MEMBERS:
+                    return None, f"artefact has over {MAX_MEMBERS} members"
+                if _normal_path(member.name or "") != path:
+                    continue
+                if member.issym() or member.islnk():
+                    return None, f"{path[:120]} is a link"
+                if not member.isfile():
+                    return None, f"{path[:120]} is not a file"
+                if member.size > cap:
+                    return None, f"{path[:120]} is {member.size} bytes, over the {cap} byte cap"
+                handle = tar.extractfile(member)
+                blob = handle.read(cap + 1) if handle is not None else b""
+                if len(blob) > cap:
+                    return None, f"{path[:120]} is over the {cap} byte cap"
+                return blob, ""
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        return None, f"artefact could not be read ({type(exc).__name__})"
+    return None, f"{path[:120]} is not in the release artefact"

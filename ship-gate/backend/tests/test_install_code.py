@@ -134,7 +134,10 @@ def test_env_exfil_sample_is_named_and_kept_held():
     exfil = _kinds(report, "env exfil")
     assert exfil and "NPM_TOKEN" in exfil[0]["detail"] and "evil.example" in exfil[0]["detail"]
     assert exfil[0]["evidence"] == "[E1:1]"
-    assert "NPM_TOKEN" in report["summary"] and "evil.example" in report["summary"]
+    # The spoken summary is one plain sentence; the key and host stay on the cited signal.
+    assert report["summary"] == "It reads a secret and tries to send data while it installs."
+    send = _kinds(report, "secret send")
+    assert send and "NPM_TOKEN" in send[0]["detail"] and "evil.example" in send[0]["detail"]
     check = check_install_code({"source_excerpt": EXFIL})
     assert check["decision"] in {"hold", "block"}
 

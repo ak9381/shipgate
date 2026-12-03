@@ -204,6 +204,13 @@ def check_registry_source(body: dict) -> dict:
         if ":latest" in resolved or "@sha256:" not in resolved:
             return _check("6", "registry source", "block", "image is not pinned to a digest")
         return _check("6", "registry source", "allow", "image is pinned to a digest")
+    if "local_source" in body:
+        # A file in the repo (file:vendor/x.tgz). Not looked up on npm, so a same-named npm package is never confused for it.
+        if body.get("local_outside"):
+            return _check("6", "registry source", "block", "The file it points at is outside the repo; fail closed")
+        item = _check("6", "registry source", "hold", LOCAL_SOURCE)
+        item["path"] = str(body.get("local_source") or "")[:200]
+        return item
     if not resolved:
         return _check("6", "registry source", "block", "resolved URL missing; fail closed")
     lowered = resolved.lower()
@@ -226,6 +233,66 @@ def check_registry_source(body: dict) -> dict:
     if scope and scope in private_scopes and host in PUBLIC_NPM:
         return _check("6", "registry source", "block", "private scope name is resolved from the public registry")
     return _check("6", "registry source", "allow", "resolved from the public registry")
+
+
+LOCAL_SOURCE = "It is not from npm; it comes from a file in the repo"
+
+
+def check_local_integrity(body: dict) -> dict:
+    """A vendored tarball must be the bytes the lockfile pinned. A mismatch blocks; a gap holds."""
+    expected = str(body.get("lock_integrity_expected") or "")
+    if "tarball_bytes_sha512" not in body:
+        return _check("e2", "lockfile drift", "hold", "the file was not read, so it was not matched to the lockfile")
+    if not expected:
+        return _check("e2", "lockfile drift", "hold", "the lockfile names no integrity for this file")
+    import base64
+    import hashlib
+
+    for token in expected.split():
+        algo, _, digest = token.partition("-")
+        if algo not in {"sha512", "sha384", "sha256", "sha1"}:
+            continue
+        actual = base64.b64encode(hashlib.new(algo, body["_local_bytes"]).digest()).decode()
+        if actual == digest:
+            return _check("e2", "lockfile drift", "allow", f"the file matches the lockfile {algo} integrity")
+        return _check("e2", "lockfile drift", "block", "The file in the repo does not match the lockfile integrity. Blocked")
+    return _check("e2", "lockfile drift", "hold", "the lockfile integrity uses an algorithm this gate does not check")
+
+
+def check_local_manifest(body: dict) -> dict:
+    """The packed package.json must name the same package and version as the lockfile."""
+    packed = body.get("tarball_metadata")
+    if not isinstance(packed, dict):
+        return _check("e9", "manifest confusion", "hold", f"packed package.json was not read: {body.get('tarball_unreadable') or 'missing'}")
+    if packed.get("name") != body.get("package_name") or (body.get("lock_version") and packed.get("version") != body.get("lock_version")):
+        return _check(
+            "e9",
+            "manifest confusion",
+            "block",
+            f"The file is {str(packed.get('name'))[:80]}@{str(packed.get('version'))[:40]}, not what the lockfile names. Blocked",
+        )
+    return _check("e9", "manifest confusion", "allow", "packed name and version match the lockfile")
+
+
+def evaluate_local(body: dict) -> dict:
+    """Checks for a package that comes from a file in the repo. No registry, no OSV: there is nothing to look up.
+
+    It always holds at least on check 6 (not from npm), so a person is asked. Install code, lockfile
+    integrity and the packed manifest can tighten it to block. Missing facts hold, never allow.
+    """
+    checks = [check_registry_source(body)]
+    if not body.get("local_outside"):
+        checks.extend(
+            [
+                check_install_scripts(body) if "scripts" in body else _check("2", "install scripts", "hold", "install scripts were not read from the file"),
+                check_typosquat(body),
+                check_known_file_hash(body) if body.get("file_sha256") else _check("7", "known file hash", "hold", "the file was not read, so its hash is unknown"),
+                check_install_code(body),
+                check_local_integrity(body),
+                check_local_manifest(body),
+            ]
+        )
+    return {"decision": _combine(checks), "checks": checks}
 
 
 def check_known_file_hash(body: dict) -> dict:

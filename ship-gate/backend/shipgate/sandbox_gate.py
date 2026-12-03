@@ -45,6 +45,8 @@ RUN_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 MAL_ID = re.compile(r"^MAL-[A-Za-z0-9-]{1,40}$")
 ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,80}$")
 _RANK = {"pass": 0, "warn": 1, "fail": 2}
+# Same sentence the static install-code check speaks (static_rules.SECRET_SEND).
+SECRET_SEND = "It reads a secret and tries to send data while it installs."
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
@@ -169,7 +171,7 @@ def policy(norm: dict) -> dict:
     if facts["malicious"]:
         reasons.append("OSV malicious package record " + ", ".join(facts["malicious"][:3]))
     if facts["secret_keys"] and facts["hosts"]:
-        reasons.append("install script read secret-like keys and tried the network (exfiltration attempt)")
+        reasons.append(f"{SECRET_SEND.rstrip('.')} ({', '.join(facts['secret_keys'][:3])}; {', '.join(facts['hosts'][:3])})")
     if reasons:
         return {"route": "block", "reasons": reasons}
     for name in SECTIONS:
@@ -188,7 +190,9 @@ def spoken_headline(norm: dict) -> str:
     sections = norm["sections"]
     parts: list[str] = []
     n = len(facts["hosts"])
-    if n:
+    if n and facts["secret_keys"]:
+        parts.append(SECRET_SEND)
+    elif n:
         parts.append(f"install script tried to reach {n} host{'s' if n != 1 else ''} with the network cut.")
     elif facts["secret_keys"]:
         parts.append("install script read " + ", ".join(facts["secret_keys"][:2]) + ".")
@@ -250,6 +254,8 @@ def finding_rows(norm: dict, route: str) -> list[dict]:
         if status == "pass":
             continue
         line = next((row["text"] for row in section["findings"] if row["level"] == status), status)
+        if name == "install" and norm["facts"]["secret_keys"] and norm["facts"]["hosts"]:
+            line = SECRET_SEND  # rebuilt from validated facts, not the runner's text
         severity = "block" if route == "block" and name in ("install", "vulnerabilities") and status == "fail" else ("high" if status == "fail" else "medium")
         out.append({"rule_id": f"sandbox-{name}", "severity": severity, "summary": f"Sandbox {LABELS[name].lower()} {status}: {line[:200]}", "detail": LABELS[name]})
     return out

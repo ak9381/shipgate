@@ -126,7 +126,8 @@ def test_install_and_vuln_fail_hold_with_sandbox_findings(signed):
     kinds = [item for item in viewed["findings"] if item.get("kind") == "sandbox"]
     assert {item["rule_id"] for item in kinds} >= {"sandbox-install", "sandbox-vulnerabilities"}
     assert viewed["sandbox"]["overall"] == "fail"
-    assert viewed["sandbox"]["headline"].startswith("Sandbox: install script tried to reach")
+    # It read NPM_TOKEN and tried the network: one plain sentence, rebuilt from validated facts.
+    assert viewed["sandbox"]["headline"].startswith("Sandbox: It reads a secret and tries to send data while it installs.")
     # The recorded run read NPM_TOKEN and tried the network with it cut: an exfiltration attempt blocks.
     assert viewed["sandbox"]["route"] == "block"
     assert viewed["status"] == "blocked"

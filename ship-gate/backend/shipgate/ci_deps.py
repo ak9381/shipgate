@@ -10,12 +10,21 @@ Package data is data. Nothing in it is executed.
 from __future__ import annotations
 
 import json
+import posixpath
 from dataclasses import dataclass, field
+from typing import Callable
 
 from shipgate.models import Finding
 
 MAX_DEPENDENCIES = 10
 SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
+# Vendored tarballs (file:vendor/x.tgz) read for one release: each and all together.
+VENDORED_MAX_FILES = 4
+VENDORED_MAX_BYTES = 5 * 1024 * 1024
+VENDORED_SOURCE = "vendored file in the repo, read from the release"
+
+# (relative path) -> (bytes, "") or (None, problem). The engine reads the artefact, then the signed "vendored" field.
+LocalReader = Callable[[str], "tuple[bytes | None, str]"]
 
 
 @dataclass
@@ -50,6 +59,61 @@ def _lock_version(lock: dict, name: str) -> str:
     return ""
 
 
+def _lock_entry(lock: dict, name: str) -> dict:
+    packages = lock.get("packages") if isinstance(lock, dict) else None
+    entry = packages.get(f"node_modules/{name}") if isinstance(packages, dict) else None
+    if isinstance(entry, dict):
+        return entry
+    deps = lock.get("dependencies") if isinstance(lock, dict) else None
+    entry = deps.get(name) if isinstance(deps, dict) else None
+    return entry if isinstance(entry, dict) else {}
+
+
+def local_path(spec: str, entry: dict | None = None) -> str | None:
+    """The repo-relative path for a dependency that comes from a file or folder, else None (a registry package).
+
+    The lockfile's "resolved" wins over package.json. "file:" and bare paths count; git and URLs do not.
+    """
+    entry = entry or {}
+    for value in (str(entry.get("resolved") or ""), str(spec or "").strip()):
+        if value.startswith("file:"):
+            return value[5:]
+        if value.startswith(("./", "../", "/", "~/")):
+            return value
+    if entry.get("link"):
+        return str(entry.get("resolved") or "")
+    return None
+
+
+def _inside_repo(rel: str) -> str | None:
+    """Normalised relative path, or None when it leaves the repo (absolute, ~, or ..)."""
+    if not rel or rel.startswith(("/", "~", "\\")) or "\\" in rel:
+        return None
+    norm = posixpath.normpath(rel)
+    if norm == ".." or norm.startswith("../") or norm == ".":
+        return None
+    return norm
+
+
+def local_dependencies(package: dict, lock_text: str | None) -> list[tuple[str, str, dict]]:
+    """(name, repo path as written, lock entry) for each dependency that comes from a file in the repo."""
+    try:
+        lock = json.loads(lock_text) if lock_text else {}
+    except json.JSONDecodeError:
+        lock = {}
+    found = []
+    for section in SECTIONS:
+        value = package.get(section) if isinstance(package, dict) else None
+        if not isinstance(value, dict):
+            continue
+        for name, spec in value.items():
+            entry = _lock_entry(lock, str(name))
+            rel = local_path(str(spec), entry)
+            if rel is not None and all(item[0] != str(name) for item in found):
+                found.append((str(name), rel, entry))
+    return sorted(found)
+
+
 def pinned_dependencies(package: dict, lock_text: str | None) -> tuple[list[tuple[str, str]], list[Finding]]:
     """(name, exact version) for each listed dependency, plus blocking findings for any that cannot be pinned."""
     from shipgate.registry_live import _VERSION
@@ -62,11 +126,13 @@ def pinned_dependencies(package: dict, lock_text: str | None) -> tuple[list[tupl
         except json.JSONDecodeError:
             problems.append(_block("ci-dependency", "package-lock.json is not readable; fail closed", "lockfile"))
     wanted: dict[str, str] = {}
+    local = {name for name, _rel, _entry in local_dependencies(package, lock_text)}
     for section in SECTIONS:
         value = package.get(section)
         if isinstance(value, dict):
             for name, spec in value.items():
-                wanted.setdefault(str(name), str(spec))
+                if str(name) not in local:  # a file in the repo is checked by local_report, never on npm
+                    wanted.setdefault(str(name), str(spec))
     pinned: list[tuple[str, str]] = []
     for name in sorted(wanted):
         spec = wanted[name].strip()
@@ -148,13 +214,125 @@ def _report(name: str, version: str) -> tuple[dict, dict, dict]:
     return body, evaluate(body, services.FIXED_CLOCK), source
 
 
-def check_artefact(package: dict, lock_text: str | None) -> DependencyResult:
-    """Run the install checks on every dependency the artefact's package.json lists."""
+def local_body(name: str, rel: str, entry: dict, read: LocalReader | None) -> dict:
+    """A preinstall body for a package from a file in the repo. Read in memory; nothing is run.
+
+    Missing or unreadable bytes leave "tarball_unreadable", so checks 8, e2 and e9 hold.
+    """
+    import hashlib
+
+    from shipgate.registry_live import INSTALL_HOOKS, RUN_HOOKS, _clip, _tarball_facts
+    from shipgate.scan import read_install_files
+
+    version = str(entry.get("version") or "")
+    body: dict = {
+        "ecosystem": "npm",
+        "package_name": name,
+        "version": version or "unknown",
+        "lock_version": version,
+        "local_source": rel,
+        "resolved": f"file:{rel}",
+        "native_build": False,
+        "lock_integrity_expected": str(entry.get("integrity") or ""),
+    }
+    norm = _inside_repo(rel)
+    if norm is None:
+        body["local_outside"] = True
+        return body
+    body["local_source"] = norm
+    if not norm.endswith((".tgz", ".tar.gz", ".tar")):
+        body["tarball_unreadable"] = "it is a folder, not a packed tarball, so its install code was not read"
+        return body
+    data, problem = read(norm) if read else (None, "no reader for vendored files")
+    if data is None:
+        body["tarball_unreadable"] = f"the file was not in the release ({problem[:160]})"
+        return body
+    body["_local_bytes"] = data
+    body["tarball_bytes_sha512"] = hashlib.sha512(data).hexdigest()
+    body["file_sha256"] = hashlib.sha256(data).hexdigest()
+    texts, problem = read_install_files(data, {"package.json", "binding.gyp"})
+    if problem or "package.json" not in texts:
+        body["tarball_unreadable"] = problem or "the file has no package.json"
+        return body
+    try:
+        manifest = json.loads(texts["package.json"])
+    except ValueError:
+        body["tarball_unreadable"] = "packed package.json is not JSON"
+        return body
+    if not isinstance(manifest, dict):
+        body["tarball_unreadable"] = "packed package.json is not an object"
+        return body
+    scripts_raw = manifest.get("scripts") if isinstance(manifest.get("scripts"), dict) else {}
+    body["scripts"] = {_clip(key, 50): _clip(value) for key, value in scripts_raw.items() if key in RUN_HOOKS}
+    body["native_build"] = "binding.gyp" in texts or bool(manifest.get("gypfile"))
+    body["licence"] = _clip(manifest.get("license") if isinstance(manifest.get("license"), str) else "", 100)
+    facts = _tarball_facts(data, scripts_raw)
+    for key in ("source_excerpt", "source_excerpt_path", "tarball_metadata", "tarball_unreadable"):
+        if key in facts:
+            body[key] = facts[key]
+    if not body["scripts"] and not body["native_build"]:
+        body["install_code"] = "none"
+    elif "source_excerpt" not in body and "tarball_unreadable" not in body:
+        body["install_command_only"] = "; ".join(f"{key}: {value}" for key, value in body["scripts"].items())
+    body.setdefault(
+        "tarball_metadata",
+        {"name": manifest.get("name"), "version": manifest.get("version"), "scripts": {k: scripts_raw.get(k) for k in INSTALL_HOOKS if scripts_raw.get(k)}},
+    )
+    return body
+
+
+def _bounded_reader(read: LocalReader | None) -> LocalReader | None:
+    """Caps on vendored reads for one release: number of files and total bytes. Over a cap reads as not read."""
+    if read is None:
+        return None
+    used = {"files": 0, "bytes": 0}
+
+    def capped(rel: str) -> tuple[bytes | None, str]:
+        if used["files"] >= VENDORED_MAX_FILES:
+            return None, f"over {VENDORED_MAX_FILES} vendored files in one release"
+        used["files"] += 1
+        data, problem = read(rel)
+        if data is not None and used["bytes"] + len(data) > VENDORED_MAX_BYTES:
+            return None, f"vendored files are over the {VENDORED_MAX_BYTES} byte cap"
+        if data is not None:
+            used["bytes"] += len(data)
+        return data, problem
+
+    return capped
+
+
+def check_artefact(package: dict, lock_text: str | None, read_local: LocalReader | None = None) -> DependencyResult:
+    """Run the install checks on every dependency the artefact's package.json lists.
+
+    A dependency from a file in the repo is never looked up on npm. It gets the local checks instead,
+    on the vendored tarball's own bytes (read_local), and always holds for a person.
+    """
     from shipgate import registry_live, services
+    from shipgate.preinstall import evaluate_local
 
     result = DependencyResult()
     if not isinstance(package, dict):
         return result
+    reader = _bounded_reader(read_local)
+    for name, rel, entry in local_dependencies(package, lock_text):
+        body = local_body(name, rel, entry, reader)
+        spec = f"{name}@{body['version']}"
+        result.changes.append(spec)
+        report = evaluate_local(body)
+        source = {
+            "kind": "vendored",
+            "label": VENDORED_SOURCE,
+            "chip": "vendored",
+            "read_at": "",
+            "package": spec,
+            "path": str(body.get("local_source") or "")[:200],
+            "file_sha256": str(body.get("file_sha256") or ""),
+        }
+        if not result.source:
+            result.source = source
+        _add_checks(result, spec, report, lambda _item: VENDORED_SOURCE)
+        # Untrusted text from the file. build_bundle puts meta inside the nonce fence.
+        result.fenced.append({"package": spec, "source": f"vendored file {source['path']}", "install_scripts": body.get("scripts")})
     pinned, problems = pinned_dependencies(package, lock_text)
     result.findings.extend(problems)
     for name, version in pinned:
@@ -164,25 +342,33 @@ def check_artefact(package: dict, lock_text: str | None) -> DependencyResult:
         if not result.source:
             result.source = source
         live = source.get("kind") == "live"
-        for item in report["checks"]:
-            item = dict(item)
-            item["package"] = spec
+
+        def label(item: dict, live: bool = live, source: dict = source) -> str:
             live_check = live and (item.get("id") in registry_live.LIVE_CHECK_IDS or item.get("id") == "registry")
-            item["source"] = source["label"] if live_check else services.FIXTURE_SOURCE
-            result.checks.append(item)
-            if item["decision"] == "allow":
-                continue
-            rule = "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}"
-            result.sources[rule] = item["source"]
-            result.findings.append(
-                Finding(
-                    rule,
-                    "block" if item["decision"] == "block" else "high",
-                    f"{spec}: {item['reason']}",
-                    item["name"],
-                    excerpt_text=str((item.get("excerpt") or {}).get("text") or "") if isinstance(item.get("excerpt"), dict) else "",
-                )
-            )
+            return source["label"] if live_check else services.FIXTURE_SOURCE
+
+        _add_checks(result, spec, report, label)
         if live and body and not body.get("registry_failed"):
             result.fenced.append(registry_live.fenced_facts(body))
     return result
+
+
+def _add_checks(result: DependencyResult, spec: str, report: dict, label: Callable[[dict], str]) -> None:
+    for item in report["checks"]:
+        item = dict(item)
+        item["package"] = spec
+        item["source"] = label(item)
+        result.checks.append(item)
+        if item["decision"] == "allow":
+            continue
+        rule = "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}"
+        result.sources[rule] = item["source"]
+        result.findings.append(
+            Finding(
+                rule,
+                "block" if item["decision"] == "block" else "high",
+                f"{spec}: {item['reason']}",
+                item["name"],
+                excerpt_text=str((item.get("excerpt") or {}).get("text") or "") if isinstance(item.get("excerpt"), dict) else "",
+            )
+        )

@@ -66,11 +66,18 @@ manifest's sha256, and the job log prints the image digest it pins.
 | `team-id` | no | your team id, when `hmac-secret` is a per-team key |
 | `service` | yes | name shown on the phone and console |
 | `artefact` / `artefact-digest` | one of them | file to bind, or `sha256:<hex>` |
-| `sandbox-package` | no | `name@version` list to sandbox before anyone is asked |
+| `sandbox-package` | no | `name@version` list, or a local `.tgz` path, to sandbox before anyone is asked |
 | `sandbox-project-dir` | no | folder with `package.json` and `package-lock.json` (default `.`) |
+| `vendor-root` | no | repo folder that `file:` tarball dependencies are relative to (default `.`) |
 | `wait-seconds` | no | how long to wait for the go (default 600) |
 
 Outputs: `gate-id`, `digest` (set only when bound), `console-url`, `phone-url`.
+
+A dependency from a file in the repo (`"chai-pay-sdk": "file:vendor/chai-pay-sdk-1.4.1.tgz"`) is not
+looked up on npm. The gate reads that tarball, from the artefact if it carries it, or else sent from
+`vendor-root` next to the artefact. It must match the lockfile's integrity, or the gate blocks. The
+gate runs the install-code checks on it and holds with "It is not from npm; it comes from a file in
+the repo".
 
 ## What it runs
 

@@ -105,6 +105,8 @@ class CIIn(BaseModel):
     # Optional link to the GitHub Actions run that sent this. Validated in the route; a bad one fails closed.
     run_url: str | None = None
     sandbox_timeout_s: int | None = None
+    # file: dependency tarballs the artefact does not carry, {repo path: base64}. Checked against the lockfile.
+    vendored: dict[str, str] = Field(default_factory=dict)
 
 
 class UtteranceIn(BaseModel):

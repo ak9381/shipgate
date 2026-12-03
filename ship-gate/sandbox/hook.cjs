@@ -22,7 +22,12 @@ const LOG = process.env.SHIPGATE_HOOK_LOG || '';
 const BLOCK = process.env.SHIPGATE_HOOK_BLOCK === '1';
 let ALLOW = [];
 try { ALLOW = JSON.parse(process.env.SHIPGATE_HOOK_ALLOW || '[]').map((p) => path.resolve(p)); } catch { ALLOW = []; }
-const HOOK_KEYS = new Set(['SHIPGATE_HOOK_LOG', 'SHIPGATE_HOOK_BLOCK', 'SHIPGATE_HOOK_ALLOW', 'NODE_OPTIONS']);
+const HOOK_KEYS = new Set(['SHIPGATE_HOOK_LOG', 'SHIPGATE_HOOK_BLOCK', 'SHIPGATE_HOOK_ALLOW', 'SHIPGATE_HOOK_CANARY', 'NODE_OPTIONS']);
+// With SHIPGATE_HOOK_CANARY=1 a secret-like key that is absent reads as a fake value, so a script that
+// only sends "when the secret is set" still shows what it would do. Same key shapes as parsers.py.
+const CANARY = process.env.SHIPGATE_HOOK_CANARY === '1';
+const CANARY_VALUE = 'shipgate-sandbox-canary-not-a-real-secret';
+const SECRET_KEY = /^(?:AWS_|AZURE_|GCP_|GOOGLE_APPLICATION_CREDENTIALS|ACTIONS_ID_TOKEN|ACTIONS_RUNTIME_TOKEN|NPM_TOKEN|NODE_AUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN)|(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PRIVATE_KEY|API_KEY|APIKEY|ACCESS_KEY)(?:_|$)/i;
 
 const orig = {
   openSync: fs.openSync,
@@ -64,6 +69,9 @@ const envProxy = new Proxy(realEnv, {
     if (typeof key === 'string' && !quiet && !HOOK_KEYS.has(key) && !seenKeys.has(key)) {
       seenKeys.add(key);
       log({ t: 'env', key });
+    }
+    if (CANARY && typeof key === 'string' && !HOOK_KEYS.has(key) && SECRET_KEY.test(key) && !Reflect.has(target, key)) {
+      return CANARY_VALUE;
     }
     return Reflect.get(target, key, receiver);
   },

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from shipgate.static_rules import SECRET_SEND
+
 
 def _severity(finding) -> str:
     if isinstance(finding, dict):
@@ -37,9 +39,19 @@ _PLAIN_REWRITES = (
 )
 
 
+# A CI dependency finding reads "name@1.2.3: <reason>". Speech drops the version and joins the name in.
+_SPEC_PREFIX = re.compile(r"^((?:@[\w.-]+/)?[\w.-]+)@\d[\w.+-]*: (.+)$", re.S)
+
+
 def plain_sentence(text: str) -> str:
     """One readable sentence: known check phrasings rewritten, first letter capitalised. No trailing period."""
     text = text.strip().rstrip(".")
+    spec = _SPEC_PREFIX.match(text)
+    if spec:
+        name, rest = spec.group(1), plain_sentence(spec.group(2))
+        # "It reads a secret..." about chai-pay-sdk becomes "Chai-pay-sdk reads a secret...".
+        text = f"{name} {rest[3:]}" if rest.startswith("It ") else f"{name}: {rest}"
+        return text[:1].upper() + text[1:]
     for pattern, template in _PLAIN_REWRITES:
         match = pattern.match(text)
         if match:
@@ -48,7 +60,7 @@ def plain_sentence(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-_LEAD = {"typosquat": 0, "maintainer change": 1}
+_LEAD = {"typosquat": 0, "maintainer change": 1, "registry source": 2}
 
 
 def _detail(finding) -> str:
@@ -61,7 +73,8 @@ def _plain_reasons(items: list) -> str:
     """Speak what was found, in plain words, never bare rule ids. At most two findings."""
     found = [item for item in items if _rule(item) not in _PROCESS_RULES]
     # What a person must hear first: a lookalike name, then a new publisher. Stable for the rest.
-    found.sort(key=lambda item: _LEAD.get(_detail(item), len(_LEAD)))
+    # A secret read and sent out at install time leads everything.
+    found.sort(key=lambda item: -1 if SECRET_SEND.rstrip(".") in _summary(item) else _LEAD.get(_detail(item), len(_LEAD)))
     texts: list[str] = []
     for item in found:
         text = plain_sentence(_summary(item))

@@ -55,6 +55,12 @@ refuses every network call (`ECONNREFUSED`) and every write outside the allowed 
 JavaScript level: a shell, a native binary or code that reaches Node internals is not covered by
 it, which is why the OS layer is always on too.
 
+A package from a file in the repo (`file:vendor/x.tgz` in the lockfile) always has its install
+scripts run, even when the lockfile diff is empty: it never came from npm, so its name is not
+trusted. `--add` takes such a `.tgz` path directly. Because the environment is empty, the hook hands
+a fixed canary value (never a real secret) to any secret-like key that is absent, so a script that
+only sends "when the secret is set" still shows what it would do.
+
 Each script runs from an empty environment (`env -i`): `PATH`, a throwaway `HOME` and `TMPDIR`, the
 `npm_*` lifecycle keys, and the hook keys. No CI secret is in it.
 
@@ -83,7 +89,8 @@ out (default 900 s), which holds the gate.
 ## Policy
 
 - Any `fail` holds the gate with the reason. A `MAL-` record, or a secret-like key read plus a
-  network attempt in the same run, blocks it, and the ship tool then refuses.
+  network attempt in the same run, blocks it, and the ship tool then refuses. The phone then says:
+  "It reads a secret and tries to send data while it installs."
 - `warn` holds with the reason.
 - `pass` loosens nothing.
 - The runner's text is untrusted. It goes into the evidence inside its own nonce fence. The line the
