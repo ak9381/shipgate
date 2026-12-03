@@ -68,6 +68,11 @@ def _live_state(name: str, spec: str) -> dict:
 
     base = _load_fixture(FIXTURE, "demo-payments", DEMO_DIGEST)
     body = {key: base[key] for key in SERVICE_KEYS if key in base}
+    if spec.rfind("@") > 0:
+        # OSV needs only name and version: start it now, the npm reads run meanwhile.
+        from shipgate.advisories import prefetch_osv
+
+        prefetch_osv("npm", spec.rsplit("@", 1)[0], spec.rsplit("@", 1)[1])
     try:
         body.update(registry_live.lookup(spec))
     except Exception as exc:  # network, timeout, parse, bad spec: fail closed

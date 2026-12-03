@@ -133,11 +133,12 @@ def test_lookup_maps_esbuild_into_the_fixture_shape(live):
     assert body["source_excerpt_path"] == "install.js"
     assert body["tarball_metadata"] == body["published_metadata"]
     assert body["registry_source"] == "npm registry, live, read 2026-12-02T06:00:00Z"
-    assert live == [
+    # The packument and version document are read side by side (test_lookup_parallel.py), so order varies.
+    assert sorted(live) == sorted([
         "https://registry.npmjs.org/esbuild",
         "https://registry.npmjs.org/esbuild/0.28.2",
         "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
-    ]
+    ])
 
 
 def test_large_or_missing_tarball_keeps_registry_integrity(live):

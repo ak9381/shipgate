@@ -211,6 +211,12 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
     name, version = parse_spec(spec)
     moment = read_at or now()
     path = quote(name, safe="@")
+    # The version document is read while the packument is (same requests as before, side by side).
+    from concurrent.futures import ThreadPoolExecutor
+
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="npm-version-doc")
+    doc_future = pool.submit(_fetch, f"{REGISTRY}/{path}/{quote(version)}", DOC_MAX)
+    pool.shutdown(wait=False)
     try:
         packument = json.loads(_fetch(f"{REGISTRY}/{path}", PACKUMENT_MAX))
     except NotFound as exc:
@@ -239,7 +245,7 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
             raise Unpublished(f"Version {version} of {name} is no longer on npm (often removed after an incident). Blocked.")
         raise Unpublished(f"Version {version} of {name} was never published on npm. Blocked.")
     try:
-        version_doc = json.loads(_fetch(f"{REGISTRY}/{path}/{quote(version)}", DOC_MAX))
+        version_doc = json.loads(doc_future.result())
     except RegistryError:
         raise
     except Exception as exc:
