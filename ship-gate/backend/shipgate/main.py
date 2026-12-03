@@ -165,6 +165,15 @@ def healthz() -> dict:
     }
 
 
+@app.post("/api/v1/warm")
+def warm():
+    """Prewarm the instance and the Gemini text path when a release starts. Needs no secret: it reads
+    nothing and changes nothing, and it calls Gemini at most once per SHIPGATE_WARM_EVERY_S."""
+    from shipgate import llm as _llm
+
+    return _llm.warm_now()
+
+
 @app.post("/api/v1/preinstall")
 def preinstall(body: dict = Body(...)) -> dict:
     return engine.run_preinstall(body)

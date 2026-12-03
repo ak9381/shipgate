@@ -358,6 +358,43 @@ def warm_up() -> bool:
         return False
 
 
+_WARM = {"at": 0.0, "running": False}
+_WARM_LOCK = __import__("threading").Lock()
+
+
+def _now_s() -> float:
+    import time as _time
+
+    return _time.monotonic()
+
+
+def reset_warm() -> None:
+    _WARM["at"], _WARM["running"] = 0.0, False
+
+
+def warm_now() -> dict:
+    """Prewarm on demand (CI start, console open, phone open). At most once per SHIPGATE_WARM_EVERY_S.
+
+    Runs inside the caller's request, so Cloud Run gives it CPU. A failed warm-up is retried next time.
+    """
+    if llm_mode() != "gemini":
+        return {"warmed": False, "skipped": False, "model": llm_mode()}
+    every = _limit("SHIPGATE_WARM_EVERY_S", 600)
+    with _WARM_LOCK:
+        recent = _WARM["at"] and _now_s() - _WARM["at"] < every
+        if recent or _WARM["running"]:
+            return {"warmed": bool(_WARM["at"]), "skipped": True, "model": "gemini"}
+        _WARM["running"] = True
+    try:
+        ok = bool(warm_up())
+    finally:
+        with _WARM_LOCK:
+            _WARM["running"] = False
+            if ok:
+                _WARM["at"] = _now_s()
+    return {"warmed": ok, "skipped": False, "model": "gemini"}
+
+
 class GeminiProvider:
     """generate_content on gemini-3.8-flash. That call is not a Live session."""
 

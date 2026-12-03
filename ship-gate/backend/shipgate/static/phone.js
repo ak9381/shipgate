@@ -38,6 +38,9 @@ const el = {
 };
 
 const params = new URLSearchParams(location.search);
+// Prewarm: wake the instance and the Gemini text path while the approver opens the phone.
+// Fire and forget; the server warms at most once per 10 minutes.
+fetch("/api/v1/warm", { method: "POST", keepalive: true }).catch(() => undefined);
 const HARNESS = params.get("harness") === "1";
 const POLL_MS = 1500;
 const SETTLE_HOLD_MS = 5000; // a final screen stays this long before the next waiting gate takes over

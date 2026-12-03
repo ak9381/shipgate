@@ -14,7 +14,7 @@ name: ship-gate release
 # Exit 0 only when the gate is BOUND to this digest. A reviewer follow-up keeps the step
 # waiting while the voice session is open. Stopped, blocked, rejected, rolled back, a closed
 # session, a refused ship call, unreachable or timed out (paused included) fail the job.
-# Nothing here calls Gemini.
+# Nothing here calls Gemini directly; the prewarm ping lets the server make one small warm-up call.
 # One-time setup (repo variable SHIPGATE_API_URL, secret SHIPGATE_CI_HMAC_SECRET): see SETUP.md.
 
 on:
@@ -43,6 +43,13 @@ jobs:
       SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
       SHIPGATE_WAIT_SECONDS: ${{ inputs.wait_seconds || '600' }}
     steps:
+      - name: Prewarm the gate (no secret, fire and forget)
+        # Wakes the Cloud Run instance and lets the server make one small Gemini warm-up call while the
+        # runner checks out and the sandbox runs. The server warms at most once per 10 minutes.
+        run: |
+          if [ -n "${SHIPGATE_API_URL}" ]; then
+            nohup curl -s -m 60 -X POST "${SHIPGATE_API_URL%/}/api/v1/warm" >/dev/null 2>&1 &
+          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
