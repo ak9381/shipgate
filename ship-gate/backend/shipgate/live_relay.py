@@ -648,6 +648,7 @@ class LiveRelay:
                     self.turn.user.append(text)
                     self.heard.append(text)
                     self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "typed"
+                    self._prefetch_review()  # a typed answer is final at once
                     await self.live.send_realtime_input(text=text)
             elif kind == "end":
                 return "end"

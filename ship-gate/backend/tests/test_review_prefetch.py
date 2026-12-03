@@ -91,3 +91,31 @@ def test_relay_prefetches_on_a_final_transcript_only(monkeypatch):
     relay.heard = GOOD.split(" ")
     relay._prefetch_review()
     assert seen == [GOOD]
+
+
+def test_typed_answer_prefetches_too(monkeypatch):
+    import asyncio
+
+    seen = []
+    monkeypatch.setattr(reviewer, "prefetch_review", lambda text, view: seen.append(text) or True)
+
+    class _Gate:
+        id, package, repo, kind = "g_1", "esbuild", "demo-payments", "release"
+
+    class _WS:
+        def __init__(self):
+            self.items = [{"type": "websocket.receive", "text": '{"type": "text", "text": "%s"}' % GOOD}, {"type": "websocket.disconnect"}]
+
+        async def receive(self):
+            return self.items.pop(0)
+
+    class _Live:
+        async def send_realtime_input(self, **kw):
+            pass
+
+    relay = live_relay.LiveRelay(websocket=_WS(), session_id="v_x")
+    relay.live = _Live()
+    monkeypatch.setattr(relay, "_gate", lambda: _Gate())
+    monkeypatch.setattr(live_relay, "_gate_view_for", lambda gate: {"package": gate.package})
+    assert asyncio.run(relay._from_phone()) == "disconnect"
+    assert seen == [GOOD]
