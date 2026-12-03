@@ -117,13 +117,18 @@ def _limit(name: str, default: int) -> int:
         return default
 
 
+_CALLS_LOCK = __import__("threading").Lock()
+
+
 def reserve_call() -> None:
-    """Count a call before any client is built. Over the cap, do not dial."""
+    """Count a call before any client is built. Over the cap, do not dial. Locked: hedge and prefetch
+    threads reserve concurrently (review, 3 Dec 2026)."""
     global _calls
-    _roll_day()
-    if _calls >= max_calls():
-        raise PaidCallsDisabled("daily call cap reached (SHIPGATE_MAX_CALLS per UTC day). The API was not contacted.")
-    _calls += 1
+    with _CALLS_LOCK:
+        _roll_day()
+        if _calls >= max_calls():
+            raise PaidCallsDisabled("daily call cap reached (SHIPGATE_MAX_CALLS per UTC day). The API was not contacted.")
+        _calls += 1
 
 
 def text_location() -> str:

@@ -115,6 +115,9 @@ def prefetch_review(text: str, gate_like: dict) -> bool:
     import threading
 
     with _REVIEW_LOCK:
+        now = _clock()
+        for stale in [k for k, (t, _f) in _REVIEW_PREFETCH.items() if now - t > _REVIEW_PREFETCH_TTL_S]:
+            del _REVIEW_PREFETCH[stale]
         held = _REVIEW_PREFETCH.get(key)
         if held is not None and _clock() - held[0] <= _REVIEW_PREFETCH_TTL_S:
             return False

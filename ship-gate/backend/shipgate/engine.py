@@ -285,6 +285,15 @@ def _investigate(text: str, draft: str) -> tuple[str, str, str, bool, bool]:
         return draft + "\n" + reason, provider, provider, False, True
 
 
+def _cohort(provider: str) -> str:
+    """Latency cohort from what actually ran: only a landed Gemini call is gemini-text (review, 3 Dec 2026)."""
+    if provider == "gemini":
+        return "gemini-text"
+    if provider in {"gemini-pending", "gemini-failed", "gemini-disabled"}:
+        return provider
+    return "local-scripted-fake"
+
+
 def _investigate_hedged(text: str, draft: str) -> tuple[str, str, str, bool, bool]:
     """The background verdict with one hedged request (see tests/test_verdict_hedge.py).
 
@@ -369,6 +378,7 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
         if isinstance(gate.latency, dict):
             gate.latency["verdict_ready_ns"] = time.time_ns()
             gate.latency["provider_label"] = label
+            gate.latency["cohort"] = _cohort(provider)
             refresh_segments(gate.latency)
         # Status first, then the pending flag: a ship racing this sees either pending or the final status.
         gate.verdict_pending = False
@@ -445,7 +455,7 @@ def _finish(
     verdict_ready_ns = time.time_ns()
     latency = {
         # QA (3 Dec 2026): the live Gemini service labelled its gates "local-scripted-fake".
-        "cohort": "gemini-text" if llm_mode_is_gemini() else "local-scripted-fake",
+        "cohort": _cohort(provider),
         "provider_label": label,
         "live_gemini": False,
         "t0_ci_trigger_ns": t0_client_ns,
@@ -1460,6 +1470,7 @@ def _speak(
     speaker: str | None = None,
 ) -> dict:
     session = store.get_session(session_id)
+    store.touch(session)
     if session is None:
         return {"accepted": False, "fail_closed": True, "reason": "unknown session"}
     gate = store.get_gate(session.gate_id)
@@ -1676,6 +1687,7 @@ def silence_starts_on() -> str:
 
 def prompt_spoken(session_id: str) -> dict:
     """The phone finished speaking the prompt. Start the silence countdown once. Silence still holds."""
+    store.touch(store.get_session(session_id))
     session = store.get_session(session_id)
     if session is None:
         return {"ok": False, "reason": "unknown session"}
@@ -1694,6 +1706,7 @@ def prompt_spoken(session_id: str) -> dict:
 
 def stop_speaking(session_id: str, client_ts_ns: int | None = None) -> dict:
     """The person tapped to stop the phone talking. Record a mark only. The session stays open; nothing is cancelled."""
+    store.touch(store.get_session(session_id))
     session = store.get_session(session_id)
     if session is None:
         return {"ok": False, "reason": "unknown session"}
@@ -1714,6 +1727,7 @@ def stop_speaking(session_id: str, client_ts_ns: int | None = None) -> dict:
 
 
 def alert_ack(session_id: str, client_ts_ns: int) -> dict:
+    store.touch(store.get_session(session_id))
     session = store.get_session(session_id)
     if session is None:
         return {"ok": False}
@@ -2263,6 +2277,7 @@ def sandbox_events(gate_id: str, run_id: str, events: list[dict]) -> dict:
 
 
 def _sandbox_rearm(gate: Gate, prompt: str) -> None:
+    store.touch(store.get_session(gate.session_id) if gate.session_id else None)
     session = store.get_session(gate.session_id) if gate.session_id else None
     if session is None or session.state == "closed":
         return
@@ -2425,6 +2440,7 @@ def readback_digits(gate: Gate) -> str:
 
 
 def readback(session_id: str, digits: str | None, mode: str = "spoken") -> dict:
+    store.touch(store.get_session(session_id))
     session = store.get_session(session_id)
     if session is None:
         return {"ok": False, "status_code": 404, "reason": "unknown session"}

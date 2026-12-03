@@ -18,11 +18,14 @@ def _open(client):
 
 def _age(session_id, seconds):
     session = store.get_session(session_id)
-    session.opened_at = time.monotonic() - seconds
+    session.last_activity = time.monotonic() - seconds
 
 
-def test_unanswered_gate_closes_after_the_ring_timeout(client, monkeypatch):
-    monkeypatch.setenv("SHIPGATE_SILENCE_STARTS_ON", "spoken")
+def _sha(opened):
+    return opened["gate"]["artefact_sha256"]
+
+
+def test_unanswered_gate_closes_after_the_ring_timeout(client):
     opened = _open(client)
     sid = opened["session_id"]
     store.apply_due_ring()
@@ -36,18 +39,53 @@ def test_unanswered_gate_closes_after_the_ring_timeout(client, monkeypatch):
     assert any(e["kind"] == "voice.silence" and e["payload"].get("source") == "ring_timeout" for e in gate["audit_events"])
 
 
-def test_a_gate_with_a_decision_is_left_alone(client, monkeypatch):
-    monkeypatch.setenv("SHIPGATE_SILENCE_STARTS_ON", "spoken")
+def test_abandoned_after_a_not_understood_answer_also_closes(client):
+    """Review round 2: an unrecognised utterance cleared the silence deadline and left a decision, so the
+    old rule (no decisions, prompt never spoken) never fired and the gate rang forever."""
     opened = _open(client)
     sid = opened["session_id"]
-    client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "hold", "artefact_sha256": opened["gate"]["artefact_sha256"]})
+    client.post(f"/api/v1/voice/{sid}/prompt-spoken")
+    client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "banana purple", "artefact_sha256": _sha(opened)})
+    session = store.get_session(sid)
+    _age(sid, 10_000)
+    if session.deadline is not None:
+        session.deadline = time.monotonic() - 1  # the silence countdown ran out meanwhile
+    store.apply_due_silence()
+    store.apply_due_ring()
+    assert store.get_session(sid).state == "closed", "one of the two watchers must close an abandoned call"
+
+
+def test_any_sign_of_life_restarts_the_clock(client):
+    """Review round 2: the clock counted from gate open, so a pickup at 4:50 was cut off at 5:00."""
+    opened = _open(client)
+    sid = opened["session_id"]
+    _age(sid, 290)
+    client.post(f"/api/v1/voice/{sid}/stop-speaking", json={})
+    store.apply_due_ring()
+    assert store.get_session(sid).state == "awaiting_decision"
+    assert time.monotonic() - store.get_session(sid).last_activity < 5
+
+
+def test_a_held_call_left_idle_closes_but_stays_held(client):
+    opened = _open(client)
+    sid = opened["session_id"]
+    client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "hold", "artefact_sha256": _sha(opened)})
     _age(sid, 10_000)
     store.apply_due_ring()
-    assert store.get_session(sid).state != "closed"
+    gate = client.get(f"/api/v1/gates/{opened['gate_id']}").json()
+    assert gate["status"] == "held" and gate["decision"] == "hold"
 
 
-def test_a_reason_doubles_the_wait(client, monkeypatch):
-    monkeypatch.setenv("SHIPGATE_SILENCE_STARTS_ON", "spoken")
+def test_a_running_sandbox_is_left_alone(client):
+    opened = _open(client)
+    sid = opened["session_id"]
+    store.get_gate(opened["gate_id"]).sandbox = {"state": "running"}
+    _age(sid, 10_000)
+    store.apply_due_ring()
+    assert store.get_session(sid).state == "awaiting_decision"
+
+
+def test_a_reason_doubles_the_wait(client):
     opened = _open(client)
     sid = opened["session_id"]
     store.get_session(sid).review = {"verdict": "ask_follow_up"}
@@ -67,5 +105,5 @@ def test_latency_cohort_names_the_real_model(client, monkeypatch):
     monkeypatch.setattr(engine, "llm_mode_is_gemini", lambda: True)
     gate = _open(client)["gate"]
     assert gate["latency"]["cohort"] == "gemini-text"
-    monkeypatch.setattr(engine, "llm_mode_is_gemini", lambda: False)
-    assert _open(client)["gate"]["latency"]["cohort"] == "local-scripted-fake"
+    monkeypatch.setattr(llm, "investigate", lambda t, d: (_ for _ in ()).throw(llm.ModelFailed("boom")))
+    assert _open(client)["gate"]["latency"]["cohort"] == "gemini-failed", "a failed call is not gemini-text"

@@ -541,6 +541,7 @@ class LiveRelay:
             await self.send_json({"type": "error", "text": "unknown session. Gate stays held."})
             return
         self.gate_id = session.gate_id
+        store.touch(session)  # a Live pickup is a sign of life: the ring timer restarts
         if _STATE["started"] >= max_sessions():
             await self.send_json({"type": "error", "code": "cap", "text": "Live session cap reached. Gate stays held."})
             self._audit("live.refused", {"reason": "session cap", "cap": max_sessions()})

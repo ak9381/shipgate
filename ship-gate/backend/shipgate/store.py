@@ -78,8 +78,10 @@ class Session:
     # True while the first prompt waits to be spoken. The silence countdown starts on prompt_spoken.
     silence_pending: bool = False
     decisions: list = field(default_factory=list)
-    # When the session opened (monotonic). An unanswered call closes after SHIPGATE_RING_TIMEOUT_S.
+    # When the session opened, and the last sign of life on it (monotonic). An idle call closes after
+    # SHIPGATE_RING_TIMEOUT_S counted from the last sign of life, not from the open (review, 3 Dec 2026).
     opened_at: float = field(default_factory=time.monotonic)
+    last_activity: float = field(default_factory=time.monotonic)
     clock_samples: list = field(default_factory=list)
     clock_offset_ns: int = 0
     review: dict = field(default_factory=dict)
@@ -309,26 +311,32 @@ class Store:
         for session_id in due:
             self.apply_silence(session_id, source="timeout")
 
-    def apply_due_ring(self) -> None:
-        """An unanswered call stops ringing (QA, 3 Dec 2026: two live gates rang for over an hour).
+    def touch(self, session: Session | None) -> None:
+        """A sign of life on this call (an utterance, the prompt spoken, a Live session, a re-arm)."""
+        if session is not None:
+            session.last_activity = time.monotonic()
 
-        A session whose prompt was never spoken (so no silence countdown) and that has no decision closes to
-        held after SHIPGATE_RING_TIMEOUT_S (300 s), or twice that once a reason was given. Nothing ships."""
+    def apply_due_ring(self) -> None:
+        """An idle call stops ringing (QA, 3 Dec 2026: two live gates rang for over an hour).
+
+        A session waiting for a decision with no silence countdown running closes to held after
+        SHIPGATE_RING_TIMEOUT_S (300 s) without a sign of life, twice that once a reason was given.
+        A gate whose sandbox is still running is left alone. Nothing ships."""
         try:
             limit = max(30.0, float(os.environ.get("SHIPGATE_RING_TIMEOUT_S", "300")))
         except ValueError:
             limit = 300.0
         now = time.monotonic()
         with self._lock:
-            due = [
-                session.id
-                for session in self.sessions.values()
-                if session.state == "awaiting_decision"
-                and session.silence_pending
-                and not session.silence_consumed
-                and not session.decisions
-                and now - session.opened_at >= (limit * 2 if session.review else limit)
-            ]
+            due = []
+            for session in self.sessions.values():
+                if session.state != "awaiting_decision" or session.deadline is not None or session.silence_consumed:
+                    continue
+                gate = self.gates.get(session.gate_id)
+                if gate is not None and (getattr(gate, "sandbox", None) or {}).get("state") == "running":
+                    continue
+                if now - session.last_activity >= (limit * 2 if session.review else limit):
+                    due.append(session.id)
         for session_id in due:
             self.apply_silence(session_id, source="ring_timeout")
 
