@@ -45,8 +45,8 @@ def test_warmup_makes_one_small_call(seen):
     assert llm.warm_up() is True
     assert len(seen) == 1
     cfg = seen[0]["config"]
-    assert cfg["thinking_config"]["thinking_level"] == "minimal"
-    assert cfg["max_output_tokens"] <= 256
+    assert cfg["thinking_config"]["thinking_level"] == "low"
+    assert cfg["max_output_tokens"] <= 1024
 
 
 def test_warmup_counts_against_the_cap(seen, monkeypatch):

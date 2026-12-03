@@ -210,13 +210,16 @@ def generate_config(kind: str = "investigator") -> dict:
     every call and Vertex answered 504. Low thinking fixed that; the warm gate
     then took 4-8 s, most of it the investigator writing a long report, and a
     one-word reviewer turn took 2-3.4 s. So the investigator gets low thinking
-    and an output cap, and the reviewer gets minimal thinking and a tiny cap.
+    and an output cap, and the reviewer gets low thinking and a small cap (minimal was refused).
     SHIPGATE_GEMINI_THINKING and SHIPGATE_REVIEW_THINKING change the levels.
     """
     if kind == "reviewer":
         return {
-            "thinking_config": {"thinking_level": _level("SHIPGATE_REVIEW_THINKING", "minimal")},
-            "max_output_tokens": 256,
+            # "minimal" was refused by gemini-3.8-flash on 3 Dec 2026 (ClientError, every reviewer call
+            # failed closed). Low is the lightest level the model accepted.
+            "thinking_config": {"thinking_level": _level("SHIPGATE_REVIEW_THINKING", "low")},
+            # Thinking tokens can count toward the cap; a tight cap could leave no room for the word.
+            "max_output_tokens": 1024,
         }
     return {
         "thinking_config": {"thinking_level": _level("SHIPGATE_GEMINI_THINKING", "low")},

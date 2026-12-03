@@ -7,7 +7,7 @@ reviewer turn took 2.0 to 3.4 s to return one word. Each call also built a
 new client (new connection and auth).
 
 Now: the investigator asks for a verdict line plus at most three cited lines
-with an output cap; the reviewer uses minimal thinking and a tiny cap; the
+with an output cap; the reviewer uses low thinking (minimal was refused live) and a cap; the
 client is built once per settings and reused. Both levels can be changed by
 env var without a deploy of new code. Nothing here dials Google.
 """
@@ -49,19 +49,19 @@ def seen(monkeypatch):
     return calls, built
 
 
-def test_reviewer_uses_minimal_thinking_and_a_small_cap(seen):
+def test_reviewer_uses_low_thinking_and_a_small_cap(seen):
     calls, _ = seen
     reviewer.gemini_review("I diffed install.js against the last version", {"package": "esbuild"})
     cfg = calls[0]["config"]
-    assert cfg["thinking_config"]["thinking_level"] == "minimal"
-    assert 0 < cfg["max_output_tokens"] <= 256
+    assert cfg["thinking_config"]["thinking_level"] == "low"  # minimal was refused by the live model
+    assert 0 < cfg["max_output_tokens"] <= 1024
 
 
 def test_reviewer_thinking_can_be_raised_by_env(seen, monkeypatch):
     calls, _ = seen
-    monkeypatch.setenv("SHIPGATE_REVIEW_THINKING", "low")
+    monkeypatch.setenv("SHIPGATE_REVIEW_THINKING", "medium")
     reviewer.gemini_review("I diffed install.js against the last version", {"package": "esbuild"})
-    assert calls[0]["config"]["thinking_config"]["thinking_level"] == "low"
+    assert calls[0]["config"]["thinking_config"]["thinking_level"] == "medium"
 
 
 def test_investigator_is_capped_and_asks_for_a_short_cited_verdict(seen):
