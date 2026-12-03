@@ -131,3 +131,17 @@ def test_fake_llm_stays_synchronous_by_default(client, monkeypatch):
     monkeypatch.delenv("SHIPGATE_ASYNC_VERDICT", raising=False)
     gate = _open(client)
     assert gate["verdict_pending"] is False
+
+
+def test_background_verdict_gets_a_longer_deadline(monkeypatch):
+    """The first call on a fresh instance took 18-19 s (3 Dec 2026). In the background nobody waits on it,
+    so it gets SHIPGATE_VERDICT_TIMEOUT_MS (default 45 s) instead of failing closed at 20 s."""
+    monkeypatch.delenv("SHIPGATE_VERDICT_TIMEOUT_MS", raising=False)
+    monkeypatch.delenv("SHIPGATE_GEMINI_TIMEOUT_MS", raising=False)
+    seen = []
+    monkeypatch.setattr(llm, "investigate", lambda text, draft: seen.append(llm.timeout_options()["http_options"]["timeout"]) or {"text": draft, "provider": "gemini", "label": "gemini", "live_gemini": False})
+    engine._investigate("[E1:1] x", "Verdict: hold [E1:1]")
+    with llm.background_deadline():
+        engine._investigate("[E1:1] x", "Verdict: hold [E1:1]")
+    engine._investigate("[E1:1] x", "Verdict: hold [E1:1]")
+    assert seen == [20000, 45000, 20000]

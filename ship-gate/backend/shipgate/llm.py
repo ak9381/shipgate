@@ -27,8 +27,26 @@ class ModelFailed(RuntimeError):
     """The model call was made and failed (timeout, 403, quota, bad reply). The gate holds."""
 
 
+_BACKGROUND = __import__("contextvars").ContextVar("shipgate_background_deadline", default=False)
+
+
 def request_timeout_ms() -> int:
+    """20 s for calls someone waits on; SHIPGATE_VERDICT_TIMEOUT_MS (45 s) inside background_deadline()."""
+    if _BACKGROUND.get():
+        return _limit("SHIPGATE_VERDICT_TIMEOUT_MS", 45000)
     return _limit("SHIPGATE_GEMINI_TIMEOUT_MS", 20000)
+
+
+class background_deadline:
+    """Use the longer deadline for calls nobody is waiting on (the background verdict)."""
+
+    def __enter__(self):
+        self._token = _BACKGROUND.set(True)
+        return self
+
+    def __exit__(self, *exc):
+        _BACKGROUND.reset(self._token)
+        return False
 
 
 def make_client(**options):

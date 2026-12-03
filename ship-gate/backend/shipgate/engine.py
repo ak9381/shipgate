@@ -275,7 +275,8 @@ def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     """The background verdict lands. It can only tighten: block blocks, a failure holds."""
     from shipgate.policy_floor import suggested_route, tighten_route
 
-    verdict, provider, label, live, failed = _investigate(text, draft)
+    with llm.background_deadline():
+        verdict, provider, label, live, failed = _investigate(text, draft)
     route = tighten_route(floor, suggested_route(verdict))
     ok, problems = evidence.validate_citations(text, verdict)
     if not ok:
