@@ -336,6 +336,7 @@ def ci_findings(body: dict) -> list:
 # ---------------------------------------------------------------- changed files sent from CI (B6, B13)
 
 MAX_CHANGES = 8
+MAX_SURFACE_CHANGES = 24  # page and workflow baselines, counted apart from config and content
 MAX_CHANGE_BYTES = 256 * 1024
 _CHANGE_PATH = re.compile(r"[A-Za-z0-9_.-][A-Za-z0-9_./-]{0,199}")
 _CHANGE_TEXT_FIELDS = ("new", "last_good", "reader", "rollout")
@@ -348,14 +349,15 @@ class InvalidChanges(ValueError):
 def validate_changes(raw: object) -> list[dict]:
     """The webhook's `changes` list. Raises InvalidChanges, and the route refuses the webhook (fail closed).
 
-    Each item: {path, kind: "config"|"content", new, last_good?, reader?, rollout?}. Texts are capped.
+    Each item: {path, kind: "config"|"content"|"page"|"workflow", new, last_good?, reader?, rollout?}.
+    Texts are capped. A page or workflow item is only a baseline: its last good copy from the base branch.
     """
     if raw is None or raw == []:
         return []
     if not isinstance(raw, list):
         raise InvalidChanges("changes is not a list")
-    if len(raw) > MAX_CHANGES:
-        raise InvalidChanges(f"more than {MAX_CHANGES} changed files")
+    if len(raw) > MAX_CHANGES + MAX_SURFACE_CHANGES:
+        raise InvalidChanges(f"more than {MAX_CHANGES + MAX_SURFACE_CHANGES} changed files")
     out = []
     for item in raw:
         if not isinstance(item, dict):
@@ -364,8 +366,8 @@ def validate_changes(raw: object) -> list[dict]:
         if not isinstance(path, str) or not _CHANGE_PATH.fullmatch(path) or ".." in path.split("/") or path.startswith("/"):
             raise InvalidChanges("a changed file path is not a plain repo path")
         kind = item.get("kind")
-        if kind not in {"config", "content"}:
-            raise InvalidChanges(f"{path}: kind must be config or content")
+        if kind not in {"config", "content", "page", "workflow"}:
+            raise InvalidChanges(f"{path}: kind must be config, content, page or workflow")
         texts = {}
         for key in _CHANGE_TEXT_FIELDS:
             value = item.get(key)
@@ -380,6 +382,10 @@ def validate_changes(raw: object) -> list[dict]:
         if texts["new"] is None:
             raise InvalidChanges(f"{path}: the new file text is missing")
         out.append({"path": path, "kind": kind, **texts})
+    if sum(1 for item in out if item["kind"] in {"config", "content"}) > MAX_CHANGES:
+        raise InvalidChanges(f"more than {MAX_CHANGES} changed config or content files")
+    if sum(1 for item in out if item["kind"] in SURFACE_KINDS) > MAX_SURFACE_CHANGES:
+        raise InvalidChanges(f"more than {MAX_SURFACE_CHANGES} page or workflow files")
     return out
 
 
@@ -414,6 +420,7 @@ def ci_change_checks(changes: list[dict], artefact_texts: dict[str, str] | None 
     if policy is None:
         policy = load_policy()
     checks: list[dict] = []
+    changes = [change for change in changes if change.get("kind") in {"config", "content"}]
     for change in changes:
         path, kind = change["path"], change["kind"]
         inside = _artefact_copy(artefact_texts, path)
@@ -440,4 +447,168 @@ def ci_change_checks(changes: list[dict], artefact_texts: dict[str, str] | None 
                 headline = str(item.get("headline") or item.get("reason") or "")
     kinds = {change["kind"] for change in changes}
     kind = "content" if "content" in kinds else "config" if kinds else ""
+    return {"checks": checks, "findings": findings, "headline": headline, "kind": kind}
+
+
+# ---------------------------------------------------------------- pages and workflows inside a CI tarball
+
+SURFACE_KINDS = {"page", "workflow"}
+PAGE_SUFFIXES = (".html", ".htm", ".tsx", ".jsx")
+MAX_PAGE_FILES = 40
+MAX_WORKFLOW_FILES = 16
+_PINNED_VERSION = re.compile(r"[@/]v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?(?:/|$)")
+_WRITE_ALL = re.compile(r"(?m)^\s*permissions:\s*['\"]?(write-all|\*)['\"]?\s*$")
+_PR_TARGET = re.compile(r"\bpull_request_target\b")
+
+
+def _key(path: str) -> str:
+    # The tar reader strips leading dots and slashes (".github" reads as "github"), so match on that form.
+    return str(path).lstrip("./")
+
+
+def is_artefact_workflow(path: str) -> bool:
+    key = _key(path)
+    if not key.endswith((".yml", ".yaml")):
+        return False
+    head, _, name = key.rpartition("/")
+    return bool(name) and (head == "github/workflows" or head.endswith("/.github/workflows"))
+
+
+def is_artefact_page(path: str) -> bool:
+    key = _key(path).lower()
+    return key.endswith(PAGE_SUFFIXES) and "node_modules/" not in key
+
+
+def _baseline_for(path: str, changes: list[dict]) -> dict | None:
+    key = _key(path)
+    for change in changes:
+        wanted = _key(change.get("path") or "")
+        if wanted and (key == wanted or key.endswith("/" + wanted) or key.endswith("/." + wanted)):
+            return change
+    return None
+
+
+def _code(text: str) -> str:
+    """Workflow text without YAML comments, so a comment that names a trigger is not the trigger."""
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
+
+def workflow_issues(text: str) -> dict[str, str]:
+    """{issue key: plain phrase} for one workflow file. The keys let a base copy cancel what it already had."""
+    from shipgate.preinstall import CALLS_NETWORK, READS_SECRET, SELF_HOSTED, SHA_PIN, workflow_uses
+
+    code = _code(text)
+    found: dict[str, str] = {}
+    if _PR_TARGET.search(code):
+        found["pull_request_target"] = "to run on pull_request_target"
+    unpinned = [uses for uses in workflow_uses(code) if not uses.startswith(("./", "docker://")) and not SHA_PIN.search(uses)]
+    # Action names come from the file, so they are keys only and never spoken.
+    for uses in unpinned:
+        found[f"tag:{uses}"] = "with actions not pinned to a commit"
+    if _WRITE_ALL.search(code):
+        found["write-all"] = "with a write-all token"
+    if SELF_HOSTED.search(code):
+        found["self-hosted"] = "on a self-hosted runner"
+    if READS_SECRET.search(code) and CALLS_NETWORK.search(code.replace("${{", "")):
+        found["secrets-out"] = "so it reads secrets and calls the network"
+    return found
+
+
+def _workflow_check(path: str, text: str, baseline: dict | None) -> dict:
+    name = _safe(path.rsplit("/", 1)[-1], "workflow")
+    issues = workflow_issues(text)
+    new_file = baseline is not None and baseline.get("last_good") is None
+    if baseline is not None and baseline.get("last_good") is not None:
+        before = workflow_issues(baseline["last_good"])
+        issues = {key: phrase for key, phrase in issues.items() if key not in before}
+    if not issues:
+        if new_file:
+            return _check("e3", "workflow pins", "hold", f"It adds a new workflow file, {name}.")
+        return _check("e3", "workflow pins", "allow", f"Workflow {name} adds no unpinned action, broad token or pull_request_target.")
+    phrases = list(dict.fromkeys(issues.values()))
+    if len(phrases) > 1:
+        sentence = ", ".join(phrases[:-1]) + " and " + phrases[-1]
+    else:
+        sentence = phrases[0]
+    verb = "adds" if new_file else "changes"
+    decision = "block" if "pull_request_target" in issues else "hold"
+    return _check("e3", "workflow pins", decision, f"It {verb} workflow {name} {sentence}.")
+
+
+def _page_check(text: str, baseline: dict | None) -> dict:
+    scripts = script_hosts(text)
+    if baseline is not None and baseline.get("last_good") is not None:
+        before = {(item["src"], item["integrity"]) for item in script_hosts(baseline["last_good"])}
+        scripts = [item for item in scripts if (item["src"], item["integrity"]) not in before]
+    for item in scripts:
+        if item["integrity"]:
+            continue
+        host = _safe(item["host"], "a third-party host")
+        if _PINNED_VERSION.search(urlparse(item["src"]).path or ""):
+            reason = f"It adds a script from {host} with no integrity hash."
+        else:
+            reason = f"It adds a script from a third-party host that is not pinned: {host}."
+        return _check("e15", "external scripts", "hold", reason, scripts=scripts)
+    if scripts:
+        return _check("e15", "external scripts", "allow", "Added third-party scripts carry an integrity hash.", scripts=scripts)
+    return _check("e15", "external scripts", "allow", "No third-party script is added.")
+
+
+def artefact_surface_checks(paths: list[str], texts: dict[str, str], read, changes: list[dict]) -> dict:
+    """e15 on page files and e3 on workflow files inside a CI tarball. Returns {checks, findings, headline, kind}.
+
+    paths: every file in the artefact. texts: the ones the scan already decoded. read(path) -> (bytes|None, problem)
+    for the rest. changes: page/workflow baselines ({path, kind, new, last_good}). Without a baseline, every
+    risky pattern present counts (fail closed). With one, only what the change adds counts. A baseline whose
+    `new` text is not the copy inside the artefact blocks. Unreadable or too many files hold. Nothing runs.
+    """
+    from shipgate.models import Finding
+
+    baselines = [change for change in changes or [] if change.get("kind") in SURFACE_KINDS]
+    pages = [path for path in paths if is_artefact_page(path)]
+    flows = [path for path in paths if is_artefact_workflow(path)]
+    checks: list[dict] = []
+
+    def text_of(path: str) -> str | None:
+        if path in texts:
+            return texts[path]
+        data, _problem = read(path)
+        if data is None or len(data) > MAX_CHANGE_BYTES:
+            return None
+        return data.decode("utf-8", "replace").replace("\r\n", "\n")
+
+    for number, name, kind, group, cap, run in (
+        ("e15", "external scripts", "page", pages, MAX_PAGE_FILES, lambda path, text, base: _page_check(text, base)),
+        ("e3", "workflow pins", "workflow", flows, MAX_WORKFLOW_FILES, _workflow_check),
+    ):
+        if len(group) > cap:
+            item = _check(number, name, "hold", f"The artefact has {len(group)} {kind} files, over the {cap} the gate reads; fail closed.")
+            item.update(file="", source="ci", kind=kind)
+            checks.append(item)
+            continue
+        for path in group:
+            base = _baseline_for(path, [change for change in baselines if change["kind"] == kind])
+            text = text_of(path)
+            if text is None:
+                item = _check(number, name, "hold", f"The {kind} file {_safe(path.rsplit('/', 1)[-1], kind)} could not be read; fail closed.")
+            elif base is not None and base.get("new") is not None and base["new"].replace("\r\n", "\n") != text:
+                item = _check(number, name, "block", f"The {kind} file sent for checking is not the one inside the artefact; fail closed.")
+            else:
+                item = run(path, text, base)
+            item.update(file=path, source="ci", kind=kind)
+            checks.append(item)
+    findings = [
+        Finding(f"preinstall-{item['id']}", "block" if item["decision"] == "block" else "high", item["reason"], item["name"], file_path=item["file"])
+        for item in checks
+        if item["decision"] != "allow"
+    ]
+    headline = ""
+    for wanted in ("block", "hold"):
+        for item in checks:
+            if item["decision"] == wanted and not headline:
+                headline = item["reason"]
+    risky = {item["kind"] for item in checks if item["decision"] != "allow"}
+    kind = "workflow" if "workflow" in risky else "web-script" if "page" in risky else ""
+    for item in checks:
+        item.pop("kind", None)
     return {"checks": checks, "findings": findings, "headline": headline, "kind": kind}

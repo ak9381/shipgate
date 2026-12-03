@@ -1766,7 +1766,9 @@ async function callTool(path) {
     const sha = b.artefact_sha256 || "";
     if (sha) showReceipt("bound", { said: state.boundSha, now: sha });
     const pct = b.rollout && typeof b.rollout.percent === "number" ? b.rollout.percent : null;
-    const line = pct != null ? `Rollout started at ${pct}%.` : "Rollout started.";
+    // A widen moves an existing rollout; a ship starts one.
+    const verb = path === "widen" ? "Widened to" : "Rollout started at";
+    const line = pct != null ? `${verb} ${pct}%.` : (path === "widen" ? "Widened." : "Rollout started.");
     setSub(line);
     speakThenListen(line, { listen: false, caption: copy("bound") });
     return;

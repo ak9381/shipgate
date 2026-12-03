@@ -75,6 +75,8 @@ manifest's sha256, and the job log prints the image digest it pins.
 | `config-files` | no | changed config files to shape-check against `base-ref` |
 | `content-files`, `content-reader`, `content-rollout` | no | changed content files, the reader manifest, the rollout plan |
 | `base-ref` | no | git ref with the last good version (default `origin/main`; needs `fetch-depth: 0`) |
+
+Page files (`.html`, `.htm`, `.tsx`, `.jsx`) and `.github/workflows/*.yml` inside a tarball artefact are read by the gate itself: a third-party script with no integrity hash (e15), or a workflow with `pull_request_target`, actions not pinned to a commit SHA, a `write-all` token, a self-hosted runner or secrets sent to the network (e3). The step sends each file's copy from `base-ref` so only what the release adds counts. With no base copy, every such pattern counts. Pack `.github/workflows/` into the artefact if you want workflows checked.
 | `tamper-test-seconds` | no | TEST: pause before the ship call (default 0, off) |
 | `tamper-test-flip-bit` | no | TEST: change one bit of the local artefact before the ship call; the gate must answer 409 (default false) |
 

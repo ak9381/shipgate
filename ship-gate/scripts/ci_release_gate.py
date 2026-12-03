@@ -300,6 +300,56 @@ def collect_changes(config_files: str, content_files: str, reader: str, rollout:
     return out
 
 
+SURFACE_MAX_FILES = 24  # the gate's MAX_SURFACE_CHANGES
+PAGE_SUFFIXES = (".html", ".htm", ".tsx", ".jsx")
+
+
+def surface_baselines(blob: bytes, base_ref: str, cwd: str = ".") -> list[dict]:
+    """Base-branch copies of the page and workflow files inside a tarball artefact, as `changes` items.
+
+    The gate reads these files from the artefact itself (e15 page scripts, e3 workflows). With a base copy
+    it counts only what the release adds; without one it counts every risky pattern (fail closed), so
+    anything unsure here is simply left out. A member maps to a repo path only when the checkout holds
+    the same bytes there (with or without the artefact's top folder, e.g. package/). last_good is None when
+    the file is new at base_ref. Over the cap, nothing is sent.
+    """
+    if not base_ref:
+        return []
+    root = Path(cwd).resolve()
+    out = []
+    try:
+        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:*") as tar:
+            for member in tar.getmembers():
+                name = member.name.replace("\\", "/")
+                while name.startswith("./"):
+                    name = name[2:]
+                lower = name.lower()
+                page = lower.endswith(PAGE_SUFFIXES) and "node_modules/" not in lower
+                head = name.rpartition("/")[0]
+                flow = lower.endswith((".yml", ".yaml")) and (head == ".github/workflows" or head.endswith("/.github/workflows"))
+                if not member.isfile() or not (page or flow) or member.size > CHANGE_MAX_BYTES:
+                    continue
+                handle = tar.extractfile(member)
+                data = handle.read(CHANGE_MAX_BYTES + 1) if handle else b""
+                for rel in (name, name.partition("/")[2]):
+                    if not rel or rel.startswith("/") or ".." in rel.split("/"):
+                        continue
+                    path = (root / rel).resolve()
+                    if root in path.parents and path.is_file() and path.read_bytes() == data:
+                        out.append(
+                            {
+                                "path": rel,
+                                "kind": "workflow" if flow else "page",
+                                "new": data.decode("utf-8", "replace"),
+                                "last_good": git_show(base_ref, rel, cwd),
+                            }
+                        )
+                        break
+    except (tarfile.TarError, OSError, EOFError):
+        return []
+    return out if len(out) <= SURFACE_MAX_FILES else []
+
+
 def team_headers() -> dict:
     """X-Shipgate-Team when SHIPGATE_TEAM_ID names a per-team key. The key itself is never sent."""
     team = os.environ.get("SHIPGATE_TEAM_ID", "").strip()
@@ -474,6 +524,9 @@ def main() -> int:
     except ValueError as exc:
         print(f"fail closed: {exc}")
         return 1
+    if custom:
+        # Pages and workflows inside the artefact: send their base-branch copies so the gate counts only what is added.
+        changes += surface_baselines(blob, args.base_ref)
     for change in changes:
         print(f"{change['kind']} file {change['path']}: last good from {args.base_ref}" if change["last_good"] is not None else f"{change['kind']} file {change['path']}: no last good version at {args.base_ref}")
     raw = json.dumps(

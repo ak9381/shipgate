@@ -1026,6 +1026,17 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
     changed = ci_change_checks(body.get("changes") or [], scanned.texts) if body.get("changes") else None
     if changed:
         findings.extend(changed["findings"])
+    # Page scripts (e15) and workflows (e3) inside the artefact, against any base-branch copy sent.
+    from shipgate.change_checks import artefact_surface_checks
+
+    surfaces = artefact_surface_checks(
+        [item.path for item in scanned.files],
+        scanned.texts,
+        lambda path: scan.read_member(raw, path, scan.PER_FILE_MAX),
+        body.get("changes") or [],
+    )
+    findings.extend(surfaces["findings"])
+    headline = _first_headline(changed, surfaces)
     if decoded.get("flagged"):
         findings.append(
             Finding(
@@ -1067,7 +1078,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         t0_server_ns=t0_server,
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
-        signals={"headline": changed["headline"]} if changed and changed["headline"] else None,
+        signals={"headline": headline} if headline else None,
     )
     if deps.changes or deps.findings:
         from shipgate.change_kinds import incident_class
@@ -1085,10 +1096,25 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
     if changed:
         _attach_change_checks(gate, changed)
         _publish_gate(gate)
+    if surfaces["checks"]:
+        _attach_change_checks(gate, surfaces)
+        if headline:
+            gate.headline = headline
+        _publish_gate(gate)
     _note_run_url(gate, body)
     if body.get("sandbox_expected"):
         sandbox_expect(gate, body.get("sandbox_timeout_s"))
     return public_gate(gate)
+
+
+def _first_headline(*results: dict | None) -> str:
+    """The spoken headline: the first block across the checks, else the first hold."""
+    for wanted in ("block", "hold"):
+        for result in results:
+            for item in (result or {}).get("checks") or []:
+                if item.get("decision") == wanted:
+                    return str(item.get("headline") or item.get("reason") or "")
+    return ""
 
 
 def parse_intent(text: str) -> tuple[str, str]:
