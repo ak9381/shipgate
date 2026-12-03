@@ -1825,6 +1825,16 @@ def silence_transition(session_id: str, source: str) -> dict | None:
         effect = "held"
     session.state = "closed"
     session.prompt = "Silence took the safe route."
+    if source == "ring_timeout":
+        # QA round 3: a call closed for being idle is not 'silence after the call began'. Say what happened.
+        held_by_person = _hold_after_go(session) or any(
+            d.get("intent") == "hold" and d.get("accepted", True) for d in session.decisions[-1:]
+        )
+        if held_by_person:
+            effect = "hold_expired"
+            session.prompt = "The hold timed out. Nothing shipped."
+        else:
+            session.prompt = "No one answered. Nothing shipped."
     _stamp(gate, "silence_recorded_ns")
     _save_replay(gate, session, "silence", "(silence)", "silence", gate.announced_sha256, True)
     store.append_event(gate.id, "voice.silence", {"source": source, "effect": effect}, _now())

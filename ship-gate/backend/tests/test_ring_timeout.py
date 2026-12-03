@@ -107,3 +107,21 @@ def test_latency_cohort_names_the_real_model(client, monkeypatch):
     assert gate["latency"]["cohort"] == "gemini-text"
     monkeypatch.setattr(llm, "investigate", lambda t, d: (_ for _ in ()).throw(llm.ModelFailed("boom")))
     assert _open(client)["gate"]["latency"]["cohort"] == "gemini-failed", "a failed call is not gemini-text"
+
+
+def test_ring_timeout_says_what_happened(client):
+    opened = _open(client)
+    sid = opened["session_id"]
+    client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "hold", "artefact_sha256": _sha(opened)})
+    _age(sid, 10_000)
+    store.apply_due_ring()
+    gate = client.get(f"/api/v1/gates/{opened['gate_id']}").json()
+    event = [e for e in gate["audit_events"] if e["kind"] == "voice.silence"][-1]
+    assert event["payload"] == {"source": "ring_timeout", "effect": "hold_expired"}
+    assert store.get_session(sid).prompt == "The hold timed out. Nothing shipped."
+    assert gate["status"] == "held"
+
+    other = _open(client)
+    _age(other["session_id"], 10_000)
+    store.apply_due_ring()
+    assert store.get_session(other["session_id"]).prompt == "No one answered. Nothing shipped."
