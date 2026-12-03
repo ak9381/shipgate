@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { readJson } from "./api";
 import { clock, flapFor, sinkLine, stateLine, usd, type Gate } from "./derive";
+import { cohortMix, heldSummary } from "./cohorts";
 import type { Timeline } from "./types";
 
 type Meter = { per_decision?: { usd: number | null; n: number; read_on?: string; source?: string } };
@@ -100,6 +101,8 @@ export function JudgesView({
   const ci = latestCi(gates);
   const target = ci ?? selected ?? latest;
   const targetWord = ci ? "CI gate" : selected ? "this release" : "latest release";
+  /* "the CI gate", "this release", "the latest release": never "the this release". */
+  const targetPhrase = selected && !ci ? targetWord : `the ${targetWord}`;
   const [verify, setVerify] = useState<Verify | null>(null);
   const [exported, setExported] = useState<Exported | null>(null);
 
@@ -128,10 +131,12 @@ export function JudgesView({
     };
   }, [target?.id]);
 
-  /* Voice latency is only the Gemini Live turn time (end of speech to first audio). "main" is held to verdict. */
+  /* Voice latency is only the Gemini Live turn time (end of speech to first audio). Held to verdict reads the
+     same numbers as the Latency page (every source, split by cohort) and is never voice latency. */
   const live = timeline?.live_turns;
   const voice = live && live.n > 0 && live.median_ms != null ? live : null;
-  const main = timeline?.main && timeline.main.n > 0 && timeline.main.median_ms != null ? timeline.main : null;
+  const held = heldSummary(timeline, gates);
+  const main = held.n > 0 && held.median_ms != null ? held : null;
   const link = runLink(ci);
   const ciStatus: Status = ci && voice ? "shown" : ci || voice ? "partly" : "not yet";
 
@@ -201,10 +206,13 @@ export function JudgesView({
           {main ? (
             <>
               median {Math.round(main.median_ms ?? 0)} ms · p95 {main.p95_ms == null ? "not measured" : `${Math.round(main.p95_ms)} ms`} · n={main.n}
-              <span className="sub">{main.source}{main.measured_by ? ` · ${main.measured_by}` : ""} · not voice latency</span>
+              <span className="sub">{cohortMix(held) || "audit log"} · not voice latency</span>
             </>
           ) : (
-            "not measured yet"
+            <>
+              not measured · n=0
+              <span className="sub">audit log · not voice latency</span>
+            </>
           )}
         </Ev>
       </Card>
@@ -215,8 +223,8 @@ export function JudgesView({
           !target
             ? "Every decision is hash chained. No release yet, so nothing to verify."
             : ids.length
-              ? `Every decision is hash chained and sent to the Cloud Logging audit sink. Chain verify ${verify?.result ?? "reading"} on the ${targetWord}.`
-              : `Every decision is hash chained. Chain verify ${verify?.result ?? "reading"} on the ${targetWord}. Cloud Logging ${sinkLine(sink)}.`
+              ? `Every decision is hash chained and sent to the Cloud Logging audit sink. Chain verify ${verify?.result ?? "reading"} on ${targetPhrase}.`
+              : `Every decision is hash chained. Chain verify ${verify?.result ?? "reading"} on ${targetPhrase}. Cloud Logging ${sinkLine(sink)}.`
         }
         status={govStatus}
         compact={compact}

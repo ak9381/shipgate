@@ -5,7 +5,7 @@
 
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type FormEvent, type Ref, type RefObject } from "react";
 import { apiUrl, postJson } from "./api";
-import type { Gate } from "./derive";
+import { goBound, lastReviewerVerdict, type Gate } from "./derive";
 import { Icon } from "./icons";
 import { qrPath } from "./qr";
 
@@ -46,6 +46,19 @@ function Qr({ text }: { text: string }) {
 }
 
 type FrameWindow = Window & { fetch: typeof fetch; __shipgateWrapped?: boolean };
+type Spoken = { accepted?: boolean; reason?: string; intent?: string } | null;
+type Note = { text: string; bad: boolean; checking?: boolean };
+
+/* What the gate said back to a typed line. Only the "still checking" refusal changes the words; the rest keep
+   the plain "sent" note, because the phone page shows the gate's own answer. */
+function noteFor(text: string, result: Spoken, viaPhone: boolean): Note {
+  if (result && result.accepted === false && /still checking/i.test(String(result.reason ?? ""))) {
+    return { text: "Still checking. Say go again in a moment.", bad: true, checking: true };
+  }
+  return { text: viaPhone ? `Sent as typed: “${text}”.` : `Sent as typed: “${text}”. The phone makes the release call after a go.`, bad: false };
+}
+
+const TYPING_EVERY_MS = 2000;
 
 export function PhonePanel({
   open,
@@ -66,7 +79,10 @@ export function PhonePanel({
   const head = useRef<HTMLHeadingElement>(null);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  /* The phone page's answer to the next typed line, read from its own fetch (same origin). */
+  const waiter = useRef<((result: Spoken) => void) | null>(null);
+  const lastTyping = useRef(0);
 
   function frameDoc(): Document | null {
     try {
@@ -93,7 +109,16 @@ export function PhonePanel({
             /* The test is best effort; the release call still goes to the gate, which decides. */
           }
         }
-        return original(input, init);
+        const response = await original(input, init);
+        if (/\/api\/v1\/voice\/[^/]+\/utterance$/.test(url) && waiter.current) {
+          const resolve = waiter.current;
+          waiter.current = null;
+          response
+            .clone()
+            .json()
+            .then((body: Spoken) => resolve(body), () => resolve(null));
+        }
+        return response;
       };
       win.__shipgateWrapped = true;
       /* One typed field only: the panel's own. The phone page's keyboard key and typed form stay hidden here;
@@ -154,25 +179,32 @@ export function PhonePanel({
       return;
     }
     if (form && input && phase && phase !== "idle") {
+      const answered = new Promise<Spoken>((resolve) => {
+        waiter.current = resolve;
+        window.setTimeout(() => resolve(null), 4000);
+      });
       input.value = text;
       form.requestSubmit();
       if (input.value === "") {
         setTyped("");
-        setNote({ text: `Sent as typed: “${text}”.`, bad: false });
+        const result = await answered;
+        waiter.current = null;
+        setNote(noteFor(text, result, true));
         setBusy(false);
         return;
       }
+      waiter.current = null;
       input.value = "";
     }
     try {
-      const result = await postJson<{ detail?: string }>(`/api/v1/voice/${gate.session_id}/utterance`, {
+      const result = await postJson<{ detail?: string; accepted?: boolean; reason?: string }>(`/api/v1/voice/${gate.session_id}/utterance`, {
         text,
         artefact_sha256: gate.artefact_sha256,
         channel: "typed",
       });
       if (result.ok) {
         setTyped("");
-        setNote({ text: `Sent as typed: “${text}”. The phone makes the release call after a go.`, bad: false });
+        setNote(noteFor(text, result.body, false));
       } else if (result.status === 429) setNote({ text: result.body?.detail || "Too many requests from this address. Wait a minute.", bad: true });
       else setNote({ text: result.status === 404 ? "This session is gone. Start another." : "The gate did not take it. Nothing moved.", bad: true });
     } catch {
@@ -180,6 +212,23 @@ export function PhonePanel({
     } finally {
       setBusy(false);
     }
+  }
+
+  /* While someone types, tell the gate they are answering, so the silence countdown waits. Fire and forget. */
+  function typing(value: string) {
+    setTyped(value);
+    const sid = gate?.session_id;
+    if (!sid || !sessionOpen || !value.trim()) return;
+    const at = Date.now();
+    if (at - lastTyping.current < TYPING_EVERY_MS) return;
+    lastTyping.current = at;
+    void postJson(`/api/v1/voice/${encodeURIComponent(sid)}/activity`, { kind: "typing" }).catch(() => undefined);
+  }
+
+  /* After a "still checking" refusal: once the check lands, say what to do now. */
+  let shownNote = note;
+  if (note?.checking && gate && gate.verdict_pending !== true && !goBound(gate) && sessionOpen) {
+    shownNote = lastReviewerVerdict(gate) === "pass" ? { text: "Check done. Say go now.", bad: false } : { text: "Check done. Say why it is needed, then go.", bad: false };
   }
 
   return (
@@ -204,7 +253,7 @@ export function PhonePanel({
           <input
             id="pp-typed-input"
             value={typed}
-            onChange={(event) => setTyped(event.target.value)}
+            onChange={(event) => typing(event.target.value)}
             placeholder="or type your answer"
             autoComplete="off"
             spellCheck={false}
@@ -216,8 +265,8 @@ export function PhonePanel({
           Send typed
         </button>
       </form>
-      <p id="pp-typed-note" className={`pp-note${note?.bad ? " is-bad" : ""}`} role={note?.bad ? "alert" : undefined}>
-        {note?.text ?? (sessionOpen ? "Typed answers are labelled typed. Same rules as speech." : "No call is open right now.")}
+      <p id="pp-typed-note" className={`pp-note${shownNote?.bad ? " is-bad" : ""}`} role={shownNote?.bad ? "alert" : undefined}>
+        {shownNote?.text ?? (sessionOpen ? "Typed answers are labelled typed. Same rules as speech." : "No call is open right now.")}
       </p>
       <details className="pp-scan" open={qrOpen || undefined}>
         <summary>or scan a code with your phone</summary>

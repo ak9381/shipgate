@@ -22,11 +22,12 @@ import { cameraIds, edgeList, edgeStates, flipTiming, journey, median, nodes, ou
 import { Icon } from "./icons";
 import { JudgesView } from "./Judges";
 import { CardPage } from "./nodes/pages";
-import { isPageId, type PageId } from "./nodes/meta";
+import { isPageId, TITLES, type PageId } from "./nodes/meta";
 import { PhonePanel, type BeforeRelease, type PanelHandle } from "./PhonePanel";
 import { Digest, Hash } from "./Receipt";
 import { SandboxPanel } from "./Sandbox";
 import { ApproversView } from "./Signals";
+import { cohortLabel, heldSummary } from "./cohorts";
 import type { AuditExport, Economics, Meter, ReleaseLine, Timeline, Verify } from "./types";
 
 type FlipResult = { ok: boolean; status: number; text: string };
@@ -188,7 +189,6 @@ function Legend({ gate, health }: { gate: Gate | null; health: Health | null }) 
 const SOURCE_NAME: Record<string, string> = {
   "gemini-live": "Gemini Live gates · held to verdict",
   device: "Phone marks · t0 to t4",
-  scripted: "Scripted or typed · held to verdict",
 };
 
 function stat(row: { n: number; median_ms: number | null; p95_ms: number | null } | null | undefined): string {
@@ -196,9 +196,15 @@ function stat(row: { n: number; median_ms: number | null; p95_ms: number | null 
   return `median ${Math.round(row.median_ms)} ms · p95 ${row.p95_ms == null ? "not measured" : `${Math.round(row.p95_ms)} ms`} · n ${row.n}`;
 }
 
-function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline | null }) {
-  const turns = (gate?.audit_events ?? []).filter((event) => event.kind === "live.turn");
-  const rows = Object.values(timeline?.sources ?? {});
+function LatencyPage({ gate, latest, gates, timeline }: { gate: Gate | null; latest: Gate | null; gates: Gate[]; timeline: Timeline | null }) {
+  /* With no release selected, the turn list reads the latest release and says so. */
+  const subject = gate ?? latest;
+  const which = gate ? "this release" : "the latest release";
+  const turns = (subject?.audit_events ?? []).filter((event) => event.kind === "live.turn");
+  /* The scripted source mixes cohorts (a production Gemini text gate is not a scripted harness), so the
+     non-live gates are shown by the cohort each gate recorded instead. */
+  const rows = Object.values(timeline?.sources ?? {}).filter((row) => row.source !== "scripted");
+  const held = heldSummary(timeline, gates);
   const live = timeline?.live_turns;
   return (
     <div className="lat">
@@ -234,9 +240,21 @@ function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline
             </div>
           </li>
         ))}
+        {held.cohorts
+          .filter((row) => row.cohort !== "live-gemini")
+          .map((row) => (
+            <li key={row.cohort}>
+              <div className="pg-row">
+                <span />
+                <span className="pg-name">{row.label} · held to verdict</span>
+                <span className="pg-line mono">{stat(row)}</span>
+                <span className="pg-time">audit log · cohort {row.cohort}</span>
+              </div>
+            </li>
+          ))}
       </ul>
 
-      <h3 className="pg-sub">Voice turns on this release</h3>
+      <h3 className="pg-sub">Voice turns on {subject ? which : "a release"}</h3>
       {turns.length ? (
         <ul className="pg-rows">
           {turns.map((event, index) => {
@@ -255,7 +273,9 @@ function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline
           })}
         </ul>
       ) : (
-        <p className="pg-empty">No Gemini Live turn on this release. Browser voice and typed answers are not measured.</p>
+        <p className="pg-empty">
+          {subject ? `No Gemini Live turn on ${which}.` : "No release yet."} Browser voice and typed answers are not measured.
+        </p>
       )}
 
       <h3 className="pg-sub">Stages of this release</h3>
@@ -273,7 +293,7 @@ function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline
             ))}
           </dl>
           <p className="quiet pg-fine">
-            {String(gate.latency?.cohort ?? "no cohort")} · {String(gate.latency?.provider_label ?? "unlabeled")} · live_gemini {String(gate.latency?.live_gemini ?? false)}.{" "}
+            {String(gate.latency?.cohort ?? "no cohort")}{gate.latency?.cohort ? ` (${cohortLabel(String(gate.latency?.cohort))})` : ""} · {String(gate.latency?.provider_label ?? "unlabeled")} · live_gemini {String(gate.latency?.live_gemini ?? false)}.{" "}
             {"Not live Gemini Live latency unless the cohort is live-gemini."}
           </p>
           <p className="quiet pg-fine">Each stage is the gap between two marks on this gate. scan_ms runs from the trigger (t0: the time CI sent, else the server's) to scan done (t1).</p>
@@ -364,6 +384,11 @@ export default function App() {
   const route = useHashRoute();
   const reduced = useReducedMotion();
 
+  /* One title per page, so tabs and history say where you are. */
+  useEffect(() => {
+    document.title = route.view === "node" ? `${TITLES[route.id]} · Ship Gate` : "Ship Gate console";
+  }, [route]);
+
   const dockRef = useRef<HTMLElement>(null);
   const wordRef = useRef<HTMLParagraphElement>(null);
   const answerRef = useRef<HTMLButtonElement>(null);
@@ -404,8 +429,9 @@ export default function App() {
       } else {
         const fresh = ordered.filter((gate) => !seen.current?.has(gate.id));
         seen.current = ids;
-        /* A CI change is offered, never forced: the visitor picks it. */
-        const ci = fresh.find((gate) => gate.kind === "ci" && !mine.current.has(gate.id));
+        /* A CI change is offered, never forced: the visitor picks it. One still waiting gets the standing offer
+           in the dock (ciWaiting below); this one-shot note is only for a CI change that already finished. */
+        const ci = fresh.find((gate) => gate.kind === "ci" && !mine.current.has(gate.id) && outcomeOf(gate));
         if (ci) setNotice({ text: "A change arrived from CI.", bad: false, open: ci.id });
       }
     } catch {
@@ -486,6 +512,13 @@ export default function App() {
      chain and sink show what this service actually did. Labelled as the latest release wherever shown. */
   const latest = gates.find((gate) => outcomeOf(gate)) ?? gates[0] ?? null;
   const latestId = latest?.id ?? null;
+  /* A CI gate still moving (ringing, checking, on a call) is offered after any reload, for as long as it waits.
+     CI gates belong to no visitor, so this never takes over: the operator presses Open it. Manual releases
+     other visitors started are never offered here. */
+  const ciWaiting = gates.find((gate) => gate.kind === "ci" && gate.id !== selected && !outcomeOf(gate) && now - Date.parse(gate.created_at ?? "") < 30 * 60 * 1000) ?? null;
+  /* "Open the latest release" prefers a release still waiting: a CI gate, else one this browser started. */
+  const openable =
+    ciWaiting ?? gates.find((gate) => mine.current.has(gate.id) && !outcomeOf(gate) && now - Date.parse(gate.created_at ?? "") < 15 * 60 * 1000) ?? latest;
   useEffect(() => {
     if (selected || !latestId) {
       setSvcVerify(null);
@@ -644,7 +677,8 @@ export default function App() {
   /* ------------------------------------------------ journey, with a short dwell on finished automatic steps */
 
   const readbackOn = (health as (Health & { readback_enabled?: boolean }) | null)?.readback_enabled === true;
-  const real = journey(shown, pending, false, readbackOn);
+  const geminiOn = /gemini/i.test(health?.llm ?? "") && !/fake/i.test(health?.provider_label ?? health?.llm ?? "fake");
+  const real = journey(shown, pending, false, readbackOn, geminiOn);
   useEffect(() => {
     const prev = prevReal.current;
     prevReal.current = real;
@@ -875,8 +909,8 @@ export default function App() {
               ))}
             </ul>
           </details>
-          {latest ? (
-            <button type="button" className="link dk-linkbtn" onClick={() => openGate(latest.id)}>
+          {openable ? (
+            <button type="button" className="link dk-linkbtn" onClick={() => openGate(openable.id)}>
               Open the latest release
             </button>
           ) : null}
@@ -1012,7 +1046,7 @@ export default function App() {
         return <SandboxPanel view={shown?.sandbox ?? {}} openKey={key} />;
       }
       case "latency":
-        return <LatencyPage gate={shown} timeline={timeline} />;
+        return <LatencyPage gate={shown} latest={latest} gates={gates} timeline={timeline} />;
       case "approvers":
         return (
           <div className="pg-embed">
@@ -1113,6 +1147,15 @@ export default function App() {
         </div>
         <div className="dk-right">
           {action}
+          {ciWaiting && !offline ? (
+            <p className="dk-notice dk-ci" role="status">
+              A CI release is waiting.{" "}
+              <button type="button" className="link dk-linkbtn" onClick={() => openGate(ciWaiting.id)}>
+                Open it
+              </button>
+              <span className="mono"> {ciWaiting.repo}</span>
+            </p>
+          ) : null}
           {notice ? (
             <p className={`dk-notice${notice.bad ? " is-bad" : ""}`} role={notice.bad ? "alert" : undefined}>
               {notice.text}

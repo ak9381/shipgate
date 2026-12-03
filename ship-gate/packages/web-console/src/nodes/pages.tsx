@@ -20,7 +20,13 @@ function item(id: PageId | undefined): PathItem | undefined {
   return id ? { id, title: TITLES[id] } : undefined;
 }
 
-function pathFor(id: PageId): { prev?: PathItem; next?: PathItem } {
+/* The ending this release took, as a page id. Re-hash points forward to it, not always to Released. */
+function outcomePage(j: Journey): PageId | undefined {
+  if (!j.outcome) return undefined;
+  return j.outcome === "rolled_back" ? "released" : j.outcome;
+}
+
+function pathFor(id: PageId, j?: Journey): { prev?: PathItem; next?: PathItem } {
   const main: Partial<Record<PageId, [PageId | undefined, PageId | undefined]>> = {
     change: [undefined, "npm"],
     npm: ["change", "osv"],
@@ -50,6 +56,8 @@ function pathFor(id: PageId): { prev?: PathItem; next?: PathItem } {
     judges: ["approvers", undefined],
   };
   const [prev, next] = main[id] ?? [undefined, undefined];
+  const ending = j ? outcomePage(j) : undefined;
+  if (id === "rehash" && ending) return { prev: item(prev), next: item(ending) };
   return { prev: item(prev), next: item(next) };
 }
 
@@ -221,7 +229,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
     word: node?.word ?? "",
     does: "",
     meta,
-    path: pathFor(id),
+    path: pathFor(id, j),
     onBack: ctx.onBack,
   };
   const noGate = (
@@ -490,7 +498,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
             )
           }
           next={refusal ? "The gate is closed and the record is sealed. Start another release for the new build." : "Same bytes roll out. Changed bytes are refused with a 409."}
-          nextLink={nextFor("audit")}
+          nextLink={nextFor(refusal ? "refused" : "audit")}
           extra={
             ctx.testLink ? (
               <section className="glass strong pg-card">

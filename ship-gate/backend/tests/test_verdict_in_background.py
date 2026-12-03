@@ -67,7 +67,8 @@ def test_gate_opens_and_rings_before_the_verdict(client, jobs, monkeypatch):
     gate = _open(client)
     assert gate["verdict_pending"] is True
     assert gate["session_id"]
-    assert gate["provider"] == "gemini-pending"
+    assert gate["provider"] in {"gemini-pending", "model-pending"}  # Gemini named only when it is Gemini
+    assert gate["latency"]["cohort"] != "gemini-text"
     assert len(jobs) == 1
 
 

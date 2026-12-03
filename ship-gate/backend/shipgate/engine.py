@@ -429,7 +429,8 @@ def _finish(
     pending = (not one_shot) and verdict_in_background()
     if pending:
         # The phone rings now with the fixed plain reasons; the model verdict lands later and can only tighten.
-        verdict, provider, label, live, provider_failed = draft, "gemini-pending", "gemini-pending", False, False
+        pending_label = "gemini-pending" if llm_mode_is_gemini() else "model-pending"
+        verdict, provider, label, live, provider_failed = draft, pending_label, pending_label, False, False
     else:
         verdict, provider, label, live, provider_failed = _investigate(text, draft)
     if not one_shot:

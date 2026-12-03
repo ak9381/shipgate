@@ -94,6 +94,8 @@ function readbackMismatch(gate: Gate): boolean {
 /* Why a held gate closed, in a few words. Empty when it is not a held ending. */
 export function heldWhy(gate: Gate): string {
   if (shipped(gate) || lastRefusal(gate)) return "";
+  const desk = deskEnding(gate);
+  if (desk) return desk;
   if (readbackMismatch(gate)) return "the readback did not match";
   if (lastReviewerVerdict(gate) === "escalate") return "escalated to a second approver";
   if (personBlocked(gate)) return "the approver blocked it";
@@ -104,6 +106,38 @@ export function heldWhy(gate: Gate): string {
   if (kinds.has("voice.barge_in")) return "the approver held it";
   if (gate.status === "held" && gate.session?.state === "closed") return "the call closed";
   return "";
+}
+
+/* A desk Stop or Pause whose why-call has closed: the gate ends stopped or paused, not held by silence. */
+function deskEnding(gate: Gate): string {
+  if (gate.status !== "stopped" && gate.status !== "paused") return "";
+  const verb = gate.status === "stopped" ? "stopped" : "paused";
+  const list = events(gate);
+  let at = -1;
+  list.forEach((event, index) => {
+    if (event.kind === "console.stop" || event.kind === "console.pause") at = index;
+  });
+  const silentAfter = list.slice(at + 1).some((event) => event.kind === "voice.silence");
+  const saidWhy = list.slice(at + 1).some((event) => event.kind === "voice.why" || event.kind === "reviewer.verdict");
+  if (saidWhy) return `the desk ${verb} it; reason recorded`;
+  if (silentAfter || gate.session?.state === "closed") return `the desk ${verb} it; no reason was spoken`;
+  return `the desk ${verb} it`;
+}
+
+/* Stopped or paused rather than held, for the word on screen. */
+export function deskWord(gate: Gate | null): "STOPPED" | "PAUSED" | null {
+  if (!gate) return null;
+  return gate.status === "stopped" ? "STOPPED" : gate.status === "paused" ? "PAUSED" : null;
+}
+
+/* A go said while the verdict was still pending was refused ("still checking"), and nothing was bound since. */
+export function goRefusedPending(gate: Gate): boolean {
+  const list = events(gate);
+  let refused = -1;
+  list.forEach((event, index) => {
+    if (event.kind === "voice.refused" && /still checking/i.test(String(payload(event).reason ?? ""))) refused = index;
+  });
+  return refused >= 0 && !goBound(gate);
 }
 
 export function outcomeOf(gate: Gate | null): Outcome | null {
@@ -189,7 +223,7 @@ function reachedStep(gate: Gate): number {
   return 2;
 }
 
-export function journey(gate: Gate | null, pending: boolean, dwell = false, readbackOn = false): Journey {
+export function journey(gate: Gate | null, pending: boolean, dwell = false, readbackOn = false, geminiOn = false): Journey {
   if (!gate && !pending) {
     return {
       step: 1,
@@ -279,8 +313,10 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
     }
     const why = heldWhy(gate);
     const step = reachedStep(gate);
+    const desk = deskWord(gate);
     return {
       ...base,
+      ...(desk ? { word: desk, tone: toneOf(desk) } : {}),
       step,
       marks: marksFor(step, gate, "outcome", step),
       sentence: `Nothing shipped. Why: ${why}.`,
@@ -319,11 +355,18 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
   }
   /* The phone can ring before the model's verdict lands. Ship refuses until it does. */
   const verdictPending = gate.verdict_pending === true;
+  /* Name Gemini only when this service runs Gemini; the fake model is never called Gemini. */
+  const checker = geminiOn ? "Gemini" : "The model";
   if (lastReviewerVerdict(gate) === "pass" && !bareGoRefused(gate)) {
+    if (goRefusedPending(gate)) {
+      return verdictPending
+        ? live(6, "passed", "Still checking. Say go again in a moment.", "The go came before the check landed. It did not count.", `When it lands, a spoken go binds to ${h}.`)
+        : live(6, "passed", "Check done. Say go now.", "The check landed. The earlier go did not count.", `A spoken go binds to ${h}.`);
+    }
     return live(
       6,
       "passed",
-      verdictPending ? "Reason passed. Gemini still checking; nothing ships until it lands." : "Reason passed. Waiting for the go.",
+      verdictPending ? `Reason passed. ${checker} is still checking; nothing ships until it lands.` : "Reason passed. Waiting for the go.",
       "Reviewer passed the reason.",
       `A spoken go binds to ${h}.`,
     );
@@ -349,7 +392,7 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
     (verdictPending && Boolean(gate.session_id));
   if (alerted) {
     if (dwell) return { ...checking, now: "Checks are in. The gate decides." };
-    if (verdictPending) return live(4, "ringing", "Ringing. Gemini still checking; nothing ships until it lands.", "Ringing the approver. Not answered yet.", "They hear why, then say why.");
+    if (verdictPending) return live(4, "ringing", `Ringing. ${checker} is still checking; nothing ships until it lands.`, "Ringing the approver. Not answered yet.", "They hear why, then say why.");
     const timedOut = sb(gate).state === "timed_out";
     const why = timedOut ? "Sandbox did not report in time." : firstSentence(plainWhy(gate)) || "A check held it.";
     return live(4, "ringing", why, "Ringing the approver. Not answered yet.", "They hear why, then say why.");
@@ -597,6 +640,7 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
   if (!gate || (!alerted && !skipCall)) todo("call");
   else if (skipCall) set("call", { state: "skip", word: "Not asked for", line: auto ? "No phone page on the canary path." : "Blocked before any call." });
   else if (phoneSpoke(gate)) set("call", { state: "ok", word: "Answered", line: "The gate said why.", fact: voiceLabel(gate) });
+  else if (j.outcome === "held" && deskWord(gate)) set("call", { state: "no", word: deskWord(gate) === "STOPPED" ? "Stopped" : "Paused", line: `The desk ${deskWord(gate) === "STOPPED" ? "stopped" : "paused"} it. No reason spoken.`, fact: voiceLabel(gate) });
   else if (j.outcome === "held") set("call", { state: "no", word: "No answer", line: "Nobody answered. Nothing shipped.", fact: voiceLabel(gate) });
   else {
     const said = firstSentence(String(gate.session?.prompt_short || gate.session?.prompt || "").replace(/^Here is why this is held\.\s*/, ""));
