@@ -5,7 +5,7 @@ is bound to the sha256 of the artefact you name. The step passes only when the g
 that digest after the ship tool re-hashed the bytes. Anything else fails the job.
 
 ```yaml
-- uses: ak9381/shipgate/ship-gate/gate-action@main
+- uses: ak9381/shipgate/ship-gate/gate-action@b774747001a6baab69954c91a1a0f496a0bf6237
   with:
     api-url: ${{ vars.SHIPGATE_API_URL }}
     hmac-secret: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - run: npm pack --pack-destination dist   # your build; any file works
       - id: gate
-        uses: ak9381/shipgate/ship-gate/gate-action@main
+        uses: ak9381/shipgate/ship-gate/gate-action@b774747001a6baab69954c91a1a0f496a0bf6237
         with:
           api-url: ${{ vars.SHIPGATE_API_URL }}
           hmac-secret: ${{ secrets.SHIPGATE_TEAM_KEY }}
