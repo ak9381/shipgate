@@ -42,13 +42,15 @@ def _open(client):
     return opened["gate"]
 
 
-def _say_reason_and_go(client, gate):
+def _say(client, gate, text):
     sid, sha = gate["session_id"], gate["artefact_sha256"]
-    voice = client.get(f"/api/v1/voice/{sid}").json()
-    said = client.post(f"/api/v1/voice/{sid}/utterance", json={"text": reason_text(voice["gate"]), "artefact_sha256": sha}).json()
+    return client.post(f"/api/v1/voice/{sid}/utterance", json={"text": text, "artefact_sha256": sha}).json()
+
+
+def _say_reason(client, gate):
+    voice = client.get(f"/api/v1/voice/{gate['session_id']}").json()
+    said = _say(client, gate, reason_text(voice["gate"]))
     assert said["accepted"] is True, said
-    go = client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "go", "artefact_sha256": sha}).json()
-    assert go["accepted"] is True, go
 
 
 def _ship(client, gate):
@@ -69,15 +71,26 @@ def test_gate_opens_and_rings_before_the_verdict(client, jobs, monkeypatch):
     assert len(jobs) == 1
 
 
-def test_ship_refuses_while_the_verdict_is_pending(client, jobs, monkeypatch):
+def test_no_decision_counts_while_the_verdict_is_pending(client, jobs, monkeypatch):
+    """Review finding (3 Dec 2026): a go or allow-once said in the pending window must not count."""
     _model(monkeypatch)
     gate = _open(client)
-    _say_reason_and_go(client, gate)
-    early = _ship(client, gate)
-    assert early.status_code == 409, early.text
-    assert "checking" in early.text.lower()
+    _say_reason(client, gate)  # a reason may be given while Gemini checks
+    early = _say(client, gate, "go " + gate["artefact_sha256"][:8])
+    assert early["accepted"] is False and "checking" in early["reason"].lower()
+    assert _ship(client, gate).status_code == 409
     _land(jobs)
+    assert _say(client, gate, "go " + gate["artefact_sha256"][:8])["accepted"] is True
     assert _ship(client, gate).status_code == 200
+
+
+def test_allow_once_is_refused_while_pending(client, jobs, monkeypatch):
+    _model(monkeypatch)
+    gate = _open(client)
+    _say_reason(client, gate)
+    said = _say(client, gate, "allow once " + gate["artefact_sha256"][:8])
+    assert said["accepted"] is False
+    assert client.get(f"/api/v1/gates/{gate['id']}").json()["status"] != "allow_once_granted"
 
 
 def test_landed_verdict_is_recorded(client, jobs, monkeypatch):
@@ -96,7 +109,7 @@ def test_landed_verdict_is_recorded(client, jobs, monkeypatch):
 def test_failed_model_holds_after_the_fact(client, jobs, monkeypatch):
     _model(monkeypatch, fail=True)
     gate = _open(client)
-    _say_reason_and_go(client, gate)
+    _say_reason(client, gate)
     _land(jobs)
     after = client.get(f"/api/v1/gates/{gate['id']}").json()
     assert after["fail_closed"] is True
@@ -104,19 +117,34 @@ def test_failed_model_holds_after_the_fact(client, jobs, monkeypatch):
     assert after["status"] in {"held", "awaiting"} and after["decision"] != "allow"
 
 
-def test_block_verdict_after_a_go_never_ships(client, jobs, monkeypatch):
+def test_block_verdict_refuses_every_later_decision(client, jobs, monkeypatch):
     _model(monkeypatch)
     gate = _open(client)
-    _say_reason_and_go(client, gate)
+    _say_reason(client, gate)
     draft = client.get(f"/api/v1/gates/{gate['id']}").json()["verdict"]
     cite = draft[draft.index("[E1:") : draft.index("]", draft.index("[E1:")) + 1]
     _model(monkeypatch, text=f"Verdict: block {cite}. Install script fetches a remote payload {cite}.")
     _land(jobs)
-    after = client.get(f"/api/v1/gates/{gate['id']}").json()
-    assert after["status"] == "blocked"
-    refused = _ship(client, gate)
-    assert refused.status_code == 409, refused.text
     assert client.get(f"/api/v1/gates/{gate['id']}").json()["status"] == "blocked"
+    go = _say(client, gate, "go " + gate["artefact_sha256"][:8])
+    assert go["accepted"] is False and "blocked" in go["reason"]
+    assert _ship(client, gate).status_code == 409
+    assert client.get(f"/api/v1/gates/{gate['id']}").json()["status"] == "blocked"
+
+
+def test_an_error_after_the_model_call_never_leaves_the_gate_pending(client, jobs, monkeypatch):
+    _model(monkeypatch)
+    gate = _open(client)
+
+    def boom(*_a, **_k):
+        raise RuntimeError("bad citation parser")
+
+    monkeypatch.setattr(engine.evidence, "validate_citations", boom)
+    with pytest.raises(RuntimeError):
+        _land(jobs)
+    after = client.get(f"/api/v1/gates/{gate['id']}").json()
+    assert after["verdict_pending"] is False and after["fail_closed"] is True
+    assert after["status"] == "held"
 
 
 def test_off_switch_keeps_the_old_synchronous_path(client, monkeypatch):

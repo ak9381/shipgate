@@ -42,14 +42,19 @@ def test_warm_runs_again_after_the_window(client, warm_calls, monkeypatch):
     assert warm_calls == [1, 1]
 
 
-def test_failed_warm_is_retried_next_time(client, monkeypatch):
+def test_failed_warm_backs_off_then_retries(client, monkeypatch):
     tries = []
     monkeypatch.setenv("SHIPGATE_LLM", "gemini")
     monkeypatch.setattr(llm, "warm_up", lambda: tries.append(1) and False)
     llm.reset_warm()
+    clock = [1000.0]
+    monkeypatch.setattr(llm, "_now_s", lambda: clock[0])
     a = client.post("/api/v1/warm").json()
     b = client.post("/api/v1/warm").json()
-    assert a["warmed"] is False and b["skipped"] is False
+    assert a["warmed"] is False and b["skipped"] is True, "a failure backs off (60 s) instead of retrying at once"
+    clock[0] += 61
+    c = client.post("/api/v1/warm").json()
+    assert c["skipped"] is False
     assert len(tries) == 2
     llm.reset_warm()
 
@@ -60,3 +65,14 @@ def test_fake_model_never_dials(client):
     assert body["warmed"] is False
     assert body["model"] == "fake"
     llm.reset_warm()
+
+
+def test_warm_has_its_own_daily_limit(client, warm_calls, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_WARM_PER_DAY", "2")
+    monkeypatch.setenv("SHIPGATE_WARM_EVERY_S", "1")
+    clock = [1000.0]
+    monkeypatch.setattr(llm, "_now_s", lambda: clock[0])
+    for _ in range(5):
+        client.post("/api/v1/warm")
+        clock[0] += 5
+    assert warm_calls == [1, 1]

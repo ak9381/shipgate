@@ -358,7 +358,7 @@ def warm_up() -> bool:
         return False
 
 
-_WARM = {"at": 0.0, "running": False}
+_WARM = {"at": 0.0, "failed_at": 0.0, "running": False, "day": "", "count": 0}
 _WARM_LOCK = __import__("threading").Lock()
 
 
@@ -369,7 +369,7 @@ def _now_s() -> float:
 
 
 def reset_warm() -> None:
-    _WARM["at"], _WARM["running"] = 0.0, False
+    _WARM.update({"at": 0.0, "failed_at": 0.0, "running": False, "day": "", "count": 0})
 
 
 def warm_now() -> dict:
@@ -380,11 +380,23 @@ def warm_now() -> dict:
     if llm_mode() != "gemini":
         return {"warmed": False, "skipped": False, "model": llm_mode()}
     every = _limit("SHIPGATE_WARM_EVERY_S", 600)
+    backoff = _limit("SHIPGATE_WARM_BACKOFF_S", 60)
+    per_day = _limit("SHIPGATE_WARM_PER_DAY", 24)
+    import datetime as _dt
+
+    today = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d")
     with _WARM_LOCK:
-        recent = _WARM["at"] and _now_s() - _WARM["at"] < every
-        if recent or _WARM["running"]:
+        if _WARM["day"] != today:
+            _WARM["day"], _WARM["count"] = today, 0
+        now = _now_s()
+        recent = _WARM["at"] and now - _WARM["at"] < every
+        # A failure backs off too, so an anonymous loop of POSTs cannot drain the call cap (review, 3 Dec 2026).
+        cooling = _WARM["failed_at"] and now - _WARM["failed_at"] < backoff
+        if recent or cooling or _WARM["running"] or _WARM["count"] >= per_day:
             return {"warmed": bool(_WARM["at"]), "skipped": True, "model": "gemini"}
         _WARM["running"] = True
+        _WARM["count"] += 1
+    ok = False
     try:
         ok = bool(warm_up())
     finally:
@@ -392,6 +404,8 @@ def warm_now() -> dict:
             _WARM["running"] = False
             if ok:
                 _WARM["at"] = _now_s()
+            else:
+                _WARM["failed_at"] = _now_s()
     return {"warmed": ok, "skipped": False, "model": "gemini"}
 
 

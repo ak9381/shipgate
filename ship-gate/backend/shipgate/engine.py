@@ -229,6 +229,23 @@ def _open_session(gate: Gate, state: str, prompt: str, reason: str, arm: bool) -
     return session
 
 
+import threading as _threading
+
+_GATE_LOCKS: dict = {}
+_GATE_LOCKS_GUARD = _threading.Lock()
+DECISION_INTENTS = {"go", "allow_once", "allow_install", "load_it"}
+
+
+def gate_lock(gate_id: str):
+    """One re-entrant lock per gate. speak, ship and the background verdict take it, so a verdict that
+    lands while a decision is being recorded cannot interleave with it (review finding, 3 Dec 2026)."""
+    with _GATE_LOCKS_GUARD:
+        lock = _GATE_LOCKS.get(gate_id)
+        if lock is None:
+            lock = _GATE_LOCKS[gate_id] = _threading.RLock()
+        return lock
+
+
 def verdict_in_background() -> bool:
     """Run the investigator after the gate opens (SHIPGATE_ASYNC_VERDICT: auto, 1 or 0).
 
@@ -273,6 +290,22 @@ _OPEN_STATUSES = {"awaiting", "held"}
 
 def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     """The background verdict lands. It can only tighten: block blocks, a failure holds."""
+    try:
+        _land_verdict(gate_id, text, draft, floor)
+    finally:
+        gate = store.get_gate(gate_id)
+        if gate is not None and getattr(gate, "verdict_pending", False):
+            # Something failed after the model call: fail closed, never leave the gate pending forever.
+            with gate_lock(gate_id):
+                gate.fail_closed = True
+                if gate.status == "awaiting":
+                    gate.status, gate.decision = "held", "hold"
+                gate.verdict_pending = False
+                store.append_event(gate.id, "verdict.ready", {"provider": "unavailable", "decision": gate.decision, "background": True, "error": True}, _now())
+            _publish_gate(gate)
+
+
+def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     from shipgate.policy_floor import suggested_route, tighten_route
 
     with llm.background_deadline():
@@ -285,22 +318,23 @@ def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     gate = store.get_gate(gate_id)
     if gate is None:
         return
-    current = gate.verdict_text or ""
-    gate.verdict_text = verdict + current[len(draft):] if current.startswith(draft) else verdict + "\n" + current
-    gate.provider, gate.provider_label, gate.live_gemini = provider, label, live
-    gate.verdict_pending = False
-    if failed or not ok:
-        gate.fail_closed = True
-    if gate.status in _OPEN_STATUSES:
-        if route == "block":
+    with gate_lock(gate_id):
+        current = gate.verdict_text or ""
+        gate.verdict_text = verdict + current[len(draft):] if current.startswith(draft) else verdict + "\n" + current
+        gate.provider, gate.provider_label, gate.live_gemini = provider, label, live
+        if failed or not ok:
+            gate.fail_closed = True
+        if route == "block" and gate.status in _OPEN_STATUSES | {"allow_once_granted", "swap_recommended"}:
             gate.status, gate.decision = "blocked", "block"
         elif gate.fail_closed and gate.status == "awaiting":
             gate.status, gate.decision = "held", "hold"
-    if isinstance(gate.latency, dict):
-        gate.latency["verdict_ready_ns"] = time.time_ns()
-        gate.latency["provider_label"] = label
-        refresh_segments(gate.latency)
-    store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": gate.decision, "background": True}, _now())
+        if isinstance(gate.latency, dict):
+            gate.latency["verdict_ready_ns"] = time.time_ns()
+            gate.latency["provider_label"] = label
+            refresh_segments(gate.latency)
+        # Status first, then the pending flag: a ship racing this sees either pending or the final status.
+        gate.verdict_pending = False
+        store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": gate.decision, "background": True}, _now())
     log.info("gate=%s verdict landed provider=%s route=%s status=%s fail_closed=%s", gate.id, provider, route, gate.status, gate.fail_closed)
     _publish_gate(gate)
 
@@ -1371,6 +1405,22 @@ def speak(
     speaker: str | None = None,
 ) -> dict:
     session = store.get_session(session_id)
+    gate_id = session.gate_id if session is not None else ""
+    if not gate_id:
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker)
+    with gate_lock(gate_id):
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker)
+
+
+def _speak(
+    session_id: str,
+    text: str,
+    artefact_sha256: str | None,
+    scripted_intent: str | None = None,
+    channel: str = "http",
+    speaker: str | None = None,
+) -> dict:
+    session = store.get_session(session_id)
     if session is None:
         return {"accepted": False, "fail_closed": True, "reason": "unknown session"}
     gate = store.get_gate(session.gate_id)
@@ -1423,7 +1473,13 @@ def speak(
         from shipgate.services import begin_release
 
         return begin_release(arg or text)
-    if intent in {"go", "allow_once", "allow_install", "load_it"} and session.review.get("verdict") != "pass":
+    if intent in DECISION_INTENTS and (getattr(gate, "verdict_pending", False) or gate.status == "blocked"):
+        # No decision counts before the Gemini verdict lands, or on a blocked gate: no one-shot grant,
+        # no bound go, no Cloud Deploy approval (review finding, 3 Dec 2026).
+        why = "gate is blocked" if gate.status == "blocked" else "Gemini is still checking the evidence; held"
+        store.append_event(gate.id, "voice.refused", {"intent": intent, "reason": why}, _now())
+        return {"accepted": False, "intent": intent, "status": gate.status, "reason": why, "shipped": False}
+    if intent in DECISION_INTENTS and session.review.get("verdict") != "pass":
         return _reviewer_blocks(gate, session, text, intent, artefact_sha256 or "", speaker)
     if intent == "unknown" and not scripted_intent and _awaiting_reason(gate, session) and text.strip():
         intent = "reason"
@@ -1735,6 +1791,13 @@ def ship(gate_id: str, session_id: str) -> dict:
     if blocked:
         return {"accepted": False, "status_code": 409, "reason": why}
     gate = store.get_gate(gate_id)
+    if gate is None:
+        return _ship(gate_id, session_id, None)
+    with gate_lock(gate.id):
+        return _ship(gate_id, session_id, gate)
+
+
+def _ship(gate_id: str, session_id: str, gate) -> dict:
     session = store.get_session(session_id) if session_id else None
     if gate is not None:
         refused = _advance_refused(gate, session)

@@ -135,3 +135,62 @@ def test_phone_is_told_when_the_reviewer_starts(monkeypatch):
     call = type("C", (), {"name": "submit_reason", "args": {"text": "x"}, "id": "t1"})()
     asyncio.run(relay._tools([call]))
     assert sent[0]["type"] == "tool_started" and sent[-1]["type"] == "tool"
+
+
+def test_words_heard_during_the_reviewer_are_kept(monkeypatch):
+    """Review finding: clearing all of `heard` after submit_reason dropped a go said meanwhile."""
+    relay = live_relay.LiveRelay(websocket=None, session_id="v_x")
+
+    def tool(name, args, session_id, heard=""):
+        relay.heard.append("go e3dac0fe")  # said while the reviewer ran
+        return {"accepted": True}
+
+    monkeypatch.setattr(live_relay, "handle_live_tool", tool)
+
+    class _Live:
+        async def send_tool_response(self, function_responses):
+            pass
+
+    relay.live = _Live()
+
+    async def _send_json(_m):
+        return None
+
+    relay.send_json = _send_json
+    relay.heard = ["we", "need", "it"]
+    call = type("C", (), {"name": "submit_reason", "args": {"text": "x"}, "id": "t1"})()
+    asyncio.run(relay._tools([call]))
+    assert relay.heard == ["go e3dac0fe"]
+
+
+def test_a_failing_tool_is_audited_and_ends_the_session(monkeypatch):
+    """Review finding: an exception in a tool task died silently; a BLOCKING call then hung."""
+    audited = []
+    relay = live_relay.LiveRelay(websocket=None, session_id="v_x")
+    monkeypatch.setattr(relay, "_audit", lambda kind, payload: audited.append((kind, payload)))
+
+    def tool(*_a, **_k):
+        raise RuntimeError("engine fell over")
+
+    monkeypatch.setattr(live_relay, "handle_live_tool", tool)
+
+    async def _send_json(_m):
+        return None
+
+    relay.send_json = _send_json
+
+    async def main():
+        model = asyncio.create_task(asyncio.sleep(10))
+        relay._model_task = model
+        call = type("C", (), {"name": "hold", "args": {}, "id": "t1"})()
+        task = asyncio.create_task(relay._tools([call]))
+        relay.tool_tasks.add(task)
+        task.add_done_callback(relay._tool_done)
+        await asyncio.gather(task, return_exceptions=True)
+        await asyncio.sleep(0)
+        return model
+
+    model = asyncio.run(main())
+    assert isinstance(relay.tool_error, RuntimeError)
+    assert ("live.error", {"error": "RuntimeError", "where": "tool"}) in audited
+    assert model.cancelled()
