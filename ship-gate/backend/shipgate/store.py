@@ -62,6 +62,8 @@ class Gate:
     sandbox: dict = field(default_factory=dict)
     # CI facts that are links, not evidence: {"run_url": "https://github.com/<owner>/<repo>/actions/runs/<id>"}.
     ci: dict = field(default_factory=dict)
+    # The team whose per-team key signed the CI webhook (SHIPGATE_TEAM_KEYS). "" for the single shared key.
+    team: str = ""
     # True while the Gemini investigator runs after the gate opened (engine.verdict_in_background).
     verdict_pending: bool = False
 

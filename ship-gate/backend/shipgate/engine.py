@@ -190,6 +190,8 @@ def public_gate(gate: Gate) -> dict:
         "sandbox": _public_sandbox(gate),
         # CI links: {"run_url": ...} when the webhook sent a validated GitHub Actions run URL. Empty otherwise.
         "ci": dict(getattr(gate, "ci", None) or {}),
+        # The team whose per-team key signed the CI webhook (SHIPGATE_TEAM_KEYS). "" for the single shared key.
+        "team": getattr(gate, "team", "") or "",
     }
 
 
@@ -893,10 +895,18 @@ class ArtefactRejected(Exception):
 
 
 def _note_run_url(gate: Gate, body: dict) -> None:
-    """Keep the CI run link the route already validated. A link, never evidence: it decides nothing."""
+    """Keep the CI run link the route already validated, and the team whose key signed the webhook.
+
+    Both are labels, never evidence: they decide nothing.
+    """
     url = str(body.get("run_url") or "")
+    team = str(body.get("team") or "")
+    if team:
+        gate.team = team
+        store.append_event(gate.id, "ci.signed", {"team": team}, _now())
     if url:
         gate.ci = {"run_url": url}
+    if url or team:
         _publish_gate(gate)
 
 

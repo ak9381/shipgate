@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shipgate-cli"
+version = "0.1.0"
+description = "Put a Ship Gate spoken, digest-bound go in front of any release or npm install. Stdlib only."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+shipgate = "shipgate:main"
+
+[tool.setuptools]
+py-modules = ["shipgate"]

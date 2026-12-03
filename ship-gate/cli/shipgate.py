@@ -1,0 +1,590 @@
+#!/usr/bin/env python3
+"""shipgate: put a Ship Gate voice check in front of any release or install. Python 3.10+, stdlib only.
+
+  shipgate release --service <name> --artefact <file|sha256:digest> [--wait 600]
+  shipgate install <package@version> [--wait 300]
+  shipgate status <gate-id>
+  shipgate warm
+
+Environment:
+  SHIPGATE_API_URL          the gate, https (http only for localhost)
+  SHIPGATE_CI_HMAC_SECRET   the shared signing key, or
+  SHIPGATE_TEAM_ID          your team id, with
+  SHIPGATE_TEAM_KEY         your team's signing key (SHIPGATE_TEAM_KEYS on the server)
+
+Fail closed. `release` exits 0 only when a person's spoken go for this exact digest is on the gate
+and the ship tool re-hashed the bytes and bound them. `install` runs npm only after the phone allowed
+that package name and version. Anything else (refused, still held, timed out, unreachable, a bad
+answer) exits non-zero and nothing ships or installs. This tool never speaks for the person.
+
+Exit codes: 0 bound or allowed; 1 setup, network or server error; 2 refused; 3 timed out while held.
+Secrets are stripped of surrounding whitespace and are never printed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import gzip
+import hashlib
+import hmac
+import io
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+__version__ = "0.1.0"
+
+OK, ERROR, REFUSED_EXIT, TIMEOUT_EXIT = 0, 1, 2, 3
+
+# Same gate states as ship-gate/scripts/ci_release_gate.py (a test keeps them in step).
+REFUSED = {"blocked", "rejected", "stopped", "rolled_back", "swap_recommended"}
+WAITING = {"held", "awaiting", "paused"}
+BOUND = {"rolling_out", "clear"}
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+TARBALL_SUFFIXES = (".tgz", ".tar.gz", ".tar")
+
+
+# ---------------------------------------------------------------- HTTP and signing
+
+
+def call(method: str, url: str, raw: bytes | None = None, headers: dict | None = None, timeout: float = 20) -> tuple[int, dict]:
+    """One HTTP call. Returns (status, json). Status 0 means it never reached the server."""
+    head = {"content-type": "application/json", "user-agent": f"shipgate-cli/{__version__}"}
+    head.update(headers or {})
+    req = urllib.request.Request(url, data=raw, headers=head, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            text = response.read().decode()
+            return response.status, json.loads(text) if text else {}
+    except urllib.error.HTTPError as exc:
+        text = exc.read().decode(errors="replace")
+        try:
+            return exc.code, json.loads(text) if text else {}
+        except json.JSONDecodeError:
+            return exc.code, {"raw": text[:200]}
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        return 0, {"error": type(exc).__name__}
+
+
+def sign(secret: str, raw: bytes) -> str:
+    """HMAC-SHA256 of the exact body, key stripped of surrounding whitespace (the server strips too)."""
+    return "sha256=" + hmac.new(secret.strip().encode(), raw, hashlib.sha256).hexdigest()
+
+
+def credentials(env: dict | None = None) -> tuple[str, str]:
+    """(team, secret). A team id uses SHIPGATE_TEAM_KEY; no team uses SHIPGATE_CI_HMAC_SECRET."""
+    env = os.environ if env is None else env
+    team = (env.get("SHIPGATE_TEAM_ID") or "").strip()
+    if team:
+        return team, (env.get("SHIPGATE_TEAM_KEY") or "").strip()
+    return "", (env.get("SHIPGATE_CI_HMAC_SECRET") or "").strip()
+
+
+def check_api(api: str) -> str:
+    """'' when the URL is usable, else why not. A deployed gate must be https."""
+    if not api:
+        return "SHIPGATE_API_URL is unset"
+    parsed = urllib.parse.urlparse(api)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return "SHIPGATE_API_URL is not an http(s) URL"
+    if parsed.scheme != "https" and parsed.hostname not in LOOPBACK:
+        return "a deployed gate must be https"
+    return ""
+
+
+def is_loopback(api: str) -> bool:
+    return urllib.parse.urlparse(api).hostname in LOOPBACK
+
+
+def links(api: str, gate_id: str) -> tuple[str, str]:
+    quoted = urllib.parse.quote(gate_id)
+    return f"{api}/phone?gate={quoted}", f"{api}/?gate={quoted}"
+
+
+def say(*parts: object) -> None:
+    print(*parts, flush=True)
+
+
+# ---------------------------------------------------------------- artefacts
+
+
+def release_manifest(service: str, artefact_sha256: str, name: str, commit_sha: str) -> bytes:
+    """A tiny deterministic .tgz that pins one artefact digest. Same as ci_release_gate.release_manifest."""
+    text = json.dumps(
+        {"service": service, "artefact": name, "artefact_sha256": artefact_sha256, "commit": commit_sha},
+        sort_keys=True,
+        indent=2,
+    ) + "\n"
+    data = text.encode("utf-8")
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        info = tarfile.TarInfo("package/RELEASE.json")
+        info.size = len(data)
+        info.mtime = 0
+        info.mode = 0o644
+        tar.addfile(info, io.BytesIO(data))
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as handle:
+        handle.write(raw.getvalue())
+    return out.getvalue()
+
+
+def normal_digest(value: str) -> str:
+    text = value.strip().lower().removeprefix("sha256:")
+    return text if len(text) == 64 and all(c in "0123456789abcdef" for c in text) else ""
+
+
+def load_artefact(artefact: str, service: str, commit_sha: str) -> tuple[bytes, str]:
+    """(bytes the gate binds to, the artefact digest they stand for). ValueError fails closed.
+
+    A .tgz/.tar.gz/.tar goes as is, so the gate reads its package.json and lockfile. Any other file,
+    or a bare sha256 digest (a container image, say), goes as a release manifest pinning its digest.
+    """
+    path = Path(artefact)
+    if path.is_file():
+        data = path.read_bytes()
+        if artefact.endswith(TARBALL_SUFFIXES):
+            return data, hashlib.sha256(data).hexdigest()
+        pinned = hashlib.sha256(data).hexdigest()
+        return release_manifest(service, pinned, path.name, commit_sha), pinned
+    pinned = normal_digest(artefact)
+    if not pinned:
+        raise ValueError(f"--artefact is neither a file nor sha256:<64 hex>: {artefact[:80]}")
+    return release_manifest(service, pinned, "digest", commit_sha), pinned
+
+
+def commit_from_env(env: dict | None = None) -> str:
+    env = os.environ if env is None else env
+    for key in ("GITHUB_SHA", "CI_COMMIT_SHA", "CIRCLE_SHA1", "GIT_COMMIT", "BUILD_SOURCEVERSION"):
+        if env.get(key):
+            return env[key]
+    return "local"
+
+
+def run_url_from_env(env: dict | None = None) -> str | None:
+    """A GitHub Actions run link. The gate accepts github.com run URLs only, so other CIs send none."""
+    env = os.environ if env is None else env
+    server = env.get("GITHUB_SERVER_URL", "").rstrip("/")
+    repo = env.get("GITHUB_REPOSITORY", "")
+    run_id = env.get("GITHUB_RUN_ID", "")
+    if server != "https://github.com" or not repo or not run_id.isdigit():
+        return None
+    return f"{server}/{repo}/actions/runs/{run_id}"
+
+
+# ---------------------------------------------------------------- gate reading
+
+
+def release_state(gate: dict) -> str:
+    """'refused' ends the wait now. 'wait' keeps polling until the timeout. Unknown states wait."""
+    status = gate.get("status")
+    session = (gate.get("session") or {}).get("state")
+    if status in REFUSED:
+        return "refused"
+    if session == "closed" and status not in BOUND:
+        return "refused"
+    return "wait"
+
+
+def describe(gate: dict) -> str:
+    session = (gate.get("session") or {}).get("state") or "none"
+    reviewer = (gate.get("reviewer") or {}).get("verdict") or "none"
+    return f"{gate.get('status')} (session {session}, reviewer {reviewer})"
+
+
+def _events_after_open(gate: dict):
+    opened = None
+    for event in gate.get("audit_events") or []:
+        if event.get("kind") == "gate.opened" and opened is None:
+            opened = event.get("ts") or ""
+            continue
+        if opened is None or (event.get("ts") or "") < opened:
+            continue
+        yield event
+
+
+def spoken_go(gate: dict, digest: str) -> bool:
+    """A person's go for this digest, accepted after the reviewer passed the spoken reason."""
+    for event in _events_after_open(gate):
+        payload = event.get("payload") or {}
+        if (
+            event.get("kind") == "voice.decision"
+            and payload.get("intent") == "go"
+            and payload.get("accepted") is True
+            and payload.get("artefact_sha256") == digest
+        ):
+            return True
+    return False
+
+
+def verified_ship(gate: dict, digest: str) -> bool:
+    """The ship tool re-hashed the bytes server side and they matched."""
+    return any(
+        event.get("kind") == "tool.go" and (event.get("payload") or {}).get("artefact_sha256") == digest
+        for event in gate.get("audit_events") or []
+    )
+
+
+def install_allowed(gate: dict) -> bool:
+    """The phone's allow, bound to this package's identity hash, after the gate opened."""
+    if gate.get("status") != "clear" or gate.get("decision") != "allow":
+        return False
+    identity = gate.get("identity_sha256") or ""
+    if not identity:
+        return False
+    for event in _events_after_open(gate):
+        payload = event.get("payload") or {}
+        if (
+            event.get("kind") == "voice.decision"
+            and payload.get("intent") == "allow_install"
+            and payload.get("accepted") is True
+            and payload.get("identity_sha256", payload.get("artefact_sha256")) == identity
+        ):
+            return True
+    return False
+
+
+def install_refused(gate: dict) -> bool:
+    """Blocked is final: the server refuses an allow on a blocked gate. A spoken block closes the session."""
+    return release_state(gate) == "refused" and not install_allowed(gate)
+
+
+# ---------------------------------------------------------------- waiting
+
+
+def wait_release(api: str, gate_id: str, session_id: str, digest: str, wait_s: float, poll_s: float) -> int:
+    """Poll until BOUND to this digest (0), a refusal (2), or the timeout (3). Calls ship once after the go."""
+    deadline = time.time() + wait_s
+    shipped = False
+    last = ""
+    while time.time() < deadline:
+        status, gate = call("GET", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}")
+        if status != 200:
+            if status == 404:
+                say("fail closed: the gate is gone (the server may have restarted; state is in memory)")
+                return REFUSED_EXIT
+            time.sleep(poll_s)
+            continue
+        state = describe(gate)
+        if state != last:
+            say("state:", state)
+            last = state
+        current = gate.get("status")
+        if gate.get("artefact_sha256") != digest:
+            say("fail closed: the gate's digest changed")
+            return REFUSED_EXIT
+        if current in BOUND and verified_ship(gate, digest):
+            say(f"bound: {current} to {digest}")
+            return OK
+        if release_state(gate) == "refused":
+            say(f"fail closed: gate {current}" + ("" if current in REFUSED else ", session closed"))
+            return REFUSED_EXIT
+        if gate.get("verdict_pending"):
+            time.sleep(poll_s)
+            continue
+        if not shipped and spoken_go(gate, digest):
+            shipped = True
+            code, body = call(
+                "POST",
+                f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}/tools/ship",
+                b"",
+                {"x-shipgate-voice-session": session_id},
+            )
+            if code != 200 or not body.get("accepted"):
+                say(f"fail closed: ship tool refused (HTTP {code}) {body.get('reason', '')}".rstrip())
+                return REFUSED_EXIT
+            continue
+        time.sleep(poll_s)
+    say(f"fail closed: timed out after {wait_s:g} s waiting for the phone; last state {last or 'unknown'}")
+    return TIMEOUT_EXIT
+
+
+def wait_install(api: str, gate_id: str, wait_s: float, poll_s: float) -> int:
+    """Poll until the phone allows (0), blocks or closes (2), or the timeout (3)."""
+    deadline = time.time() + wait_s
+    last = ""
+    while time.time() < deadline:
+        status, gate = call("GET", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}")
+        if status == 404:
+            say("fail closed: the gate is gone (the server may have restarted; state is in memory)")
+            return REFUSED_EXIT
+        if status != 200:
+            time.sleep(poll_s)
+            continue
+        state = describe(gate)
+        if state != last:
+            say("state:", state)
+            last = state
+        if install_allowed(gate):
+            return OK
+        if install_refused(gate):
+            say(f"fail closed: gate {gate.get('status')}, session {(gate.get('session') or {}).get('state') or 'none'}")
+            return REFUSED_EXIT
+        time.sleep(poll_s)
+    say(f"fail closed: timed out after {wait_s:g} s waiting for the phone; last state {last or 'unknown'}")
+    return TIMEOUT_EXIT
+
+
+# ---------------------------------------------------------------- commands
+
+
+def _api(args) -> tuple[str, str]:
+    api = (args.api or os.environ.get("SHIPGATE_API_URL") or "").strip().rstrip("/")
+    return api, check_api(api)
+
+
+def _warm_in_background(api: str) -> None:
+    """Wake the instance while we build and sign. Needs no secret; failures are ignored."""
+    threading.Thread(target=call, args=("POST", f"{api}/api/v1/warm", b""), kwargs={"timeout": 60}, daemon=True).start()
+
+
+def _healthy(api: str) -> bool:
+    status, health = call("GET", f"{api}/api/v1/health")
+    if status != 200 or not health.get("ok"):
+        say(f"fail closed: gate API unhealthy or unreachable (HTTP {status})")
+        return False
+    say("gate API:", health.get("provider_label"), "| live_gemini", health.get("live_gemini"))
+    return True
+
+
+def cmd_release(args) -> int:
+    api, problem = _api(args)
+    if problem:
+        say(f"fail closed: {problem}")
+        return ERROR
+    team, secret = credentials()
+    if not secret and not is_loopback(api):
+        say("fail closed: no signing key (set SHIPGATE_CI_HMAC_SECRET, or SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY)")
+        return ERROR
+    commit = args.commit or commit_from_env()
+    try:
+        blob, pinned = load_artefact(args.artefact, args.service, commit)
+    except (OSError, ValueError) as exc:
+        say(f"fail closed: {exc}")
+        return ERROR
+    digest = hashlib.sha256(blob).hexdigest()
+    if not args.no_warm:
+        _warm_in_background(api)
+    if not _healthy(api):
+        return ERROR
+    say("artefact sha256", pinned)
+    if pinned != digest:
+        say("release manifest sha256", digest, "(the gate binds to this; it pins the artefact above)")
+    body = {
+        "event": "release",
+        "repo": args.service,
+        "ref": args.ref or os.environ.get("GITHUB_REF") or os.environ.get("CI_COMMIT_REF_NAME") or "",
+        "commit_sha": commit,
+        "artefact_b64": base64.b64encode(blob).decode(),
+        "t0_ci_trigger_ns": time.time_ns(),
+    }
+    if args.sandbox:
+        body["sandbox_expected"] = True
+    run_url = run_url_from_env()
+    if run_url:
+        body["run_url"] = run_url
+    raw = json.dumps(body).encode()
+    headers = {"x-shipgate-signature": sign(secret, raw)} if secret else {}
+    if team:
+        headers["x-shipgate-team"] = team
+    # Opening runs registry and advisory reads and may cold start the instance: allow 120 s.
+    status, gate = call("POST", f"{api}/api/v1/ci/webhook", raw, headers, timeout=120)
+    if status != 200:
+        detail = gate.get("detail") if isinstance(gate.get("detail"), str) else ""
+        say(f"fail closed: webhook refused (HTTP {status}) {detail}".rstrip())
+        return REFUSED_EXIT if status in {400, 401, 403, 409} else ERROR
+    gate_id = gate.get("id") or ""
+    session_id = gate.get("session_id") or ""
+    if not gate_id or gate.get("artefact_sha256") != digest:
+        say("fail closed: the gate's digest differs from the artefact sent")
+        return REFUSED_EXIT
+    phone, console = links(api, gate_id)
+    say("gate id", gate_id + (f" (team {gate.get('team')})" if gate.get("team") else ""))
+    say("phone  ", phone)
+    say("console", console)
+    _write_outputs({"gate_id": gate_id, "session_id": session_id, "digest": digest, "phone_url": phone, "console_url": console})
+    if args.open_only:
+        say("opened; held. Nothing ships without a spoken go.")
+        return OK
+    say("held. Open the phone link, give a reason, then say go. Nothing ships without it.")
+    return wait_release(api, gate_id, session_id, digest, args.wait, args.poll)
+
+
+def _write_outputs(values: dict) -> None:
+    """GitHub Actions step outputs, when running there. Never includes a secret."""
+    out = os.environ.get("GITHUB_OUTPUT")
+    if not out:
+        return
+    with open(out, "a", encoding="utf-8") as handle:
+        for key, value in values.items():
+            handle.write(f"{key}={value}\n")
+
+
+def split_spec(spec: str) -> tuple[str, str]:
+    """'name@1.2.3' or '@scope/name@1.2.3' to (name, version). Version '' when not pinned."""
+    spec = spec.strip()
+    head, sep, version = spec.rpartition("@")
+    if not sep or not head or head == "@" * len(head):
+        return spec, ""
+    return head, version
+
+
+def cmd_install(args) -> int:
+    api, problem = _api(args)
+    if problem:
+        say(f"fail closed: {problem}")
+        return ERROR
+    name, version = split_spec(args.package)
+    if not name or not version or any(ch in version for ch in "^~*<> |"):
+        say("fail closed: pin an exact version, for example: shipgate install left-pad@1.3.0")
+        return ERROR
+    if not args.no_warm:
+        _warm_in_background(api)
+    if not _healthy(api):
+        return ERROR
+    body: dict = {}
+    if args.facts:
+        # Package facts you already resolved (publish time, integrity, scripts...). Untrusted data to the
+        # gate; missing facts fail closed there. Name and version always come from the command line.
+        try:
+            facts = json.loads(Path(args.facts).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            say(f"fail closed: --facts is not a readable JSON file ({type(exc).__name__})")
+            return ERROR
+        if not isinstance(facts, dict):
+            say("fail closed: --facts must hold a JSON object")
+            return ERROR
+        body.update(facts)
+    body.update(
+        {
+            "ecosystem": "npm",
+            "phase": "install",
+            "package_name": name,
+            "version": version,
+            "requested_by": "shipgate-cli",
+            "command": f"npm install {name}@{version}",
+        }
+    )
+    status, report = call("POST", f"{api}/api/v1/preinstall", json.dumps(body).encode(), timeout=60)
+    gate_id = report.get("gate_id") if status == 200 else ""
+    if not gate_id:
+        say(f"fail closed: the gate did not open (HTTP {status})")
+        return ERROR
+    phone, console = links(api, gate_id)
+    say(f"checks for {name}@{version}: {report.get('decision')}")
+    for reason in (report.get("reasons") or [])[:8]:
+        say("  -", str(reason)[:200])
+    say("gate id", gate_id)
+    say("phone  ", phone)
+    say("console", console)
+    say("held. Open the phone link, give a reason, then say allow (or block). Nothing installs without it.")
+    code = wait_install(api, gate_id, args.wait, args.poll)
+    if code != OK:
+        say(f"not installed: {name}@{version}")
+        return code
+    say(f"allowed on the phone: {name}@{version}. Running npm install.")
+    try:
+        return subprocess.call([args.npm, "install", f"{name}@{version}", *args.npm_args])
+    except OSError as exc:
+        say(f"fail closed: could not run {args.npm} ({type(exc).__name__})")
+        return ERROR
+
+
+def cmd_status(args) -> int:
+    api, problem = _api(args)
+    if problem:
+        say(f"fail closed: {problem}")
+        return ERROR
+    status, gate = call("GET", f"{api}/api/v1/gates/{urllib.parse.quote(args.gate_id)}")
+    if status != 200:
+        say(f"gate not found or unreachable (HTTP {status})")
+        return ERROR
+    if args.json:
+        print(json.dumps({k: gate.get(k) for k in ("id", "kind", "repo", "status", "decision", "artefact_sha256", "team")}, indent=2))
+        return OK
+    phone, console = links(api, gate.get("id") or args.gate_id)
+    say("gate   ", gate.get("id"), f"({gate.get('kind')}, {gate.get('repo')})")
+    say("state  ", describe(gate))
+    say("digest ", gate.get("artefact_sha256"))
+    if gate.get("team"):
+        say("team   ", gate.get("team"))
+    digest = gate.get("artefact_sha256") or ""
+    say("bound  ", "yes" if gate.get("status") in BOUND and verified_ship(gate, digest) else "no")
+    say("phone  ", phone)
+    say("console", console)
+    return OK
+
+
+def cmd_warm(args) -> int:
+    api, problem = _api(args)
+    if problem:
+        say(f"fail closed: {problem}")
+        return ERROR
+    status, body = call("POST", f"{api}/api/v1/warm", b"", timeout=60)
+    say(f"warm: HTTP {status}")
+    return OK if status == 200 else ERROR
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="shipgate", description="Ship Gate: a spoken, digest-bound go for releases and installs.")
+    parser.add_argument("--version", action="version", version=f"shipgate {__version__}")
+    parser.add_argument("--api", default="", help="gate URL (default: SHIPGATE_API_URL)")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    release = sub.add_parser("release", help="open a release gate and wait for a spoken go")
+    release.add_argument("--service", required=True, help="service name shown on the phone and console")
+    release.add_argument("--artefact", required=True, help="artefact file, or sha256:<digest> (a container image)")
+    release.add_argument("--wait", type=float, default=600, help="seconds to wait for the phone (default 600)")
+    release.add_argument("--poll", type=float, default=2.0, help=argparse.SUPPRESS)
+    release.add_argument("--commit", default="", help="commit sha (default: from CI env, else 'local')")
+    release.add_argument("--ref", default="", help="branch or tag (default: from CI env)")
+    release.add_argument("--sandbox", action="store_true", help="tell the gate a sandbox run will report first")
+    release.add_argument("--open-only", action="store_true", help="open the gate, print links, exit 0")
+    release.add_argument("--no-warm", action="store_true", help="skip the prewarm ping")
+    release.set_defaults(func=cmd_release)
+
+    install = sub.add_parser("install", help="ask the gate before npm install (extra npm args go after --)")
+    install.add_argument("package", help="name@exact-version, for example left-pad@1.3.0")
+    install.add_argument("--wait", type=float, default=300, help="seconds to wait for the phone (default 300)")
+    install.add_argument("--poll", type=float, default=1.0, help=argparse.SUPPRESS)
+    install.add_argument("--npm", default="npm", help="npm binary to run after an allow (default npm)")
+    install.add_argument("--facts", default="", help="JSON file of package facts to send (optional)")
+    install.add_argument("--no-warm", action="store_true", help="skip the prewarm ping")
+    install.set_defaults(func=cmd_install)
+
+    status = sub.add_parser("status", help="show one gate")
+    status.add_argument("gate_id")
+    status.add_argument("--json", action="store_true")
+    status.set_defaults(func=cmd_status)
+
+    warm = sub.add_parser("warm", help="wake the gate before a release")
+    warm.set_defaults(func=cmd_warm)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    extra: list[str] = []
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, extra = argv[:cut], argv[cut + 1 :]
+    args = build_parser().parse_args(argv)
+    args.npm_args = extra
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        say("\nstopped; nothing shipped or installed")
+        return ERROR
+
+
+if __name__ == "__main__":
+    sys.exit(main())

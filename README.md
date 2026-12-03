@@ -139,6 +139,8 @@ uv run python ../eval/run_eval.py
 
 One Cloud Run service serves the API, the console and the phone page. Commands, environment variables and the switches for Gemini, Gemini Live and the Cloud Logging sink are in [SETUP.md](SETUP.md).
 
+To put the gate in your own pipeline (GitHub Actions, GitLab CI, Jenkins, CircleCI, a laptop terminal, Cloud Deploy), see [docs/CONNECT.md](docs/CONNECT.md).
+
 ## Repo map
 
 ```

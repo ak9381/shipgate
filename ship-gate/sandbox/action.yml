@@ -28,6 +28,10 @@ inputs:
     description: The CI HMAC key. Only the sender process gets it; the sandbox step never does.
     required: false
     default: ""
+  team-id:
+    description: Team id when hmac-key is a per-team key (SHIPGATE_TEAM_KEYS on the server). Empty for the shared key.
+    required: false
+    default: ""
 
 outputs:
   status:
@@ -60,13 +64,14 @@ runs:
         SG_KEY: ${{ inputs.hmac-key }}
         SG_URL: ${{ inputs.ship-gate-url }}
         SG_GATE: ${{ inputs.gate-id }}
+        SG_TEAM: ${{ inputs.team-id }}
       run: |
         out="${RUNNER_TEMP}/shipgate-sandbox"
         mkdir -p "$out"
         : > "$out/events.jsonl"
         # The key goes on stdin; env -u keeps it out of the sender's /proc environ.
         printf '%s\n' "$SG_KEY" | env -u SG_KEY nohup python3 "$GITHUB_ACTION_PATH/sender.py" --key-stdin \
-          --api "$SG_URL" --gate-id "$SG_GATE" \
+          --api "$SG_URL" --gate-id "$SG_GATE" --team "$SG_TEAM" \
           --events "$out/events.jsonl" --report "$out/sandbox_report.json" --max-seconds 1500 \
           > "$out/sender.log" 2>&1 &
         echo $! > "$out/sender.pid"

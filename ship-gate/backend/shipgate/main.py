@@ -202,18 +202,50 @@ def _loopback(host: str | None) -> bool:
     return host in {None, "", "127.0.0.1", "::1", "localhost", "testclient"}
 
 
-def _require_hmac(raw: bytes, header: str | None, host: str | None = None) -> None:
+def _team_key(team: str) -> str:
+    """The signing key for one team from SHIPGATE_TEAM_KEYS ({"team-id": "secret"}), stripped. "" when unknown.
+
+    An unreadable key list counts as empty, so every named team is refused (fail closed).
+    """
+    try:
+        keys = json.loads(os.environ.get("SHIPGATE_TEAM_KEYS") or "{}")
+    except ValueError:
+        log.warning("SHIPGATE_TEAM_KEYS is not valid JSON; every team-signed call is refused")
+        return ""
+    if not isinstance(keys, dict):
+        return ""
+    value = keys.get(team)
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _require_hmac(raw: bytes, header: str | None, host: str | None = None, team: str | None = None) -> str | None:
+    """Check the body signature. Returns the verified team id, or None for the single legacy secret.
+
+    A named team (X-Shipgate-Team) is checked only against that team's key, on loopback too.
+    """
+    team = (team or "").strip()
+    if team:
+        secret = _team_key(team)
+        if not secret:
+            raise HTTPException(status_code=401, detail="fail closed: unknown team")
+        if not header or not header.startswith("sha256="):
+            raise HTTPException(status_code=401, detail="fail closed: missing signature")
+        digest = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(header.removeprefix("sha256="), digest):
+            raise HTTPException(status_code=401, detail="fail closed: bad signature for this team")
+        return team
     # Strip surrounding whitespace: a secret piped into Secret Manager keeps a trailing newline.
     secret = (os.environ.get("SHIPGATE_CI_HMAC_SECRET") or "").strip()
     if not secret:
         if not _loopback(host):
             raise HTTPException(status_code=401, detail="fail closed: unsigned non-loopback call")
-        return
+        return None
     if not header or not header.startswith("sha256="):
         raise HTTPException(status_code=401, detail="fail closed: missing signature")
     digest = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
     if not hmac.compare_digest(header.removeprefix("sha256="), digest):
         raise HTTPException(status_code=401, detail="fail closed: bad signature")
+    return None
 
 
 # https://github.com/<owner>/<repo>/actions/runs/<id>, nothing else (no query, no fragment, no other host).
@@ -224,7 +256,7 @@ RUN_URL = re.compile(r"https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-
 async def ci_webhook(request: Request) -> dict:
     raw = await request.body()
     host = request.client.host if request.client else None
-    _require_hmac(raw, request.headers.get("x-shipgate-signature"), host)
+    team = _require_hmac(raw, request.headers.get("x-shipgate-signature"), host, request.headers.get("x-shipgate-team"))
     try:
         body = CIIn.model_validate_json(raw)
     except Exception:
@@ -235,6 +267,8 @@ async def ci_webhook(request: Request) -> dict:
     host = request.client.host if request.client else None
     if not _loopback(host):
         data["blame_root"] = None
+    # Set from the verified header only. A "team" in the body is not a CIIn field and is dropped.
+    data["team"] = team or ""
     try:
         return engine.open_ci(data)
     except engine.ArtefactRejected as exc:
@@ -253,7 +287,7 @@ async def _signed_json(request: Request, limit: int) -> object:
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail="fail closed: body over the size cap")
     host = request.client.host if request.client else None
-    _require_hmac(raw, request.headers.get("x-shipgate-signature"), host)
+    _require_hmac(raw, request.headers.get("x-shipgate-signature"), host, request.headers.get("x-shipgate-team"))
     try:
         return json.loads(raw)
     except ValueError:

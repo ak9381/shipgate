@@ -1,0 +1,180 @@
+name: Ship Gate release gate
+description: >
+  Hold a release until a person gives a spoken go on the Ship Gate phone page, bound to this
+  artefact's sha256. Prewarms the gate, opens it through the HMAC-signed CI webhook, optionally
+  sandboxes a new npm package first, then waits. The step fails closed: it passes only when the gate
+  is bound to this digest after a verified ship call.
+
+inputs:
+  api-url:
+    description: Ship Gate base URL (https).
+    required: true
+  hmac-secret:
+    description: The signing key. The shared SHIPGATE_CI_HMAC_SECRET, or your team's key with team-id.
+    required: true
+  team-id:
+    description: Your team id when hmac-secret is a per-team key (SHIPGATE_TEAM_KEYS on the server).
+    required: false
+    default: ""
+  service:
+    description: Service name shown on the phone and console.
+    required: true
+  artefact:
+    description: >
+      Path to the artefact to bind. A .tgz/.tar.gz/.tar goes as is (the gate reads package.json and the
+      lockfile). Any other file is pinned by its sha256 inside a small release manifest. Use this or
+      artefact-digest.
+    required: false
+    default: ""
+  artefact-digest:
+    description: sha256:<hex> to bind instead of a file (a container image digest, say).
+    required: false
+    default: ""
+  sandbox-package:
+    description: Space-separated package@version specs to sandbox before anyone is asked. Empty skips the sandbox.
+    required: false
+    default: ""
+  sandbox-project-dir:
+    description: Folder with package.json and package-lock.json for the sandbox run.
+    required: false
+    default: "."
+  wait-seconds:
+    description: Seconds to wait for the spoken go. Set the job's timeout-minutes above this.
+    required: false
+    default: "600"
+
+outputs:
+  gate-id:
+    description: The gate id.
+    value: ${{ steps.open.outputs.gate_id }}
+  digest:
+    description: The sha256 the go is bound to. Empty unless the gate bound.
+    value: ${{ steps.wait.outputs.digest }}
+  console-url:
+    description: Console link for this gate.
+    value: ${{ steps.open.outputs.console_url }}
+  phone-url:
+    description: Phone page link for this gate. It rings only while the page is open.
+    value: ${{ steps.open.outputs.phone_url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Prewarm the gate (no secret, fire and forget)
+      shell: bash
+      env:
+        SG_URL: ${{ inputs.api-url }}
+      run: |
+        if [ -n "${SG_URL}" ]; then
+          nohup curl -s -m 60 -X POST "${SG_URL%/}/api/v1/warm" >/dev/null 2>&1 &
+        fi
+
+    - name: Open the release gate (held)
+      id: open
+      shell: bash
+      env:
+        SHIPGATE_API_URL: ${{ inputs.api-url }}
+        SHIPGATE_CI_HMAC_SECRET: ${{ inputs.hmac-secret }}
+        SHIPGATE_TEAM_ID: ${{ inputs.team-id }}
+        SG_SERVICE: ${{ inputs.service }}
+        SG_ARTEFACT: ${{ inputs.artefact }}
+        SG_DIGEST: ${{ inputs.artefact-digest }}
+        SG_SANDBOX: ${{ inputs.sandbox-package }}
+      run: |
+        if [ -z "${SHIPGATE_API_URL}" ]; then echo "fail closed: api-url is empty"; exit 1; fi
+        if [ -z "${SHIPGATE_CI_HMAC_SECRET}" ]; then echo "fail closed: hmac-secret is empty"; exit 1; fi
+        if [ -n "${SG_ARTEFACT}" ] && [ -n "${SG_DIGEST}" ]; then echo "fail closed: set artefact or artefact-digest, not both"; exit 1; fi
+        if [ -z "${SG_ARTEFACT}" ] && [ -z "${SG_DIGEST}" ]; then echo "fail closed: set artefact or artefact-digest"; exit 1; fi
+        args=(--open-only --service "${SG_SERVICE}" --commit-sha "${GITHUB_SHA}")
+        if [ -n "${SG_ARTEFACT}" ]; then args+=(--artefact "${SG_ARTEFACT}"); else args+=(--artefact-digest "${SG_DIGEST}"); fi
+        if [ -n "${SG_SANDBOX}" ]; then args+=(--sandbox); fi
+        python3 "${GITHUB_ACTION_PATH}/../scripts/ci_release_gate.py" "${args[@]}"
+
+    # The sandbox steps below are the same as ship-gate/sandbox/action.yml. They call its scripts from
+    # this action's own checkout, so the sandbox always matches the ref you pinned this action to
+    # (a composite action cannot pin a nested action to its own ref).
+    - name: Sandbox - install strace (Linux runner)
+      if: inputs.sandbox-package != '' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        if ! command -v strace >/dev/null; then
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq strace
+        fi
+        strace -V | head -1
+
+    - name: Sandbox - start the sender (holds the key, outside the sandbox)
+      if: inputs.sandbox-package != ''
+      shell: bash
+      env:
+        SG_KEY: ${{ inputs.hmac-secret }}
+        SG_URL: ${{ inputs.api-url }}
+        SG_GATE: ${{ steps.open.outputs.gate_id }}
+        SG_TEAM: ${{ inputs.team-id }}
+      run: |
+        out="${RUNNER_TEMP}/shipgate-sandbox"
+        mkdir -p "$out"
+        : > "$out/events.jsonl"
+        # The key goes on stdin; env -u keeps it out of the sender's /proc environ.
+        printf '%s\n' "$SG_KEY" | env -u SG_KEY nohup python3 "${GITHUB_ACTION_PATH}/../sandbox/sender.py" --key-stdin \
+          --api "$SG_URL" --gate-id "$SG_GATE" --team "$SG_TEAM" \
+          --events "$out/events.jsonl" --report "$out/sandbox_report.json" --max-seconds 1500 \
+          > "$out/sender.log" 2>&1 &
+        echo $! > "$out/sender.pid"
+
+    - name: Sandbox - run it (no secrets in this step)
+      if: inputs.sandbox-package != ''
+      shell: bash
+      env:
+        SG_PROJECT: ${{ inputs.sandbox-project-dir }}
+        SG_PACKAGES: ${{ inputs.sandbox-package }}
+      run: |
+        out="${RUNNER_TEMP}/shipgate-sandbox"
+        args=()
+        for spec in $SG_PACKAGES; do args+=(--add "$spec"); done
+        # env -i: the runner and every package script start from an empty environment.
+        env -i PATH="$PATH" HOME="$HOME" GITHUB_ACTIONS=true \
+          python3 "${GITHUB_ACTION_PATH}/../sandbox/sandbox.py" --project "$SG_PROJECT" "${args[@]}" \
+          --out "$out" --events "$out/events.jsonl" --run-id "sbx_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+
+    - name: Sandbox - wait for the sender to post the report
+      if: inputs.sandbox-package != ''
+      shell: bash
+      run: |
+        out="${RUNNER_TEMP}/shipgate-sandbox"
+        pid="$(cat "$out/sender.pid")"
+        for _ in $(seq 1 120); do
+          kill -0 "$pid" 2>/dev/null || break
+          sleep 1
+        done
+        cat "$out/sender.log"
+        if ! grep -q "report HTTP 200" "$out/sender.log"; then
+          echo "fail closed: the gate did not accept the sandbox report"
+          exit 1
+        fi
+
+    - name: Sandbox - upload sandbox_report.json
+      if: inputs.sandbox-package != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: sandbox-report
+        path: |
+          ${{ runner.temp }}/shipgate-sandbox/sandbox_report.json
+          ${{ runner.temp }}/shipgate-sandbox/events.jsonl
+          ${{ runner.temp }}/shipgate-sandbox/logs/
+        if-no-files-found: error
+
+    - name: Wait for a spoken go, or fail closed
+      id: wait
+      shell: bash
+      env:
+        SHIPGATE_API_URL: ${{ inputs.api-url }}
+        SHIPGATE_CI_HMAC_SECRET: ${{ inputs.hmac-secret }}
+        SHIPGATE_TEAM_ID: ${{ inputs.team-id }}
+        SG_WAIT: ${{ inputs.wait-seconds }}
+        GATE_ID: ${{ steps.open.outputs.gate_id }}
+        SESSION_ID: ${{ steps.open.outputs.session_id }}
+        OPENED_DIGEST: ${{ steps.open.outputs.digest }}
+      run: |
+        python3 "${GITHUB_ACTION_PATH}/../scripts/ci_release_gate.py" --wait-seconds "${SG_WAIT}" \
+          --wait-gate "${GATE_ID}" --session "${SESSION_ID}" --digest "${OPENED_DIGEST}"

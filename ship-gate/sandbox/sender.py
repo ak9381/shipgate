@@ -52,11 +52,17 @@ def sign(key: bytes, raw: bytes) -> str:
     return "sha256=" + hmac.new(key, raw, hashlib.sha256).hexdigest()
 
 
+# The team id for a per-team key (SHIPGATE_TEAM_KEYS on the server). Empty for the single shared key.
+TEAM = ""
+
+
 def post(url: str, body: dict, key: bytes, timeout: float = 15) -> tuple[int, dict]:
     raw = json.dumps(body, separators=(",", ":")).encode()
     headers = {"content-type": "application/json", "user-agent": "shipgate-sandbox-sender"}
     if key:
         headers["x-shipgate-signature"] = sign(key, raw)
+    if TEAM:
+        headers["x-shipgate-team"] = TEAM
     req = urllib.request.Request(url, data=raw, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
@@ -157,8 +163,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", default="")
     parser.add_argument("--key-stdin", action="store_true")
     parser.add_argument("--max-seconds", type=float, default=1200)
+    parser.add_argument("--team", default="", help="team id when the key is a per-team key")
     args = parser.parse_args(argv)
     harden()
+    global TEAM
+    TEAM = args.team.strip()
     key = sys.stdin.readline().strip().encode() if args.key_stdin else os.environ.pop("SHIPGATE_CI_HMAC_SECRET", "").encode()
     host = urllib.parse.urlparse(args.api).hostname
     if not key and host not in {"127.0.0.1", "localhost", "::1"}:

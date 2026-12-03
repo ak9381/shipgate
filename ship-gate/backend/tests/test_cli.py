@@ -1,0 +1,290 @@
+"""The shipgate CLI (ship-gate/cli/shipgate.py). No network: every HTTP call goes through a fake.
+
+It signs the exact body with a whitespace-stripped key, sends the team header for a per-team key,
+never prints a secret, and fails closed: exit 0 only when bound and shipped to this digest (release)
+or allowed on the phone (install); 2 on a refusal, 3 on a timeout while held, 1 on setup errors.
+"""
+
+import hashlib
+import hmac
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture()
+def cli(monkeypatch):
+    module = _load(ROOT / "cli" / "shipgate.py", "shipgate_cli_under_test")
+    monkeypatch.setattr(module.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(module, "_warm_in_background", lambda api: None)
+    for key in ("SHIPGATE_CI_HMAC_SECRET", "SHIPGATE_TEAM_ID", "SHIPGATE_TEAM_KEY", "GITHUB_OUTPUT", "GITHUB_SERVER_URL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SHIPGATE_API_URL", "https://gate.example.test")
+    return module
+
+
+SECRET = "s" * 64
+DIGEST_FILE_TEXT = b"binary build output\n"
+
+
+class FakeGate:
+    """A tiny scripted server. `views` is the sequence of gate states GET returns."""
+
+    def __init__(self, views, webhook_status=200, ship_ok=True):
+        self.views = list(views)
+        self.webhook_status = webhook_status
+        self.ship_ok = ship_ok
+        self.posts = []
+        self.ship_calls = 0
+        self.digest = ""
+
+    def __call__(self, method, url, raw=None, headers=None, timeout=20):
+        if url.endswith("/api/v1/health"):
+            return 200, {"ok": True, "provider_label": "fake-LLM", "live_gemini": False}
+        if url.endswith("/api/v1/ci/webhook"):
+            self.posts.append((raw, dict(headers or {})))
+            if self.webhook_status != 200:
+                return self.webhook_status, {"detail": "fail closed: bad signature"}
+            body = json.loads(raw)
+            import base64
+
+            self.digest = hashlib.sha256(base64.b64decode(body["artefact_b64"])).hexdigest()
+            return 200, {"id": "g_1", "session_id": "v_1", "artefact_sha256": self.digest, "team": headers.get("x-shipgate-team", "")}
+        if url.endswith("/tools/ship"):
+            self.ship_calls += 1
+            return (200, {"accepted": True}) if self.ship_ok else (409, {"accepted": False, "reason": "closed"})
+        if url.endswith("/api/v1/preinstall"):
+            self.posts.append((raw, dict(headers or {})))
+            return 200, {"gate_id": "g_2", "decision": "hold", "reasons": ["published 2 days ago"]}
+        if "/api/v1/gates/" in url:
+            view = self.views.pop(0) if len(self.views) > 1 else self.views[0]
+            view = dict(view)
+            view.setdefault("artefact_sha256", self.digest)
+            return 200, view
+        return 404, {}
+
+
+def _go_events(digest):
+    return [
+        {"kind": "gate.opened", "ts": "2026-12-03T10:00:00Z", "payload": {}},
+        {"kind": "voice.decision", "ts": "2026-12-03T10:01:00Z", "payload": {"intent": "go", "accepted": True, "artefact_sha256": digest}},
+    ]
+
+
+def _artefact(tmp_path):
+    path = tmp_path / "app.bin"
+    path.write_bytes(DIGEST_FILE_TEXT)
+    return path
+
+
+def test_signing_strips_whitespace_and_matches_server_rule(cli):
+    raw = b'{"a": 1}'
+    expected = "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
+    assert cli.sign(SECRET + "\n", raw) == expected
+    assert cli.sign("  " + SECRET, raw) == expected
+
+
+def test_credentials_prefer_team_key_and_strip(cli):
+    assert cli.credentials({"SHIPGATE_CI_HMAC_SECRET": " x \n"}) == ("", "x")
+    assert cli.credentials({"SHIPGATE_TEAM_ID": " team-a ", "SHIPGATE_TEAM_KEY": "k\n", "SHIPGATE_CI_HMAC_SECRET": "x"}) == ("team-a", "k")
+    # A team with no team key does not fall back to the shared key.
+    assert cli.credentials({"SHIPGATE_TEAM_ID": "team-a", "SHIPGATE_CI_HMAC_SECRET": "x"}) == ("team-a", "")
+
+
+def test_release_bound_exits_0_and_signs_exact_body(cli, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("SHIPGATE_TEAM_ID", "team-a")
+    monkeypatch.setenv("SHIPGATE_TEAM_KEY", SECRET + "\n")
+    fake = FakeGate([])
+    fake.views = [
+        {"status": "awaiting", "session": {"state": "listening"}},
+        {"status": "held", "session": {"state": "bound"}, "audit_events": "later"},
+    ]
+
+    def views_with_digest():
+        d = fake.digest
+        return [
+            {"status": "awaiting", "session": {"state": "listening"}, "audit_events": []},
+            {"status": "awaiting", "session": {"state": "bound"}, "audit_events": _go_events(d)},
+            {"status": "rolling_out", "session": {"state": "bound"}, "audit_events": _go_events(d) + [{"kind": "tool.go", "payload": {"artefact_sha256": d}}]},
+        ]
+
+    original = fake.__call__
+
+    def call(method, url, raw=None, headers=None, timeout=20):
+        if "/api/v1/gates/g_1" in url and not url.endswith("/ship") and isinstance(fake.views[0].get("audit_events"), str):
+            fake.views = views_with_digest()
+        return original(method, url, raw, headers, timeout)
+
+    monkeypatch.setattr(cli, "call", call)
+    code = cli.main(["release", "--service", "demo-payments", "--artefact", str(_artefact(tmp_path)), "--wait", "5"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert fake.ship_calls == 1
+    raw, headers = fake.posts[0]
+    assert headers["x-shipgate-team"] == "team-a"
+    assert headers["x-shipgate-signature"] == "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
+    assert "/phone?gate=g_1" in out and "/?gate=g_1" in out
+    assert hashlib.sha256(DIGEST_FILE_TEXT).hexdigest() in out
+    assert SECRET not in out
+
+
+def test_release_refused_exits_2(cli, monkeypatch, tmp_path):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    fake = FakeGate([{"status": "rejected", "session": {"state": "closed"}, "audit_events": []}])
+    monkeypatch.setattr(cli, "call", fake)
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path)), "--wait", "5"]) == 2
+    assert fake.ship_calls == 0
+
+
+def test_release_held_until_timeout_exits_3(cli, monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    fake = FakeGate([{"status": "held", "session": {"state": "listening"}, "audit_events": []}])
+    monkeypatch.setattr(cli, "call", fake)
+    clock = iter(range(0, 10_000, 1))
+    monkeypatch.setattr(cli.time, "time", lambda: float(next(clock)))
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path)), "--wait", "5"]) == 3
+    assert fake.ship_calls == 0
+    assert "timed out" in capsys.readouterr().out
+
+
+def test_release_go_without_verified_ship_is_not_bound(cli, monkeypatch, tmp_path):
+    """A go is on the gate but the ship tool refuses (closed session, changed bytes): exit 2, never 0."""
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    fake = FakeGate([{"status": "awaiting", "session": {"state": "bound"}}], ship_ok=False)
+    monkeypatch.setattr(cli, "call", fake)
+    monkeypatch.setattr(cli, "spoken_go", lambda gate, d: True)
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path)), "--wait", "5"]) == 2
+
+
+def test_release_bound_status_without_tool_go_keeps_waiting(cli, monkeypatch, tmp_path):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    fake = FakeGate([{"status": "clear", "session": {"state": "bound"}, "audit_events": []}])
+    monkeypatch.setattr(cli, "call", fake)
+    clock = iter(range(0, 10_000, 1))
+    monkeypatch.setattr(cli.time, "time", lambda: float(next(clock)))
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path)), "--wait", "5"]) == 3
+
+
+def test_release_webhook_401_and_missing_secret_fail_closed(cli, monkeypatch, tmp_path, capsys):
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path))]) == 1  # no key, not loopback
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", "  wrong-key \n")
+    monkeypatch.setattr(cli, "call", FakeGate([], webhook_status=401))
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path))]) == 2
+    assert "wrong-key" not in capsys.readouterr().out
+
+
+def test_release_unreachable_and_http_fail_closed(cli, monkeypatch, tmp_path):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    monkeypatch.setattr(cli, "call", lambda *a, **k: (0, {"error": "URLError"}))
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path))]) == 1
+    monkeypatch.setenv("SHIPGATE_API_URL", "http://gate.example.test")
+    assert cli.main(["release", "--service", "s", "--artefact", str(_artefact(tmp_path))]) == 1
+
+
+def test_bad_artefact_fails_closed(cli, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    assert cli.main(["release", "--service", "s", "--artefact", "sha256:nothex"]) == 1
+
+
+def test_digest_artefact_and_manifest_match_ci_script(cli):
+    ci = _load(ROOT / "scripts" / "ci_release_gate.py", "ci_release_gate_for_cli")
+    digest = "ab" * 32
+    blob, pinned = cli.load_artefact("sha256:" + digest.upper(), "svc", "c1")
+    assert pinned == digest
+    assert blob == ci.release_manifest("svc", digest, "digest", "c1")
+    assert ci.load_artefact("", "sha256:" + digest, "svc", "c1") == (blob, digest)
+    # Same gate states in both clients.
+    assert (cli.REFUSED, cli.WAITING, cli.BOUND) == (ci.REFUSED, ci.WAITING, ci.BOUND)
+
+
+def test_install_allowed_runs_npm_only_then(cli, monkeypatch, capsys):
+    identity = "c" * 64
+    allowed = {
+        "status": "clear",
+        "decision": "allow",
+        "identity_sha256": identity,
+        "session": {"state": "bound"},
+        "audit_events": [
+            {"kind": "gate.opened", "ts": "2026-12-03T10:00:00Z", "payload": {}},
+            {"kind": "voice.decision", "ts": "2026-12-03T10:01:00Z", "payload": {"intent": "allow_install", "accepted": True, "identity_sha256": identity}},
+        ],
+    }
+    fake = FakeGate([{"status": "held", "session": {"state": "listening"}, "audit_events": []}, allowed])
+    monkeypatch.setattr(cli, "call", fake)
+    ran = []
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    assert cli.main(["install", "@scope/widget@1.2.3", "--wait", "5"]) == 0
+    assert ran == [["npm", "install", "@scope/widget@1.2.3"]]
+    body = json.loads(fake.posts[0][0])
+    assert (body["package_name"], body["version"]) == ("@scope/widget", "1.2.3")
+    assert "/phone?gate=g_2" in capsys.readouterr().out
+
+
+def test_install_blocked_or_timeout_never_runs_npm(cli, monkeypatch):
+    ran = []
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    monkeypatch.setattr(cli, "call", FakeGate([{"status": "blocked", "decision": "block", "session": {"state": "closed"}}]))
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 2
+    clock = iter(range(0, 10_000, 1))
+    monkeypatch.setattr(cli.time, "time", lambda: float(next(clock)))
+    monkeypatch.setattr(cli, "call", FakeGate([{"status": "held", "session": {"state": "listening"}}]))
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 3
+    # "clear" with no accepted allow bound to the identity hash is not an allow.
+    monkeypatch.setattr(cli, "call", FakeGate([{"status": "clear", "decision": "allow", "identity_sha256": "c" * 64, "audit_events": []}]))
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 3
+    assert ran == []
+
+
+def test_install_needs_an_exact_version(cli):
+    for spec in ("left-pad", "left-pad@^1.3.0", "left-pad@latest*", "@scope/widget"):
+        assert cli.main(["install", spec]) == 1, spec
+
+
+def test_install_passes_npm_args_after_double_dash(cli, monkeypatch):
+    identity = "d" * 64
+    allowed = {
+        "status": "clear",
+        "decision": "allow",
+        "identity_sha256": identity,
+        "audit_events": [
+            {"kind": "gate.opened", "ts": "1", "payload": {}},
+            {"kind": "voice.decision", "ts": "2", "payload": {"intent": "allow_install", "accepted": True, "identity_sha256": identity}},
+        ],
+    }
+    monkeypatch.setattr(cli, "call", FakeGate([allowed]))
+    ran = []
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5", "--", "--save-exact"]) == 0
+    assert ran == [["npm", "install", "left-pad@1.3.0", "--save-exact"]]
+
+
+
+def test_install_blocked_gate_is_final_even_with_session_open(cli, monkeypatch):
+    """The server refuses an allow on a blocked gate, so the CLI stops at once and npm never runs."""
+    blocked_open = {"status": "blocked", "decision": "block", "session": {"state": "awaiting_decision"}, "audit_events": []}
+    monkeypatch.setattr(cli, "call", FakeGate([blocked_open]))
+    ran = []
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 2
+    assert ran == []
+
+
+def test_install_facts_are_sent_but_name_and_version_come_from_the_command(cli, monkeypatch, tmp_path):
+    facts = tmp_path / "facts.json"
+    facts.write_text(json.dumps({"package_name": "evil", "version": "9.9.9", "file_sha256": "b" * 64}), encoding="utf-8")
+    fake = FakeGate([{"status": "rejected", "session": {"state": "closed"}}])
+    monkeypatch.setattr(cli, "call", fake)
+    assert cli.main(["install", "left-pad@1.3.0", "--facts", str(facts), "--wait", "5"]) == 2
+    body = json.loads(fake.posts[0][0])
+    assert (body["package_name"], body["version"], body["file_sha256"]) == ("left-pad", "1.3.0", "b" * 64)

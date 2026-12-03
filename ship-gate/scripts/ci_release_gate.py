@@ -95,6 +95,65 @@ def build_artefact(commit_sha: str, root: Path = DEMO_RELEASE) -> bytes:
     return out.getvalue()
 
 
+TARBALL_SUFFIXES = (".tgz", ".tar.gz", ".tar")
+
+
+def release_manifest(service: str, artefact_sha256: str, name: str, commit_sha: str) -> bytes:
+    """A tiny deterministic .tgz that pins one artefact digest. Same inputs, same bytes.
+
+    Used for an artefact the gate cannot read as a tarball (a binary, a jar, a container image
+    digest). The gate binds the go to these bytes, and these bytes name the artefact's sha256.
+    Kept identical to ship-gate/cli/shipgate.py (a test checks both give the same bytes).
+    """
+    text = json.dumps(
+        {"service": service, "artefact": name, "artefact_sha256": artefact_sha256, "commit": commit_sha},
+        sort_keys=True,
+        indent=2,
+    ) + "\n"
+    data = text.encode("utf-8")
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        info = tarfile.TarInfo("package/RELEASE.json")
+        info.size = len(data)
+        info.mtime = 0
+        info.mode = 0o644
+        tar.addfile(info, io.BytesIO(data))
+    out = io.BytesIO()
+    with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as handle:
+        handle.write(raw.getvalue())
+    return out.getvalue()
+
+
+def normal_digest(value: str) -> str:
+    """'sha256:<hex>' or '<hex>' to 64 lower-case hex characters, or '' when it is not one."""
+    text = value.strip().lower().removeprefix("sha256:")
+    return text if len(text) == 64 and all(c in "0123456789abcdef" for c in text) else ""
+
+
+def load_artefact(path: str, digest: str, service: str, commit_sha: str) -> tuple[bytes, str]:
+    """The bytes the gate binds to, and the artefact digest they stand for.
+
+    A .tgz/.tar.gz/.tar file goes as is (the gate reads its files). Any other file, or a bare
+    digest, goes as a release manifest that pins its sha256. Raises ValueError to fail closed.
+    """
+    if path:
+        if path.endswith(TARBALL_SUFFIXES):
+            blob = Path(path).read_bytes()
+            return blob, hashlib.sha256(blob).hexdigest()
+        pinned = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        return release_manifest(service, pinned, Path(path).name, commit_sha), pinned
+    pinned = normal_digest(digest)
+    if not pinned:
+        raise ValueError("artefact digest is not sha256:<64 hex>")
+    return release_manifest(service, pinned, "digest", commit_sha), pinned
+
+
+def team_headers() -> dict:
+    """X-Shipgate-Team when SHIPGATE_TEAM_ID names a per-team key. The key itself is never sent."""
+    team = os.environ.get("SHIPGATE_TEAM_ID", "").strip()
+    return {"x-shipgate-team": team} if team else {}
+
+
 def sign(secret: str, raw: bytes) -> str:
     # Strip surrounding whitespace, the same way the server does.
     return "sha256=" + hmac.new(secret.strip().encode(), raw, hashlib.sha256).hexdigest()
@@ -170,8 +229,20 @@ def main() -> int:
     parser.add_argument("--wait-gate", default="", help="skip opening; wait on this gate id (with --session and --digest)")
     parser.add_argument("--session", default="")
     parser.add_argument("--digest", default="")
+    parser.add_argument("--service", default="demo-payments", help="service name shown on the gate (repo field)")
+    parser.add_argument("--artefact", default="", help="artefact file to bind instead of the demo build")
+    parser.add_argument("--artefact-digest", default="", help="sha256:<hex> to bind (a container image, say)")
     args = parser.parse_args()
+    custom = bool(args.artefact or args.artefact_digest)
     if args.digest_only:
+        if custom:
+            try:
+                blob, _ = load_artefact(args.artefact, args.artefact_digest, args.service, args.commit_sha)
+            except (OSError, ValueError) as exc:
+                print(f"fail closed: {exc}")
+                return 1
+            print(hashlib.sha256(blob).hexdigest())
+            return 0
         print(hashlib.sha256(build_artefact(args.commit_sha)).hexdigest())
         return 0
     api = args.api.strip().rstrip("/")
@@ -196,25 +267,40 @@ def main() -> int:
         return wait_for_go(api, args.wait_gate, args.session, args.digest, args.wait_seconds, args.poll_seconds)
 
     t0 = time.time_ns()
-    blob = build_artefact(args.commit_sha)
+    if custom:
+        try:
+            blob, pinned = load_artefact(args.artefact, args.artefact_digest, args.service, args.commit_sha)
+        except (OSError, ValueError) as exc:
+            print(f"fail closed: {exc}")
+            return 1
+        if pinned != hashlib.sha256(blob).hexdigest():
+            print("pinned artefact sha256", pinned, "(inside the release manifest)")
+    else:
+        blob = build_artefact(args.commit_sha)
     digest = hashlib.sha256(blob).hexdigest()
     print("artefact sha256", digest)
     import base64
 
-    raw = json.dumps(
-        {
-            "event": "release",
-            "repo": "demo-payments",
-            "ref": os.environ.get("GITHUB_REF", "refs/heads/main"),
-            "commit_sha": args.commit_sha,
-            "artefact_b64": base64.b64encode(blob).decode(),
-            # The package the release brings in. The tarball path reads names from package.json;
-            # these two fields say the same thing for a server that reads them.
+    demo = {}
+    if not custom:
+        # The package the release brings in. The tarball path reads names from package.json;
+        # these fields say the same thing for a server that reads them.
+        demo = {
             "package_name": DEMO_PACKAGE.rpartition("@")[0] or DEMO_PACKAGE,
             "package_version": DEMO_PACKAGE.rpartition("@")[2] if "@" in DEMO_PACKAGE.lstrip("@") else None,
             "dependencies": [{"name": DEMO_PACKAGE.rpartition("@")[0], "version": DEMO_PACKAGE.rpartition("@")[2]}]
             if "@" in DEMO_PACKAGE.lstrip("@")
             else [],
+        }
+
+    raw = json.dumps(
+        {
+            "event": "release",
+            "repo": args.service,
+            "ref": os.environ.get("GITHUB_REF", "refs/heads/main"),
+            "commit_sha": args.commit_sha,
+            "artefact_b64": base64.b64encode(blob).decode(),
+            **demo,
             "t0_ci_trigger_ns": t0,
             "sandbox_expected": bool(args.sandbox),
             # "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}", so the console can link the run.
@@ -222,6 +308,7 @@ def main() -> int:
         }
     ).encode()
     headers = {"x-shipgate-signature": sign(secret, raw)} if secret else {}
+    headers.update(team_headers())
     # Opening a gate runs live registry and OSV reads and a Gemini investigation, and Cloud Run
     # may cold start: the first real run took about 34 s. Allow 120 s before failing closed.
     status, gate = call("POST", api + "/api/v1/ci/webhook", raw, headers, timeout=120)
@@ -232,6 +319,7 @@ def main() -> int:
     session_id = gate.get("session_id") or ""
     print("gate id", gate_id)
     print("console", api + "/?gate=" + gate_id)
+    print("phone", api + "/phone?gate=" + gate_id)
     if gate.get("artefact_sha256") != digest:
         print("fail closed: server digest differs from the built artefact")
         return 1
@@ -239,7 +327,10 @@ def main() -> int:
         out = os.environ.get("GITHUB_OUTPUT")
         if out:
             with open(out, "a", encoding="utf-8") as handle:
-                handle.write(f"gate_id={gate_id}\nsession_id={session_id}\ndigest={digest}\n")
+                handle.write(
+                    f"gate_id={gate_id}\nsession_id={session_id}\ndigest={digest}\n"
+                    f"console_url={api}/?gate={gate_id}\nphone_url={api}/phone?gate={gate_id}\n"
+                )
         print("opened; held" + (" until the sandbox reports" if args.sandbox else ""))
         return 0
     print("held. Waiting for a spoken go on the phone. Nothing ships without it.")
