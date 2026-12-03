@@ -34,8 +34,8 @@ function Qr({ text }: { text: string }) {
   if (!code) return null;
   return (
     <svg className="pp-qr" viewBox={`0 0 ${code.size} ${code.size}`} role="img" aria-label={`QR code for ${text}`} shapeRendering="crispEdges">
-      <rect width={code.size} height={code.size} fill="#e9eef2" />
-      <path d={code.path} fill="#0a1013" />
+      <rect width={code.size} height={code.size} fill="#ffffff" />
+      <path d={code.path} fill="#0d1419" />
     </svg>
   );
 }

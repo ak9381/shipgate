@@ -1,43 +1,53 @@
-/* Ship Gate console, "Night call". A release is calling you, at night: one call object in the middle,
-   a near-black ground with two curved forms, frosted panes that visibly blur the lit rim.
-   Text is off-white ink. State colour is pigment, not light: only dots, rail segments, hash underlines and tag fills.
+/* Ship Gate console, light. One call object in the middle on a cool light-grey ground with two quiet curved forms,
+   solid white cards with a hairline and a soft shadow. Text is near-black ink.
+   State colour is pigment, not light: only dots, rail segments, hash underlines and tag fills.
    Values: shipgate-research/design/glass-v4 (DIRECTION.md, tools/gen.py), muted per owner feedback 3 Dec 2026. */
 
 :root {
-  color-scheme: dark;
-  --ground: #070b0f;
-  --field-teal: #113039;
-  --field-blue: #101f3a;
-  --form-rim: #c2dade;
-  --ink: #e9eef2;
-  --ink-2: #bfc6cb;
-  --muted: #a3adb2;
-  --faint: #8d9ba0;
-  --solid: #e9eef2;
-  --solid-press: #d2d9dd;
-  --on-solid: #0a1013;
-  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.03)), rgba(7, 11, 15, 0.3);
-  --glass-strong: linear-gradient(180deg, rgba(11, 17, 21, 0.6), rgba(9, 14, 18, 0.68));
-  --hair: rgba(255, 255, 255, 0.14);
-  --hair-top: rgba(255, 255, 255, 0.2);
-  --rule: rgba(255, 255, 255, 0.09);
-  --rule-2: rgba(255, 255, 255, 0.2);
-  --well: rgba(255, 255, 255, 0.055);
-  --tint: rgba(255, 255, 255, 0.09);
-  --tint-2: rgba(255, 255, 255, 0.14);
+  color-scheme: light;
+  --ground: #eef1f4;
+  --field-teal: #dce8ec;
+  --field-blue: #e1e6f1;
+  --form-rim: rgba(169, 188, 195, 0.45);
+  --ink: #0d1419;
+  --ink-2: #2b353c;
+  --muted: #4f5b63;
+  --faint: #5b676f;
+  --solid: #0d1419;
+  --solid-press: #26323a;
+  --on-solid: #ffffff;
+  /* Cards are solid now: opaque white, hairline border, soft shadow. No blur. */
+  --glass: #ffffff;
+  --glass-strong: #ffffff;
+  --card-muted: #f7f9fa;
+  --card-skip: #f2f4f6;
+  --field: #ffffff;
+  --hair: rgba(13, 20, 25, 0.12);
+  --hair-top: rgba(255, 255, 255, 0);
+  --hair-strong: rgba(13, 20, 25, 0.24);
+  --rule: rgba(13, 20, 25, 0.08);
+  --rule-2: rgba(13, 20, 25, 0.16);
+  --well: rgba(13, 20, 25, 0.04);
+  --tint: rgba(13, 20, 25, 0.06);
+  --tint-2: rgba(13, 20, 25, 0.09);
+  --hover: rgba(13, 20, 25, 0.045);
+  --underline: rgba(13, 20, 25, 0.35);
+  --edge: rgba(13, 20, 25, 0.3);
+  --edge-faint: rgba(13, 20, 25, 0.22);
+  --edge-act: rgba(13, 20, 25, 0.5);
   --blur: 40px;
   --blur-sm: 22px;
-  --shadow: 0 40px 80px -44px rgba(0, 0, 0, 0.78), 0 3px 12px rgba(0, 0, 0, 0.26);
-  --shadow-float: 0 26px 48px -24px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.3);
-  /* State hues, desaturated: ochre, sage, clay. Never on text larger than a 12 px tag label. */
-  --ochre: #bda275;
-  --ochre-soft: rgba(189, 162, 117, 0.16);
-  --sage: #92b9a7;
-  --sage-soft: rgba(146, 185, 167, 0.16);
-  --clay: #c79589;
-  --clay-soft: rgba(199, 149, 137, 0.16);
+  --shadow: 0 1px 2px rgba(13, 20, 25, 0.06), 0 10px 28px -14px rgba(13, 20, 25, 0.18);
+  --shadow-float: 0 1px 2px rgba(13, 20, 25, 0.06), 0 12px 30px -14px rgba(13, 20, 25, 0.22);
+  /* State hues, darkened for a light ground: ochre, sage, clay. */
+  --ochre: #8a6a2f;
+  --ochre-soft: rgba(138, 106, 47, 0.12);
+  --sage: #2f6f55;
+  --sage-soft: rgba(47, 111, 85, 0.12);
+  --clay: #a2483a;
+  --clay-soft: rgba(162, 72, 58, 0.12);
   --state: var(--faint);
-  --state-soft: rgba(255, 255, 255, 0.08);
+  --state-soft: rgba(13, 20, 25, 0.06);
   --r-pane: 36px;
   --r-strip: 22px;
   --r-chip: 16px;
@@ -67,7 +77,7 @@
 }
 .tone-plain {
   --state: var(--faint);
-  --state-soft: rgba(255, 255, 255, 0.08);
+  --state-soft: rgba(13, 20, 25, 0.06);
 }
 
 * {
@@ -94,11 +104,11 @@ body {
   overflow: hidden;
   accent-color: var(--ink);
   caret-color: var(--ink);
-  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  scrollbar-color: rgba(13, 20, 25, 0.25) transparent;
 }
 
 ::selection {
-  background: rgba(233, 238, 242, 0.9);
+  background: rgba(13, 20, 25, 0.85);
   color: var(--on-solid);
 }
 
@@ -157,7 +167,7 @@ button:disabled {
   white-space: nowrap;
 }
 
-/* ---------- ground: two soft curved forms on night ---------- */
+/* ---------- ground: two soft curved forms on light grey ---------- */
 
 .ground {
   position: fixed;
@@ -183,8 +193,8 @@ button:disabled {
   left: -440px;
   top: 318px;
   background:
-    radial-gradient(closest-side, transparent 86%, rgba(120, 170, 180, 0.2) 93%, rgba(168, 204, 210, 0.62) 97.6%, var(--form-rim) 99.3%, rgba(194, 218, 222, 0) 100%),
-    radial-gradient(closest-side, rgba(10, 26, 31, 0) 30%, rgba(20, 54, 63, 0.85) 100%);
+    radial-gradient(closest-side, transparent 86%, rgba(169, 188, 195, 0.08) 93%, rgba(169, 188, 195, 0.26) 97.6%, var(--form-rim) 99.3%, rgba(169, 188, 195, 0) 100%),
+    radial-gradient(closest-side, rgba(248, 250, 251, 0) 40%, rgba(248, 250, 251, 0.5) 100%);
   -webkit-mask-image: linear-gradient(176deg, #000 6%, rgba(0, 0, 0, 0.45) 34%, transparent 62%);
   mask-image: linear-gradient(176deg, #000 6%, rgba(0, 0, 0, 0.45) 34%, transparent 62%);
 }
@@ -195,14 +205,15 @@ button:disabled {
   height: 520px;
   left: calc(50% + 290px);
   top: -150px;
-  background: radial-gradient(circle at 34% 28%, #2c5c68 0%, #1b434d 30%, #102a32 62%, #0a1a20 100%);
+  background: radial-gradient(circle at 34% 28%, #f8fafb 0%, #edf2f4 34%, #e2eaee 70%, #d9e3e8 100%);
+  box-shadow: inset 0 0 0 1px rgba(169, 188, 195, 0.4);
 }
 
 .grain {
   position: absolute;
   inset: 0;
-  opacity: 0.07;
-  mix-blend-mode: soft-light;
+  opacity: 0.04;
+  mix-blend-mode: multiply;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .8  0 0 0 0 .9  0 0 0 0 .9  0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
 }
 
@@ -211,8 +222,6 @@ button:disabled {
 .glass {
   background: var(--glass);
   border: 1px solid var(--hair);
-  -webkit-backdrop-filter: blur(var(--blur)) saturate(125%);
-  backdrop-filter: blur(var(--blur)) saturate(125%);
   box-shadow:
     inset 0 1px 0 var(--hair-top),
     var(--shadow);
@@ -223,8 +232,6 @@ button:disabled {
 }
 
 .glass.sm {
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
-  backdrop-filter: blur(var(--blur-sm)) saturate(125%);
   box-shadow:
     inset 0 1px 0 var(--hair-top),
     var(--shadow-float);
@@ -317,7 +324,7 @@ button:disabled {
     background-color 120ms var(--ease);
 }
 .solid:hover:not(:disabled) {
-  background: #fff;
+  background: var(--solid-press);
 }
 .solid.small {
   height: 32px;
@@ -355,10 +362,10 @@ button:disabled {
   font-weight: 600;
 }
 .btn-primary:hover:not(:disabled) {
-  background: #fff;
+  background: var(--solid-press);
 }
 .btn-fixture {
-  background: rgba(7, 11, 15, 0.4);
+  background: var(--field);
   box-shadow: none;
   border: 1px dashed var(--rule-2);
   color: var(--ink-2);
@@ -387,7 +394,7 @@ button:disabled {
 .link {
   color: var(--ink);
   text-decoration: underline;
-  text-decoration-color: rgba(255, 255, 255, 0.4);
+  text-decoration-color: var(--underline);
   text-underline-offset: 3px;
 }
 .link:hover {
@@ -424,7 +431,7 @@ button:disabled {
   gap: 6px;
 }
 
-/* State word: off-white ink. The dot carries the state colour; REFUSED is also struck in clay. */
+/* State word: near-black ink. The dot carries the state colour; REFUSED is also struck in clay. */
 .word {
   position: relative;
   display: flex;
@@ -489,7 +496,7 @@ button:disabled {
   content: "";
   height: 2px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.17);
+  background: rgba(13, 20, 25, 0.14);
   transition: background-color 200ms var(--ease);
 }
 .rail li > span {
@@ -638,13 +645,13 @@ button:disabled {
 }
 .view-tab:hover {
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--hover);
 }
 .view-tab[aria-current="page"],
 .view-tab[aria-pressed="true"] {
   background: var(--tint-2);
   color: var(--ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px var(--rule);
 }
 .focus-toggle {
   margin-left: 6px;
@@ -734,7 +741,7 @@ button:disabled {
   font-weight: 600;
 }
 .replay-run:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--hover);
 }
 .replay-run .kind {
   font-size: 12px;
@@ -1082,7 +1089,7 @@ button:disabled {
   font-size: 13px;
   font-weight: 500;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.4);
+  text-decoration-color: var(--underline);
 }
 .echip a:hover {
   text-decoration-color: var(--ink);
@@ -1126,7 +1133,7 @@ button:disabled {
   color: var(--muted);
 }
 .call-pick:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--hover);
   color: var(--ink);
 }
 .call-pick[aria-pressed="true"] {
@@ -1140,7 +1147,7 @@ button:disabled {
   color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.3);
+  text-decoration-color: var(--underline);
 }
 
 /* ---------- bottom: release line, call pill, corner ---------- */
@@ -1291,7 +1298,7 @@ button:disabled {
   padding: 0 14px;
   border-radius: var(--r-pill);
   border: 1px dashed var(--rule-2);
-  background: rgba(7, 11, 15, 0.4);
+  background: var(--field);
   font-size: 13px;
   font-weight: 500;
   color: var(--ink-2);
@@ -1300,7 +1307,7 @@ button:disabled {
 }
 .flip:hover:not(:disabled) {
   color: var(--ink);
-  border-color: rgba(255, 255, 255, 0.4);
+  border-color: var(--hair-strong);
 }
 .flip:disabled {
   opacity: 0.45;
@@ -1371,7 +1378,7 @@ button:disabled {
   font-weight: 500;
   white-space: nowrap;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.4);
+  text-decoration-color: var(--underline);
 }
 
 .sandbox {
@@ -1427,7 +1434,7 @@ button:disabled {
   width: 18px;
   height: 3px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.17);
+  background: rgba(13, 20, 25, 0.14);
 }
 .prog .bar .pass {
   background: var(--sage);
@@ -1722,7 +1729,7 @@ button:disabled {
 .events .sdot {
   width: 7px;
   height: 7px;
-  background: rgba(255, 255, 255, 0.28);
+  background: rgba(13, 20, 25, 0.3);
 }
 .events .ev-bound .sdot {
   background: var(--sage);
@@ -1937,8 +1944,6 @@ button:disabled {
   padding: 22px 26px;
   background: var(--glass-strong);
   border: 1px solid var(--hair);
-  -webkit-backdrop-filter: blur(var(--blur)) saturate(125%);
-  backdrop-filter: blur(var(--blur)) saturate(125%);
   box-shadow:
     inset 0 1px 0 var(--hair-top),
     var(--shadow);
@@ -2144,7 +2149,7 @@ button:disabled {
   color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.3);
+  text-decoration-color: var(--underline);
 }
 .tour-steps {
   display: flex;
@@ -2277,7 +2282,7 @@ button:disabled {
   color: var(--ink-2);
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: rgba(255, 255, 255, 0.3);
+  text-decoration-color: var(--underline);
 }
 .tour-nav {
   display: flex;
@@ -2319,7 +2324,7 @@ button:disabled {
   width: 100%;
   border: 0;
   border-radius: 20px;
-  background: #081017;
+  background: var(--ground);
 }
 .has-tour .stage {
   padding-right: 404px;
@@ -2443,30 +2448,7 @@ button:disabled {
 
 /* ---------- fallbacks ---------- */
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass,
-  .glass.strong,
-  .signals-few,
-  .decided,
-  .ledger-wrap,
-  .signals > .details {
-    background: #121a20;
-    border-color: rgba(255, 255, 255, 0.18);
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
-  .glass,
-  .glass.strong,
-  .signals-few,
-  .decided,
-  .ledger-wrap,
-  .signals > .details {
-    background: #121a20;
-    border-color: rgba(255, 255, 255, 0.18);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
   .orb,
   .grain {
     display: none;
@@ -2475,16 +2457,10 @@ button:disabled {
 
 @media (prefers-contrast: more) {
   :root {
-    --muted: #bfc6cb;
-    --faint: #bfc6cb;
-    --rule: rgba(255, 255, 255, 0.3);
-  }
-  .glass,
-  .glass.strong {
-    background: #0d1418;
-    border-color: rgba(255, 255, 255, 0.42);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    --muted: #2b353c;
+    --faint: #2b353c;
+    --rule: rgba(13, 20, 25, 0.3);
+    --hair: rgba(13, 20, 25, 0.42);
   }
 }
 
