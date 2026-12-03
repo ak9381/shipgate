@@ -301,3 +301,20 @@ A scripted run of steps 1 to 7 against the in-process app (FastAPI test client, 
 
 - `SHIPGATE_GEMINI_LOCATION` (default `global`): location for the text model `gemini-3.8-flash`, which is served in `global`, `us` and `eu`, not in `us-central1`.
 - `SHIPGATE_LIVE_REGION` (default: `SHIPGATE_GCP_REGION`): location for `gemini-3.8-live`, served in `us-central1`, `asia-south1`, `us` and `eu`. `asia-south1` (Mumbai) is closer to India.
+
+### Speed settings (measured on Cloud Run, 3 Dec 2026)
+
+The live service runs with `SHIPGATE_GEMINI_LOCATION=us`. Same model, same code, measured from a laptop against the service (fake data path off, live npm on):
+
+| | `global` | `us` |
+| --- | --- | --- |
+| Reviewer turn (one spoken reason, low thinking) | 1.8 to 17.9 s over 5 runs, one timed out | 1.4 to 2.3 s over 6 runs, all passed |
+
+Other settings, all with code defaults:
+
+- `SHIPGATE_ASYNC_VERDICT` (default `auto`: on with real Gemini and paid calls): the gate opens and the phone rings before the Gemini investigator finishes. Measured ring time 0.84 to 0.96 s warm (was 4.2 to 7.9 s). The ship tool refuses while the verdict is pending; the verdict can only tighten. `0` restores the old synchronous path.
+- `SHIPGATE_VERDICT_TIMEOUT_MS` (default 45000): deadline for that background call. The first call on a fresh instance took 18 to 19 s and hit the 20 s deadline.
+- `SHIPGATE_GEMINI_TIMEOUT_MS` (default 20000): deadline for calls someone waits on (the reviewer).
+- `SHIPGATE_GEMINI_THINKING` (default `low`) and `SHIPGATE_REVIEW_THINKING` (default `low`): `minimal` was refused by `gemini-3.8-flash`; the default (high) thinking ran past the deadline.
+- `SHIPGATE_WARMUP` (default on): one small Gemini call at startup. It counts against the daily cap.
+- The service scales to zero. The first release after idle rings in about 3.3 s and its verdict can take 10 to 14 s, because Cloud Run throttles CPU between requests. Open the site once before a demo. Keeping one instance warm (`--min-instances=1`, optionally `--no-cpu-throttling`) removes this at a cost; see the Cloud Run pricing page.
