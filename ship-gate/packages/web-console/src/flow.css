@@ -1665,3 +1665,66 @@ summary.pg-row:hover .pg-name {
   border-color: var(--rule);
   box-shadow: none;
 }
+
+/* ---------------------------------------------------------------- round 2 QA */
+
+.dk-linkbtn,
+.pg-linkbtn {
+  padding: 0;
+  font-size: inherit;
+  text-align: left;
+}
+.dk-new {
+  margin-top: 2px;
+}
+.pg-notice {
+  margin-top: 14px;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink-2);
+}
+.pg-notice .mono {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 1100px) {
+  /* Canvas labels slide under a soft band, so nothing reads as a clipped step bar. */
+  .topbar::before {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 80px;
+    background: linear-gradient(var(--ground) 70%, transparent);
+    pointer-events: none;
+  }
+  .dock2,
+  .has-panel .dock2 {
+    bottom: 26px;
+    gap: 10px;
+    padding: 18px 20px;
+    max-height: min(62vh, calc(100vh - 120px));
+  }
+  .dk-word,
+  .has-panel .dk-word {
+    font-size: 52px;
+  }
+  .dk-bar {
+    margin-top: 8px;
+  }
+  .dk-sentence {
+    font-size: 17px;
+    line-height: 23px;
+  }
+  .dk-act .solid.big,
+  .dk-act .tonal.big {
+    height: 46px;
+  }
+  .dk-turn .dk-turnhead {
+    font-size: 19px;
+    line-height: 24px;
+  }
+}

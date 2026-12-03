@@ -3,10 +3,9 @@
 
 import { useEffect, useState } from "react";
 import { readJson } from "./api";
-import { clock, flapFor, stateLine, type Gate } from "./derive";
+import { clock, flapFor, sinkLine, stateLine, usd, type Gate } from "./derive";
+import type { Timeline } from "./types";
 
-type SourceLatency = { source: string; n: number; median_ms: number | null; p95_ms: number | null; measured_by?: string };
-type Timeline = { main?: SourceLatency | null };
 type Meter = { per_decision?: { usd: number | null; n: number; read_on?: string; source?: string } };
 type Economics = {
   result?: { monthly_total_usd?: number; per_dev_usd?: number };
@@ -83,6 +82,7 @@ function Ev({ label, children, empty = false }: { label: string; children: React
 export function JudgesView({
   gates,
   selected,
+  latest = null,
   timeline,
   meter,
   economics,
@@ -90,13 +90,16 @@ export function JudgesView({
 }: {
   gates: Gate[];
   selected: Gate | null;
+  /* With nothing selected: the newest finished release, else the newest, so the chain and sink show this service. */
+  latest?: Gate | null;
   timeline: Timeline | null;
   meter: Meter | null;
   economics: Economics | null;
   compact: boolean;
 }) {
   const ci = latestCi(gates);
-  const target = ci ?? selected;
+  const target = ci ?? selected ?? latest;
+  const targetWord = ci ? "CI gate" : selected ? "this release" : "latest release";
   const [verify, setVerify] = useState<Verify | null>(null);
   const [exported, setExported] = useState<Exported | null>(null);
 
@@ -125,14 +128,18 @@ export function JudgesView({
     };
   }, [target?.id]);
 
+  /* Voice latency is only the Gemini Live turn time (end of speech to first audio). "main" is held to verdict. */
+  const live = timeline?.live_turns;
+  const voice = live && live.n > 0 && live.median_ms != null ? live : null;
   const main = timeline?.main && timeline.main.n > 0 && timeline.main.median_ms != null ? timeline.main : null;
   const link = runLink(ci);
-  const ciStatus: Status = ci && main ? "shown" : ci || main ? "partly" : "not yet";
+  const ciStatus: Status = ci && voice ? "shown" : ci || voice ? "partly" : "not yet";
 
   const sink = verify?.sink ?? exported?.sink;
   const ids = sink?.integrated ? (sink.insert_ids ?? []) : [];
+  const sinkOn = sink?.sink === "cloud-logging";
   const chainOk = verify?.result === "ok";
-  const govStatus: Status = chainOk && ids.length > 0 ? "shown" : chainOk || ids.length > 0 ? "partly" : "not yet";
+  const govStatus: Status = chainOk && ids.length > 0 ? "shown" : chainOk || ids.length > 0 || sinkOn ? "partly" : "not yet";
 
   const cost = meter?.per_decision;
   const priced = typeof cost?.usd === "number" && (cost?.n ?? 0) > 0;
@@ -150,10 +157,10 @@ export function JudgesView({
         ask="Live CI/CD run with measured voice latency"
         answer={
           ci
-            ? `A GitHub Actions run opened a gate. ${main ? `Voice median ${Math.round(main.median_ms ?? 0)} ms, n=${main.n}.` : "Voice latency not measured yet."}`
-            : main
-              ? `No CI gate yet. Voice median ${Math.round(main.median_ms ?? 0)} ms, n=${main.n}.`
-              : "No CI gate and no measured voice turn yet."
+            ? `A GitHub Actions run opened a gate. ${voice ? `Gemini Live voice median ${Math.round(voice.median_ms ?? 0)} ms, n=${voice.n}.` : "No Gemini Live voice turn measured yet."}`
+            : voice
+              ? `No CI gate yet. Gemini Live voice median ${Math.round(voice.median_ms ?? 0)} ms, n=${voice.n}.`
+              : "No CI gate and no measured Gemini Live voice turn yet."
         }
         status={ciStatus}
         compact={compact}
@@ -177,11 +184,24 @@ export function JudgesView({
             "not on this gate"
           )}
         </Ev>
-        <Ev label="Voice latency" empty={!main}>
+        <Ev label="Voice latency" empty={!voice}>
+          {voice ? (
+            <>
+              median {Math.round(voice.median_ms ?? 0)} ms · p95 {voice.p95_ms == null ? "not measured" : `${Math.round(voice.p95_ms)} ms`} · n={voice.n}
+              <span className="sub">Gemini Live turns · end of speech to first audio, server side</span>
+            </>
+          ) : (
+            <>
+              not measured · n={live?.n ?? 0}
+              <span className="sub">only real Gemini Live turns count</span>
+            </>
+          )}
+        </Ev>
+        <Ev label="Held to verdict" empty={!main}>
           {main ? (
             <>
               median {Math.round(main.median_ms ?? 0)} ms · p95 {main.p95_ms == null ? "not measured" : `${Math.round(main.p95_ms)} ms`} · n={main.n}
-              <span className="sub">{main.source}{main.measured_by ? ` · ${main.measured_by}` : ""}</span>
+              <span className="sub">{main.source}{main.measured_by ? ` · ${main.measured_by}` : ""} · not voice latency</span>
             </>
           ) : (
             "not measured yet"
@@ -192,9 +212,11 @@ export function JudgesView({
       <Card
         ask="Gemini Enterprise governance and audit"
         answer={
-          ids.length
-            ? `Every decision is hash chained and sent to the Cloud Logging audit sink. Chain verify ${verify?.result ?? "not run"}.`
-            : `Every decision is hash chained. Chain verify ${verify?.result ?? "not run"}. Cloud Logging off in this run.`
+          !target
+            ? "Every decision is hash chained. No release yet, so nothing to verify."
+            : ids.length
+              ? `Every decision is hash chained and sent to the Cloud Logging audit sink. Chain verify ${verify?.result ?? "reading"} on the ${targetWord}.`
+              : `Every decision is hash chained. Chain verify ${verify?.result ?? "reading"} on the ${targetWord}. Cloud Logging ${sinkLine(sink)}.`
         }
         status={govStatus}
         compact={compact}
@@ -208,10 +230,12 @@ export function JudgesView({
                 </svg>
                 {verify.result}
               </span> · {verify.chain_count ?? 0} events re-walked
-              <span className="sub">{target ? `${target.repo} · ${target.id}` : ""}</span>
+              <span className="sub">{target ? `${targetWord} · ${target.repo} · ${target.id}` : ""}</span>
             </>
+          ) : target ? (
+            "reading"
           ) : (
-            "not run"
+            "no release yet"
           )}
         </Ev>
         <Ev label="Cloud Logging audit sink" empty={!ids.length}>
@@ -220,7 +244,10 @@ export function JudgesView({
               {ids.length} entries · insertId {ids.slice(-2).map((id) => id.slice(0, 12)).join(", ")}
             </>
           ) : (
-            <>off in this run{sink?.sink ? <span className="sub">sink: {sink.sink}</span> : null}</>
+            <>
+              {target ? sinkLine(sink) : "no release yet"}
+              {sink?.sink ? <span className="sub">sink: {sink.sink}{target ? ` · ${targetWord}` : ""}</span> : null}
+            </>
           )}
         </Ev>
         <Ev label="Note">The Live API is part of Gemini Enterprise Agent Platform.</Ev>
@@ -228,14 +255,14 @@ export function JudgesView({
 
       <Card
         ask="Clear unit economics"
-        answer={priced ? `Measured: $${cost?.usd?.toFixed(4)} per decision, n=${cost?.n}.` : "No measured run yet. The modelled cost is an assumption."}
+        answer={priced ? `Measured: ${usd(cost?.usd as number)} per decision at list price, n=${cost?.n}.` : "No measured run yet. The modelled cost is an assumption."}
         status={econStatus}
         compact={compact}
       >
         <Ev label="Per decision" empty={!priced}>
           {priced ? (
             <>
-              ${cost?.usd?.toFixed(4)} · n={cost?.n}
+              {usd(cost?.usd as number)} · n={cost?.n}
               <span className="sub">list price read {cost?.read_on ?? "date unknown"} · not a bill</span>
             </>
           ) : (

@@ -12,7 +12,10 @@ def test_latency_panel_reads_segments_not_stamps():
     for key in ("scan_ms", "voice_dispatch_ms", "human_turn_ms", "release_commit_ms", "total_e2e_ms"):
         assert key in text
     assert "scripted delay, not a person" in text
-    assert "npm test and npm pack" in text
+    # QA (3 Dec 2026): the old note said scan_ms "includes npm test and npm pack"; it does not. It is t0 to t1.
+    assert "npm test and npm pack" not in text
+    assert "scan_ms runs from the trigger" in text
+    assert "not voice latency" in text
     assert "latency?.cohort" in text
     assert "latency?.provider_label" in text
     assert "latency?.live_gemini" in text

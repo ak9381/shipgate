@@ -11,8 +11,11 @@ import {
   goBound,
   liveRan,
   modelTruth,
+  msText,
   phoneSpoke,
   runMode,
+  sinkLine,
+  usd,
   type Gate,
 } from "./derive";
 import { cameraIds, edgeList, edgeStates, flipTiming, journey, median, nodes, outcomeOf, STEP_NAMES, type Journey, type Lens, type Mark, type NodeId } from "./flow";
@@ -44,6 +47,25 @@ function demoKeyHeader(): Record<string, string> | undefined {
     return key ? { "X-Shipgate-Demo-Key": key } : undefined;
   } catch {
     return undefined;
+  }
+}
+
+/* Gates this visitor started, kept for this browser only, so a reload keeps following your own release.
+   Gates someone else started are never followed unless you pick one. */
+const MINE_KEY = "shipgate-mine";
+function readMine(): Set<string> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(MINE_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.map(String).slice(-20) : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveMine(ids: Set<string>) {
+  try {
+    window.localStorage.setItem(MINE_KEY, JSON.stringify([...ids].slice(-20)));
+  } catch {
+    /* Storage blocked: following still works for this tab. */
   }
 }
 
@@ -87,12 +109,12 @@ function useReducedMotion(): boolean {
 
 /* ---------------------------------------------------------------- top bar */
 
-function Honesty({ gate, health }: { gate: Gate | null; health: Health | null }) {
+function Honesty({ gate, health, anyRun }: { gate: Gate | null; health: Health | null; anyRun: boolean }) {
   const fake = /fake/i.test(health?.provider_label ?? health?.llm ?? "fake");
   let mode: string;
   let text: string;
   if (!gate) {
-    mode = "No run yet";
+    mode = anyRun ? "READY" : "No run yet";
     text = fake ? "fake model, not Gemini" : modelTruth(null, health).text;
   } else {
     const run = runMode(gate, false);
@@ -127,7 +149,7 @@ function JourneyBar({ j }: { j: Journey }) {
           return (
             <li key={name} className={`jm jm-${mark}`} aria-current={mark === "now" ? "step" : undefined}>
               <span className="jm-mark" aria-hidden="true">
-                {mark === "done" ? <Icon name="check" size={11} width={2.2} /> : mark === "no" ? <Icon name="cross" size={11} width={2.2} /> : index + 1}
+                {mark === "done" ? <Icon name="check" size={11} width={2.2} /> : mark === "no" ? <Icon name="cross" size={11} width={2.2} /> : mark === "skip" ? "–" : index + 1}
               </span>
               <span className="jm-name">{name}</span>
               <span className="vh">, {MARK_WORD[mark]}</span>
@@ -162,22 +184,43 @@ function Legend({ gate, health }: { gate: Gate | null; health: Health | null }) 
 
 /* ---------------------------------------------------------------- latency page (pinned strings live here) */
 
+/* What each source row times. Only live_turns is voice latency; the rest run from held to verdict. */
+const SOURCE_NAME: Record<string, string> = {
+  "gemini-live": "Gemini Live gates · held to verdict",
+  device: "Phone marks · t0 to t4",
+  scripted: "Scripted or typed · held to verdict",
+};
+
+function stat(row: { n: number; median_ms: number | null; p95_ms: number | null } | null | undefined): string {
+  if (!row || row.n <= 0 || row.median_ms == null) return `not measured · n ${row?.n ?? 0}`;
+  return `median ${Math.round(row.median_ms)} ms · p95 ${row.p95_ms == null ? "not measured" : `${Math.round(row.p95_ms)} ms`} · n ${row.n}`;
+}
+
 function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline | null }) {
   const turns = (gate?.audit_events ?? []).filter((event) => event.kind === "live.turn");
   const rows = Object.values(timeline?.sources ?? {});
+  const live = timeline?.live_turns;
   return (
     <div className="lat">
-      <h3 className="pg-sub">Release decisions, all gates</h3>
+      <h3 className="pg-sub">Voice latency, Gemini Live turns, all gates</h3>
       <ul className="pg-rows">
         <li>
           <div className="pg-row">
             <span />
-            <span className="pg-name">Held to verdict</span>
-            <span className="pg-line mono">
-              {timeline && timeline.n > 0 && timeline.median_ms != null
-                ? `median ${Math.round(timeline.median_ms)} ms · p95 ${timeline.p95_ms == null ? "not measured" : `${Math.round(timeline.p95_ms)} ms`} · n ${timeline.n}`
-                : "not measured"}
-            </span>
+            <span className="pg-name">End of speech to first audio</span>
+            <span className="pg-line mono">{stat(live)}</span>
+            <span className="pg-time">{live?.note ?? "server side, real Live turns only"}</span>
+          </div>
+        </li>
+      </ul>
+
+      <h3 className="pg-sub">Held to verdict, all gates (not voice latency)</h3>
+      <ul className="pg-rows">
+        <li>
+          <div className="pg-row">
+            <span />
+            <span className="pg-name">Every source</span>
+            <span className="pg-line mono">{stat(timeline)}</span>
             <span className="pg-time mono">audit log</span>
           </div>
         </li>
@@ -185,10 +228,8 @@ function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline
           <li key={row.source}>
             <div className="pg-row">
               <span />
-              <span className="pg-name mono">{row.source}</span>
-              <span className="pg-line mono">
-                {row.n > 0 && row.median_ms != null ? `median ${Math.round(row.median_ms)} ms · p95 ${row.p95_ms == null ? "not measured" : `${Math.round(row.p95_ms)} ms`} · n ${row.n}` : "not measured"}
-              </span>
+              <span className="pg-name">{SOURCE_NAME[row.source] ?? row.source}</span>
+              <span className="pg-line mono">{stat(row)}</span>
               <span className="pg-time">{row.measured_by ?? ""}</span>
             </div>
           </li>
@@ -227,7 +268,7 @@ function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline
                   {key}
                   {key === "human_turn_ms" && gate.latency?.cohort === "local-scripted-fake" ? " · scripted delay, not a person" : ""}
                 </dt>
-                <dd className="mono">{gate.latency?.[key] == null ? "not measured" : `${String(gate.latency?.[key])} ms`}</dd>
+                <dd className="mono">{msText(gate.latency?.[key])}</dd>
               </div>
             ))}
           </dl>
@@ -235,7 +276,7 @@ function LatencyPage({ gate, timeline }: { gate: Gate | null; timeline: Timeline
             {String(gate.latency?.cohort ?? "no cohort")} · {String(gate.latency?.provider_label ?? "unlabeled")} · live_gemini {String(gate.latency?.live_gemini ?? false)}.{" "}
             {"Not live Gemini Live latency unless the cohort is live-gemini."}
           </p>
-          <p className="quiet pg-fine">scan_ms includes npm test and npm pack, because timing starts at the build.</p>
+          <p className="quiet pg-fine">Each stage is the gap between two marks on this gate. scan_ms runs from the trigger (t0: the time CI sent, else the server's) to scan done (t1).</p>
         </>
       ) : (
         <p className="pg-empty">No release selected.</p>
@@ -305,7 +346,9 @@ export default function App() {
   const [line, setLine] = useState(DEMO_LINE);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; bad: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; bad: boolean; open?: string } | null>(null);
+  const [svcVerify, setSvcVerify] = useState<Verify | null>(null);
+  const [svcExport, setSvcExport] = useState<AuditExport | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [focusMode] = useState(() => flagFromUrl("focus"));
   const [panelOpen, setPanelOpen] = useState(() => flagFromUrl("tour"));
@@ -327,6 +370,7 @@ export default function App() {
   const panel = useRef<PanelHandle>(null);
   const beforeRelease = useRef<BeforeRelease | null>(null);
   const seen = useRef<Set<string> | null>(null);
+  const mine = useRef<Set<string>>(readMine());
   const lastOpened = useRef<NodeId | null>(null);
   const armedRef = useRef(armed);
   const prevReal = useRef<Journey | null>(null);
@@ -347,9 +391,10 @@ export default function App() {
       setOffline(false);
       const ids = new Set(ordered.map((gate) => gate.id));
       if (seen.current === null) {
-        /* First load: a ?gate= link, else a release still moving from the last few minutes, else Start. */
+        /* First load: a ?gate= link, else your own release still moving from the last few minutes, else Start.
+           Someone else's ringing gate never takes over this console. */
         const linked = new URLSearchParams(window.location.search).get("gate");
-        const moving = ordered.find((gate) => !outcomeOf(gate) && Date.now() - Date.parse(gate.created_at ?? "") < 15 * 60 * 1000);
+        const moving = ordered.find((gate) => mine.current.has(gate.id) && !outcomeOf(gate) && Date.now() - Date.parse(gate.created_at ?? "") < 15 * 60 * 1000);
         const pick = linked && ids.has(linked) ? linked : (moving?.id ?? null);
         if (pick) {
           setSelected(pick);
@@ -359,18 +404,9 @@ export default function App() {
       } else {
         const fresh = ordered.filter((gate) => !seen.current?.has(gate.id));
         seen.current = ids;
-        const arrived = fresh[0];
-        if (arrived) {
-          setSelected((current) => {
-            if (current && current !== arrived.id) {
-              const was = ordered.find((gate) => gate.id === current);
-              if (was && !outcomeOf(was)) return current;
-            }
-            if (arrived.kind === "ci") setNotice({ text: "A change arrived from CI.", bad: false });
-            return arrived.id;
-          });
-          setFollow(true);
-        }
+        /* A CI change is offered, never forced: the visitor picks it. */
+        const ci = fresh.find((gate) => gate.kind === "ci" && !mine.current.has(gate.id));
+        if (ci) setNotice({ text: "A change arrived from CI.", bad: false, open: ci.id });
       }
     } catch {
       setOffline(true);
@@ -446,6 +482,41 @@ export default function App() {
     };
   }, [selected]);
 
+  /* With no release selected, record pages read the newest finished release (else the newest), so the
+     chain and sink show what this service actually did. Labelled as the latest release wherever shown. */
+  const latest = gates.find((gate) => outcomeOf(gate)) ?? gates[0] ?? null;
+  const latestId = latest?.id ?? null;
+  useEffect(() => {
+    if (selected || !latestId) {
+      setSvcVerify(null);
+      setSvcExport(null);
+      return;
+    }
+    let stop = false;
+    const pull = async () => {
+      const [verified, exported] = await Promise.all([
+        readJson<Verify>(`/api/v1/gates/${latestId}/audit-verify`).catch(() => null),
+        readJson<AuditExport>(`/api/v1/gates/${latestId}/audit-export`).catch(() => null),
+      ]);
+      if (!stop) {
+        setSvcVerify(verified);
+        setSvcExport(exported);
+      }
+    };
+    void pull();
+    const timer = window.setInterval(() => void pull(), 5000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
+  }, [selected, latestId]);
+
+  function openGate(id: string) {
+    setSelected(id);
+    setFollow(true);
+    setNotice(null);
+  }
+
   const listed = gates.find((gate) => gate.id === selected) ?? null;
   const shown = detail && detail.id === selected ? detail : listed;
 
@@ -474,6 +545,8 @@ export default function App() {
       const id = result.body?.gate_id ?? result.body?.gate?.id ?? null;
       if (id) {
         seen.current?.add(id);
+        mine.current.add(id);
+        saveMine(mine.current);
         if (result.body?.gate) setDetail(result.body.gate);
         setSelected(id);
       }
@@ -579,7 +652,8 @@ export default function App() {
       setHold(null);
       return;
     }
-    if ((prev.sub === "checking" || prev.sub === "sandbox_running") && real.step > prev.step) {
+    /* No dwell while the verdict is still pending: the dock must not say the checks are in before they are. */
+    if ((prev.sub === "checking" || prev.sub === "sandbox_running") && real.step > prev.step && !shown?.verdict_pending) {
       setHold({ ...prev, now: prev.sub === "checking" ? "Checks are in. The gate decides." : "The sandbox reported." });
       const timer = window.setTimeout(() => setHold(null), prev.sub === "checking" ? 1200 : 1500);
       return () => window.clearTimeout(timer);
@@ -598,12 +672,13 @@ export default function App() {
       chainOk: verify?.result ? verify.result === "ok" : shown?.chain?.ok ?? null,
       sinkIds: sink?.integrated ? (sink.insert_ids?.length ?? 0) : 0,
       sinkOn: Boolean(sink?.integrated),
+      sinkText: shown ? sinkLine(sink) : latest ? `latest: ${sinkLine(svcVerify?.sink ?? svcExport?.sink)}` : "no gate yet",
       voiceMedianMs: median(turns),
       voiceN: turns.length,
       costUsd: typeof cost?.usd === "number" && (cost?.n ?? 0) > 0 ? cost.usd : null,
       costN: cost?.n ?? 0,
     };
-  }, [shown, verify, auditExport, meter]);
+  }, [shown, verify, auditExport, meter, latest, svcVerify, svcExport]);
 
   const view = nodes(shown, pending, j, lens);
   const edges = edgeList(shown, j, view);
@@ -745,6 +820,13 @@ export default function App() {
     );
   };
 
+  /* Starting a new release is always one press away. The current one keeps its own state; nothing is cancelled. */
+  const startLink = (
+    <button type="button" className="dashlink dk-new" disabled={busy} onClick={startAnother}>
+      Start a new release
+    </button>
+  );
+
   let action: ReactNode;
   if (offline) {
     action = (
@@ -793,6 +875,11 @@ export default function App() {
               ))}
             </ul>
           </details>
+          {latest ? (
+            <button type="button" className="link dk-linkbtn" onClick={() => openGate(latest.id)}>
+              Open the latest release
+            </button>
+          ) : null}
           <a className="link" href="#/node/judges">
             Evidence for judges
           </a>
@@ -839,26 +926,37 @@ export default function App() {
         >
           or scan a code with your phone
         </a>
+        {startLink}
       </div>
     );
   } else if (callStep && panelOpen) {
     action = (
       <div className="dk-act dk-turn">
         <p className="dk-turnhead">Your turn.</p>
-        <p>{j.step === 5 ? "Say why in the phone panel, or type there." : "Speak in the phone panel, or type there."}</p>
+        <p>{j.sub === "passed" ? "Say go in the phone panel, or type it there." : j.step === 5 ? "Say why in the phone panel, or type there." : "Speak in the phone panel, or type there."}</p>
         {j.sub === "passed" && firstRun ? testControl("passed") : null}
+        {startLink}
+      </div>
+    );
+  } else if (callStep && j.sub !== "bound" && j.sub !== "readback") {
+    /* The gate waits for a person: a go after a passed reason, or a reason. The panel is closed. */
+    action = (
+      <div className="dk-act dk-turn">
+        <p className="dk-turnhead">{j.sub === "passed" ? "Waiting for your go." : "Waiting for your answer."}</p>
+        <p>Answer by voice or typing. Nothing moves until you do.</p>
+        <button ref={answerRef} type="button" className="solid big" onClick={() => openPanel(false)}>
+          <Icon name="phone" />
+          Answer on this laptop
+        </button>
+        {j.sub === "passed" && firstRun ? testControl("passed") : null}
+        {startLink}
       </div>
     );
   } else {
     action = (
       <div className="dk-act dk-turn">
         <p>Nothing to do. It moves on by itself.</p>
-        {j.sub === "passed" && firstRun ? testControl("passed") : null}
-        {callStep && !panelOpen ? (
-          <button type="button" className="tonal" onClick={() => openPanel(false)}>
-            Open the phone panel
-          </button>
-        ) : null}
+        {startLink}
       </div>
     );
   }
@@ -884,11 +982,11 @@ export default function App() {
       </div>
       <div>
         <dt>Cloud Logging</dt>
-        <dd className="mono">{lastId ? lastId.slice(0, 10) : "off in this run"}</dd>
+        <dd className="mono">{lastId ? lastId.slice(0, 10) : sinkLine(sink)}</dd>
       </div>
       <div>
         <dt>Cost per decision</dt>
-        <dd className="mono">{lens.costUsd != null ? `$${lens.costUsd.toFixed(4)} · n ${cost?.n}` : "not measured"}</dd>
+        <dd className="mono">{lens.costUsd != null ? `${usd(lens.costUsd)} · n ${cost?.n} · list price` : "not measured"}</dd>
       </div>
       <div>
         <dt>Voice turn</dt>
@@ -924,7 +1022,7 @@ export default function App() {
       case "judges":
         return (
           <div className="pg-embed">
-            <JudgesView gates={gates} selected={shown} timeline={timeline} meter={meter} economics={economics} compact={false} />
+            <JudgesView gates={gates} selected={shown} latest={latest} timeline={timeline} meter={meter} economics={economics} compact={false} />
             <p className="pg-fine">
               <a className="link" href="#/node/replica">
                 The same release without Ship Gate
@@ -950,7 +1048,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <b>Ship Gate</b>
-          <Honesty gate={shown} health={health} />
+          <Honesty gate={shown} health={health} anyRun={gates.length > 0} />
         </div>
         {onPage ? <span /> : <JourneyBar j={j} />}
         <div className="topright">
@@ -1018,6 +1116,14 @@ export default function App() {
           {notice ? (
             <p className={`dk-notice${notice.bad ? " is-bad" : ""}`} role={notice.bad ? "alert" : undefined}>
               {notice.text}
+              {notice.open ? (
+                <>
+                  {" "}
+                  <button type="button" className="link dk-linkbtn" onClick={() => openGate(notice.open as string)}>
+                    Open it
+                  </button>
+                </>
+              ) : null}
             </p>
           ) : null}
           {timerShown && !focusMode ? (
@@ -1084,6 +1190,10 @@ export default function App() {
               j,
               view,
               verify,
+              latest,
+              latestVerify: shown ? null : svcVerify,
+              latestSink: shown ? null : (svcVerify?.sink ?? svcExport?.sink ?? null),
+              openLatest: latest && !shown ? () => openGate(latest.id) : undefined,
               sink: sink ?? null,
               insertId: lastId ?? null,
               meter,

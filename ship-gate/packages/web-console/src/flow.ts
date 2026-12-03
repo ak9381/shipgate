@@ -317,8 +317,16 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
     }
     return live(6, "bound", "Approved for this exact build.", "Hashing the build again.", "Same bytes: rollout. Changed: refused.");
   }
+  /* The phone can ring before the model's verdict lands. Ship refuses until it does. */
+  const verdictPending = gate.verdict_pending === true;
   if (lastReviewerVerdict(gate) === "pass" && !bareGoRefused(gate)) {
-    return live(6, "passed", "Reason passed. Waiting for the go.", "Reviewer passed the reason.", `A spoken go binds to ${h}.`);
+    return live(
+      6,
+      "passed",
+      verdictPending ? "Reason passed. Gemini still checking; nothing ships until it lands." : "Reason passed. Waiting for the go.",
+      "Reviewer passed the reason.",
+      `A spoken go binds to ${h}.`,
+    );
   }
   if (bareGoRefused(gate)) {
     return live(5, "bare_go", "Bare go refused. No reason was given.", "The approver said go with no reason.", "They must say why first.");
@@ -335,9 +343,13 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
   if (sb(gate).state === "running") {
     return live(3, "sandbox_running", "Trying it in a sandbox, with the network cut.", newestStage(gate), "When it reports, the phone rings.");
   }
-  const alerted = events(gate).some((event) => event.kind === "voice.alerted" || event.kind === "page.pushed") || gate.session?.state === "awaiting_decision";
+  const alerted =
+    events(gate).some((event) => event.kind === "voice.alerted" || event.kind === "page.pushed") ||
+    gate.session?.state === "awaiting_decision" ||
+    (verdictPending && Boolean(gate.session_id));
   if (alerted) {
     if (dwell) return { ...checking, now: "Checks are in. The gate decides." };
+    if (verdictPending) return live(4, "ringing", "Ringing. Gemini still checking; nothing ships until it lands.", "Ringing the approver. Not answered yet.", "They hear why, then say why.");
     const timedOut = sb(gate).state === "timed_out";
     const why = timedOut ? "Sandbox did not report in time." : firstSentence(plainWhy(gate)) || "A check held it.";
     return live(4, "ringing", why, "Ringing the approver. Not answered yet.", "They hear why, then say why.");
@@ -442,6 +454,8 @@ export type Lens = {
   chainOk: boolean | null;
   sinkIds: number;
   sinkOn: boolean;
+  /* The sink in a few words (sinkLine in derive.ts). */
+  sinkText: string;
   voiceMedianMs: number | null;
   voiceN: number;
   costUsd: number | null;
@@ -671,7 +685,7 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
   /* Record lane: lenses */
   const lensView = (id: NodeId, fact: string, state: NState = "todo"): void => set(id, { state, word: "", line: DOES[id], fact });
   lensView("audit", lens.chainCount == null ? "no gate yet" : `${lens.chainCount} events · ${lens.chainOk === false ? "broken" : "intact"}`, lens.chainOk === false ? "no" : lens.chainCount ? "ok" : "todo");
-  lensView("cloud", lens.sinkIds > 0 ? `written · ${lens.sinkIds} ids` : "off in this run");
+  lensView("cloud", lens.sinkText);
   lensView("latency", lens.voiceMedianMs == null ? "not measured" : `${Math.round(lens.voiceMedianMs)} ms`);
   lensView("cost", lens.costUsd == null ? "not measured" : `$${lens.costUsd.toFixed(4)}`);
   const decisions = events(gate).filter((event) => event.kind === "signals.decision").length;
@@ -725,8 +739,9 @@ export function activeIds(j: Journey, view?: Partial<Record<NodeId, NView>>): No
 
 /* Where the camera looks. Usually the active cards; an ending far from where it happened keeps the view on the place it happened. */
 export function cameraIds(j: Journey, view: Record<NodeId, NView>): NodeId[] {
-  if (j.outcome === "blocked") return view.sandbox.state === "no" ? ["sandbox", ...STAGE_IDS] : ["change", ...CHECK_IDS];
-  if (j.outcome === "canary") return ["change", ...CHECK_IDS];
+  /* The taken outcome card is part of the frame, so the ending is always on screen. */
+  if (j.outcome === "blocked") return view.sandbox.state === "no" ? ["sandbox", ...STAGE_IDS, "blocked"] : ["kind", "blocked"];
+  if (j.outcome === "canary") return ["kind", "canary"];
   if (j.outcome === "held") return [j.step >= 6 ? "bind" : j.step === 5 ? "reason" : "call"];
   return activeIds(j, view);
 }

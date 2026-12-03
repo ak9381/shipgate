@@ -616,3 +616,33 @@ export function firstEvent(gate: Gate | null | undefined, kind: string | ((event
   const test = typeof kind === "string" ? (event: AuditEvent) => event.kind === kind : kind;
   return events(gate).find(test);
 }
+
+/* The Cloud Logging sink in a few words, from one gate's sink status. Never claims a write the server did not report. */
+export type SinkLike = { sink?: string; integrated?: boolean; insert_ids?: string[]; events?: number; written?: number; failed?: number } | null | undefined;
+export function sinkLine(sink: SinkLike): string {
+  if (!sink) return "not reported";
+  const ids = sink.integrated ? (sink.insert_ids?.length ?? 0) : 0;
+  if (ids > 0) return `written · ${ids} ids`;
+  if (sink.sink === "cloud-logging") {
+    if ((sink.failed ?? 0) > 0) return `on · ${sink.failed} failed`;
+    return `on · ${sink.insert_ids?.length ?? 0} of ${sink.events ?? 0} written so far`;
+  }
+  if (sink.sink === "unknown") return "unknown setting · writes nothing";
+  return "off in this run";
+}
+
+/* Dollars for people: cents from ten cents up, four places below, never a long raw float. */
+export function usd(value: number): string {
+  if (!Number.isFinite(value)) return "not measured";
+  if (value === 0) return "$0";
+  if (Math.abs(value) >= 0.1) return `$${value.toFixed(2)}`;
+  if (Math.abs(value) >= 0.0001) return `$${value.toFixed(4)}`;
+  return "under $0.0001";
+}
+
+/* A stage time in ms for people: a sub-millisecond gap reads "under 1 ms", not 0.001. */
+export function msText(value: unknown): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "not measured";
+  if (value < 1) return "under 1 ms";
+  return `${Math.round(value)} ms`;
+}

@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { apiUrl } from "../api";
-import { auditLabel, clock, conversation, events, firstEvent, goBound, lastEvent, lastRefusal, liveRan, payload, plainWhy, sentence, shipped, type AuditEvent, type Gate } from "../derive";
+import { auditLabel, clock, conversation, sinkLine, usd, events, firstEvent, goBound, lastEvent, lastRefusal, liveRan, payload, plainWhy, sentence, shipped, type AuditEvent, type Gate } from "../derive";
 import { cardChecks, DOES, flipTiming, liveTurns, readTime, reasonRows, shortSha, STAGE_KEY, type Journey, type NodeId, type NState, type NView } from "../flow";
 import { receiptOf, short } from "../digest";
 import { CompareMark, Hash } from "../Receipt";
@@ -66,6 +66,11 @@ export type PageCtx = {
   j: Journey;
   view: Record<NodeId, NView>;
   verify: Verify | null;
+  /* With no release selected: the newest finished release (else the newest), and its chain and sink. */
+  latest?: Gate | null;
+  latestVerify?: Verify | null;
+  latestSink?: SinkStatus | null;
+  openLatest?: () => void;
   sink: SinkStatus | null;
   insertId: string | null;
   meter: Meter | null;
@@ -197,7 +202,19 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
   const { gate, j, view } = ctx;
   const node = (id in view ? view[id as NodeId] : null) as NView | null;
   const meta = gate ? [gate.repo, String(gate.package_source?.package || gate.package || "").replace(/@(?=[^@]*$)/, " "), `build ${shortSha(gate)}`].filter(Boolean).join(" · ") : "no release selected";
+  const latestName = ctx.latest ? `${ctx.latest.repo} · build ${shortSha(ctx.latest)}` : "";
+  const notice =
+    !gate && ctx.openLatest ? (
+      <p className="pg-notice">
+        No release selected.{" "}
+        <button type="button" className="link pg-linkbtn" onClick={ctx.openLatest}>
+          Open the latest release
+        </button>
+        <span className="mono"> {latestName}</span>
+      </p>
+    ) : undefined;
   const base = {
+    notice,
     title: TITLES[id],
     step: stepLabel(id),
     state: (node?.state ?? "todo") as NState,
@@ -207,7 +224,9 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
     path: pathFor(id),
     onBack: ctx.onBack,
   };
-  const noGate = <p className="pg-empty">No release on this canvas yet. Start one from the canvas.</p>;
+  const noGate = (
+    <p className="pg-empty">{ctx.latest ? "No release selected. Open the latest release above, or start one from the canvas." : "No release on this canvas yet. Start one from the canvas."}</p>
+  );
   const nextFor = (next: PageId) => item(next);
 
   switch (id) {
@@ -510,7 +529,8 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
       );
     }
     case "audit": {
-      const v = ctx.verify;
+      const v = gate ? ctx.verify : ctx.latestVerify;
+      const scope = gate ? "on this gate" : "on the latest release";
       return (
         <NodePage
           {...base}
@@ -521,18 +541,20 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
           why={
             v?.result ? (
               <p>
-                {v.result === "ok" ? "Intact." : `Broken at event ${v.broken_at ?? "unknown"}.`} {v.chain_count ?? 0} events re-walked from genesis, {v.gate_events ?? 0} on this gate.
+                {v.result === "ok" ? "Intact." : `Broken at event ${v.broken_at ?? "unknown"}.`} {v.chain_count ?? 0} events re-walked from genesis, {v.gate_events ?? 0} {scope}.
               </p>
+            ) : ctx.latest ? (
+              "Reading the chain."
             ) : (
-              "Not run yet."
+              "No events yet. Start a release to fill the chain."
             )
           }
           next={
-            gate ? (
+            gate || ctx.latest ? (
               <p className="pg-links">
-                <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-verify`)} target="_blank" rel="noreferrer">audit-verify</a>
-                <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/audit-export`)} target="_blank" rel="noreferrer">audit-export</a>
-                <a className="link mono" href={apiUrl(`/api/v1/gates/${gate.id}/compliance-report?format=md`)}>compliance report</a>
+                <a className="link mono" href={apiUrl(`/api/v1/gates/${(gate ?? ctx.latest)?.id}/audit-verify`)} target="_blank" rel="noreferrer">audit-verify</a>
+                <a className="link mono" href={apiUrl(`/api/v1/gates/${(gate ?? ctx.latest)?.id}/audit-export`)} target="_blank" rel="noreferrer">audit-export</a>
+                <a className="link mono" href={apiUrl(`/api/v1/gates/${(gate ?? ctx.latest)?.id}/compliance-report?format=md`)}>compliance report</a>
               </p>
             ) : (
               "Start a release to fill the chain."
@@ -543,7 +565,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
       );
     }
     case "cloud": {
-      const sink = ctx.sink;
+      const sink = gate ? ctx.sink : (ctx.latestSink ?? null);
       const ids = sink?.integrated ? (sink.insert_ids ?? []) : [];
       return (
         <NodePage
@@ -554,7 +576,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
               <Kv
                 rows={[
                   ["Sink", sink?.sink ?? "not reported"],
-                  ["Written", ids.length ? `${ids.length} entries` : "off in this run"],
+                  ["Written", gate || !ctx.latest ? sinkLine(sink) : `${sinkLine(sink)} · latest release`],
                   ["Log name", sink?.log_name ?? "none"],
                   ["Last entry", ctx.insertId ?? (ids.length ? ids[ids.length - 1] : "none")],
                   ["Last error", sink?.last_error ?? "none"],
@@ -569,6 +591,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
               ) : null}
             </>
           }
+          whyTitle="What it is"
           why={<p>Cloud Logging audit sink. Not a Gemini Enterprise integration.</p>}
           next="The local hash chain stays the source of truth. The sink is a copy."
           nextLink={nextFor("latency")}
@@ -587,22 +610,23 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
             <>
               <Kv
                 rows={[
-                  ["Per decision", priced ? `$${cost?.usd?.toFixed(4)} · n ${cost?.n}` : "not measured"],
+                  ["Per decision", priced ? `${usd(cost?.usd as number)} · n ${cost?.n} · list price` : "not measured"],
                   ["Price read on", cost?.read_on ?? "not read"],
                   ["Source", cost?.source ?? "none"],
-                  ...Object.entries(cost?.breakdown ?? {}).map(([k, v]) => [k.replace(/_/g, " "), typeof v === "number" ? `$${v.toFixed(6)}` : String(v)] as [string, ReactNode]),
+                  ...Object.entries(cost?.breakdown ?? {}).map(([k, v]) => [k.replace(/_/g, " "), typeof v === "number" ? `${usd(v)} · list price` : String(v)] as [string, ReactNode]),
                 ]}
               />
               {econ?.result ? (
                 <Kv
                   rows={[
-                    ["Monthly total · ASSUMPTION", `$${econ.result.monthly_total_usd}`],
-                    ["Per developer · ASSUMPTION", `$${econ.result.per_dev_usd}`],
+                    ["Monthly total · ASSUMPTION", typeof econ.result.monthly_total_usd === "number" ? `${usd(econ.result.monthly_total_usd)}` : "not loaded"],
+                    ["Per developer · ASSUMPTION", typeof econ.result.per_dev_usd === "number" ? `${usd(econ.result.per_dev_usd)}` : "not loaded"],
                   ]}
                 />
               ) : null}
             </>
           }
+          whyTitle="Why this number"
           why={priced ? "Measured on real Gemini runs only. A list price, not a bill." : cost?.reason ? sentence(cost.reason) : "No measured Gemini run yet, so there is no number. The fake model costs nothing and is not counted."}
           next="Monthly figures are a model with stated assumptions, labelled ASSUMPTION."
           nextLink={nextFor("approvers")}
@@ -611,9 +635,10 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
     }
     default: {
       /* latency, approvers, judges, replica: the body comes from App.tsx or an existing view. */
-      const copy: Record<string, { does: string; why: ReactNode; next: string; nextId?: PageId }> = {
-        latency: { does: "How long each part took, measured. A missing number reads not measured.", why: "Times come from the audit log and the voice relay. Nothing is seeded.", next: "Cost uses the same measured runs.", nextId: "cost" },
+      const copy: Record<string, { does: string; whyTitle: string; why: ReactNode; next: string; nextId?: PageId }> = {
+        latency: { whyTitle: "Where the times come from", does: "How long each part took, measured. A missing number reads not measured.", why: "Times come from the audit log and the voice relay. Nothing is seeded.", next: "Cost uses the same measured runs.", nextId: "cost" },
         approvers: {
+          whyTitle: "What it shows",
           does: "Shows how each answer was given, so the team can see when one more question was asked and why.",
           why: (
             <>
@@ -624,11 +649,11 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
           next: "A low band asks one more question, once.",
           nextId: "judges",
         },
-        judges: { does: "The three things judges asked for, each with its number and one link.", why: "Never fills in a number that was not measured.", next: "See the same release without Ship Gate: one tap, nothing checked.", nextId: "replica" },
-        replica: { does: "A one-tap approval, simulated in this browser. It calls no API and touches no gate.", why: "Nobody asked why, and nothing compared the bytes.", next: "Back to the real gate.", nextId: "judges" },
+        judges: { whyTitle: "How to read it", does: "The three things judges asked for, each with its number and one link.", why: "Never fills in a number that was not measured.", next: "See the same release without Ship Gate: one tap, nothing checked.", nextId: "replica" },
+        replica: { whyTitle: "What it shows", does: "A one-tap approval, simulated in this browser. It calls no API and touches no gate.", why: "Nobody asked why, and nothing compared the bytes.", next: "Back to the real gate.", nextId: "judges" },
       };
-      const c = copy[id] ?? { does: "", why: "", next: "" };
-      return <NodePage {...base} wide does={c.does} found={ctx.body} why={c.why} next={c.next} nextLink={c.nextId ? nextFor(c.nextId) : undefined} />;
+      const c = copy[id] ?? { does: "", whyTitle: "Why it held or passed", why: "", next: "" };
+      return <NodePage {...base} wide does={c.does} found={ctx.body} whyTitle={c.whyTitle} why={c.why} next={c.next} nextLink={c.nextId ? nextFor(c.nextId) : undefined} />;
     }
   }
 }

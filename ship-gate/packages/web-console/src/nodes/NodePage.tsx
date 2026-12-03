@@ -53,6 +53,7 @@ export function Rows({ rows, empty }: { rows: FactRow[]; empty: string }) {
 }
 
 export function NodePage({
+  notice,
   title,
   step,
   state,
@@ -70,6 +71,7 @@ export function NodePage({
   wide,
   onBack,
 }: {
+  notice?: ReactNode;
   title: string;
   step: string;
   state: NState;
@@ -129,6 +131,7 @@ export function NodePage({
           <Chip state={state} word={word} />
         </div>
         <p className="pg-does">{does}</p>
+        {notice}
       </header>
       <div className={`pg-cols${wide ? " is-wide" : ""}`}>
         <section className="pg-found glass strong" aria-labelledby="pg-found-title">

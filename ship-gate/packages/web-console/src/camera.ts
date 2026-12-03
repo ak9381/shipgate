@@ -96,8 +96,9 @@ export function clampCam(cam: Cam, area: Area): Cam {
 export function followCam(ids: NodeId[], area: Area, zoom?: number): Cam | null {
   const box = boxOf(ids);
   if (!box) return null;
-  const z = zoom ?? followZoom(area);
   const width = area.right - area.left;
+  /* A wide frame (a check and its outcome card far apart) zooms out until both fit. */
+  const z = zoom ?? Math.max(0.2, Math.min(followZoom(area), (width - 64) / Math.max(1, box.x2 - box.x1)));
   const height = area.bottom - area.top;
   const cx = (box.x1 + box.x2) / 2;
   const cam = { z, x: area.left + width / 2 - cx * z, y: area.top + (height - (SPAN_BOTTOM - SPAN_TOP) * z) / 2 - SPAN_TOP * z };
