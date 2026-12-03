@@ -78,7 +78,69 @@ def text_location() -> str:
     return os.environ.get("GOOGLE_CLOUD_LOCATION", "").strip() or llm.text_location()
 
 
-def gemini_review(text: str, gate_like: dict) -> dict:
+# Preemptive review (LiveKit's "preemptive generation"): the Live relay starts the reviewer as soon as the
+# person's transcript is final, about 0.6 s before the model calls submit_reason (measured 3 Dec 2026).
+# The Gemini reviewer sees only the person's words and the package name, so the early result is the same
+# review. Used once, same normalized text and package only, while fresh. SHIPGATE_REVIEW_PREFETCH=0: off.
+_REVIEW_PREFETCH: dict = {}
+_REVIEW_PREFETCH_TTL_S = 60.0
+_REVIEW_LOCK = __import__("threading").Lock()
+
+
+def _clock() -> float:
+    import time as _time
+
+    return _time.monotonic()
+
+
+def clear_review_prefetch() -> None:
+    with _REVIEW_LOCK:
+        _REVIEW_PREFETCH.clear()
+
+
+def _review_key(text: str, gate_like: dict) -> tuple[str, str]:
+    return (" ".join(str(text or "").lower().split()), str(gate_like.get("package") or ""))
+
+
+def prefetch_review(text: str, gate_like: dict) -> bool:
+    """Start the Gemini review in the background. Returns True if one was started. Never raises."""
+    if os.environ.get("SHIPGATE_REVIEWER") != "gemini" or _lookalike(gate_like):
+        return False
+    if os.environ.get("SHIPGATE_REVIEW_PREFETCH", "1").strip().lower() in {"0", "off", "false", "no"}:
+        return False
+    key = _review_key(text, gate_like)
+    if not key[0]:
+        return False
+    from concurrent.futures import Future
+    import threading
+
+    with _REVIEW_LOCK:
+        held = _REVIEW_PREFETCH.get(key)
+        if held is not None and _clock() - held[0] <= _REVIEW_PREFETCH_TTL_S:
+            return False
+        future: Future = Future()
+        _REVIEW_PREFETCH[key] = (_clock(), future)
+    snapshot = dict(gate_like)
+
+    def run():
+        try:
+            future.set_result(gemini_review(text, snapshot, _use_prefetch=False))
+        except BaseException as exc:  # noqa: BLE001 - handed to the caller as-is
+            future.set_exception(exc)
+
+    threading.Thread(target=run, daemon=True, name="review-prefetch").start()
+    return True
+
+
+def _take_review(text: str, gate_like: dict):
+    with _REVIEW_LOCK:
+        held = _REVIEW_PREFETCH.pop(_review_key(text, gate_like), None)
+    if held is None or _clock() - held[0] > _REVIEW_PREFETCH_TTL_S:
+        return None
+    return held[1]
+
+
+def gemini_review(text: str, gate_like: dict, _use_prefetch: bool = True) -> dict:
     """Vertex reviewer. Reached only when SHIPGATE_REVIEWER=gemini, paid calls are on, and a project and region are set.
 
     Tests do not set that combination. This function does not dial unless all three are present.
@@ -96,6 +158,13 @@ def gemini_review(text: str, gate_like: dict) -> dict:
             "live_gemini": False,
             "followups": 0,
         }
+    if _use_prefetch:
+        early = _take_review(text, gate_like)
+        if early is not None:
+            try:
+                return early.result(timeout=45)
+            except Exception:  # noqa: BLE001 - a failed early review falls back to a normal call
+                pass
     return _dial_vertex_review(text, gate_like, project, region)
 
 

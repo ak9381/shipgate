@@ -346,6 +346,12 @@ def _hold_reasons(gate, session) -> dict:
     }
 
 
+def _gate_view_for(gate) -> dict:
+    from shipgate import engine
+
+    return engine._gate_view(gate)
+
+
 def _said_go(heard: str) -> bool:
     cleaned = " " + " ".join(heard.lower().replace(".", " ").replace(",", " ").split()) + " "
     return any(f" {word} " in cleaned for word in GO_WORDS)
@@ -483,6 +489,8 @@ class LiveRelay:
         self.send_lock = asyncio.Lock()
         self.tool_lock = asyncio.Lock()
         self.tool_tasks: set = set()
+        self.tool_error: BaseException | None = None
+        self._model_task = None
         self.live = None
         self.gate_id = ""
         self.started_at = time.monotonic()
@@ -585,7 +593,10 @@ class LiveRelay:
     async def _pump(self) -> str:
         phone = asyncio.create_task(self._from_phone())
         model = asyncio.create_task(self._from_model())
+        self._model_task = model
         done, pending = await asyncio.wait({phone, model}, timeout=self.allotted, return_when=asyncio.FIRST_COMPLETED)
+        # Tool tasks end with the session: nothing is sent on a closed socket afterwards.
+        pending = set(pending) | set(self.tool_tasks)
         for task in pending:
             task.cancel()
         for task in pending:
@@ -593,6 +604,8 @@ class LiveRelay:
                 await task
             except (asyncio.CancelledError, Exception):  # noqa: BLE001
                 pass
+        if self.tool_error is not None:
+            raise self.tool_error
         if not done:
             await self.send_json({"type": "closed", "reason": "time cap", "max_seconds": self.allotted})
             return "time cap"
@@ -669,7 +682,7 @@ class LiveRelay:
             # Run tools in their own task so audio keeps flowing both ways while the reviewer works.
             task = asyncio.create_task(self._tools(tool_call.function_calls))
             self.tool_tasks.add(task)
-            task.add_done_callback(self.tool_tasks.discard)
+            task.add_done_callback(self._tool_done)
         meta = getattr(message, "usage_metadata", None)
         if meta is not None:
             self._usage(meta)
@@ -693,6 +706,8 @@ class LiveRelay:
             self.heard.append(text)
             if getattr(heard, "finished", False) and self.turn.speech_end is None:
                 self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "transcript_final"
+            if getattr(heard, "finished", False):
+                self._prefetch_review()
             self._mark_success()
             await self.send_json({"type": "transcript", "who": "you", "text": text, "final": bool(getattr(heard, "finished", False))})
         said = getattr(content, "output_transcription", None)
@@ -720,12 +735,47 @@ class LiveRelay:
         if getattr(content, "turn_complete", False):
             self._finish_turn()
 
+    def _tool_done(self, task) -> None:
+        """A tool task ended. On an exception: audit it, tell the phone, end the session (the gate stays held).
+
+        Before tools ran in tasks, an exception reached run() and was audited; a silent task would leave a
+        BLOCKING call unanswered and the model waiting until the time cap (review finding, 3 Dec 2026)."""
+        self.tool_tasks.discard(task)
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is None:
+            return
+        log.warning("live tool failed: %s", type(error).__name__)
+        self.tool_error = error
+        self._audit("live.error", {"error": type(error).__name__, "where": "tool"})
+        model = getattr(self, "_model_task", None)
+        if model is not None and not model.done():
+            model.cancel()
+
+    def _prefetch_review(self) -> None:
+        """Start the reviewer on the person's final transcript (see reviewer.prefetch_review). Never raises."""
+        text = " ".join(self.heard).strip()
+        if len(text.split()) < 6 or _said_go(text):
+            return
+        gate = self._gate()
+        if gate is None:
+            return
+        try:
+            from shipgate import reviewer
+
+            reviewer.prefetch_review(text, _gate_view_for(gate))
+        except Exception as exc:  # noqa: BLE001 - a prefetch is only a speed-up
+            log.warning("review prefetch skipped: %s", type(exc).__name__)
+
     async def _tools(self, calls) -> None:
         async with self.tool_lock:
             await self._tools_locked(calls)
 
     async def _tools_locked(self, calls) -> None:
         responses = []
+        # Words heard while the reviewer runs belong to the next turn; only this prefix is consumed.
+        consumed = len(self.heard)
         heard = " ".join(self.heard)
         for call in calls:
             name = str(getattr(call, "name", "") or "")
@@ -741,7 +791,8 @@ class LiveRelay:
             # Called inline it froze the whole event loop: phone audio, console sockets, everything.
             result = await asyncio.to_thread(handle_live_tool, name, args, self.session_id, heard)
             if name in {"submit_reason", "say_go"}:
-                self.heard = []
+                self.heard = self.heard[consumed:]
+                consumed = 0
                 self.meter = type(self.meter)()
             self.turn.tools.append(name)
             response = {"id": getattr(call, "id", None), "name": name, "response": fenced(result, self.nonce)}
