@@ -169,11 +169,11 @@ Your job: say in plain words why this release is held, ask why they need it, and
 Rules:
 - Speak the language the person speaks: English, Hindi or Hinglish. Switch when they switch.
 - Short turns. One or two sentences, then stop and listen.
-- Call get_hold_reasons first, then explain the hold from what it returns.
+- The first message gives you the hold reasons as fenced data. Explain the hold from them right away. Call get_hold_reasons only if you need them again later.
 - You never approve anything yourself. Never say the release is approved, shipped or safe. Only the gate decides.
 - Never invent numbers, hashes, times or names. Only say numbers that a tool returned to you. Read a hash as its first 8 characters.
 - Every action is a tool call:
-  - When the person gives a reason, call submit_reason with their reason. Then say the reviewer's verdict, or ask its question.
+  - When the person gives a reason, call submit_reason with their reason. While it runs, say one short line such as "One moment, checking that." Then wait for the result and say the reviewer's verdict, or ask its question. Never guess the verdict.
   - When the person says go (or confirm, haan, kar do) with the first characters of the hash, call say_go with those characters.
   - When the person says hold, wait or ruko, call hold.
   - When the person says stop, call stop.
@@ -182,13 +182,38 @@ Rules:
 - If you are unsure, the gate stays held. Say so."""
 
 KICKOFF = (
-    "The phone just opened for this held release. Call get_hold_reasons, then tell the person in two short "
-    "sentences why it is held, and ask why they need it."
+    "The phone just opened for this held release. The hold reasons are below as fenced gate data. Tell the "
+    "person in two short sentences why it is held, and ask why they need it."
 )
 
 
+def kickoff_text(gate, session, nonce: str) -> str:
+    """The first message carries the hold reasons, so the model can speak at once.
+
+    Before 3 Dec 2026 the model had to call get_hold_reasons before its first word: one full tool round
+    trip on the path from "answer" to the first audio. The reasons are the gate's own data, fenced.
+    """
+    if gate is None or session is None:
+        return KICKOFF.replace(" The hold reasons are below as fenced gate data.", " Call get_hold_reasons first.")
+    return KICKOFF + "\n" + json.dumps(fenced(_hold_reasons(gate, session), nonce), ensure_ascii=False)
+
+
+def async_reason() -> bool:
+    """submit_reason runs NON_BLOCKING: the model says one short line while the reviewer works.
+
+    Vertex docs (async function calling, read 3 Dec 2026) list gemini-3.8-live as supporting NON_BLOCKING with
+    scheduling WHEN_IDLE. SHIPGATE_LIVE_ASYNC_REASON=0 restores BLOCKING. The engine still refuses a go
+    before a reviewer pass, whatever the model says meanwhile.
+    """
+    return os.environ.get("SHIPGATE_LIVE_ASYNC_REASON", "1").strip().lower() not in {"0", "off", "false", "no"}
+
+
+def _behavior(name: str) -> str:
+    return "NON_BLOCKING" if name == "submit_reason" and async_reason() else "BLOCKING"
+
+
 def _declaration(name: str, description: str, properties: dict | None = None, required: list[str] | None = None) -> dict:
-    declaration = {"name": name, "description": description, "behavior": "BLOCKING"}
+    declaration = {"name": name, "description": description, "behavior": _behavior(name)}
     if properties:
         declaration["parameters"] = {"type": "OBJECT", "properties": properties, "required": required or []}
     return declaration
@@ -231,7 +256,22 @@ def live_config() -> dict:
         speech["language_code"] = language
     if speech:
         config["speech_config"] = speech
+    vad = vad_config()
+    if vad:
+        config["realtime_input_config"] = {"automatic_activity_detection": vad}
     return config
+
+
+def vad_config() -> dict:
+    """End-of-speech tuning. The server waits about 800 ms of silence by default (AI Studio Live docs);
+    OpenAI's Realtime example and Twilio's guidance use about 500 ms. Shorter means a faster reply but a
+    pause mid-reason can end the turn. SHIPGATE_LIVE_SILENCE_MS and SHIPGATE_LIVE_PREFIX_MS tune it;
+    SHIPGATE_LIVE_VAD=default sends nothing and keeps the server's own defaults."""
+    if os.environ.get("SHIPGATE_LIVE_VAD", "").strip().lower() == "default":
+        return {}
+    silence = int(_number("SHIPGATE_LIVE_SILENCE_MS", 500))
+    prefix = int(_number("SHIPGATE_LIVE_PREFIX_MS", 300))
+    return {"silence_duration_ms": max(100, silence), "prefix_padding_ms": max(20, prefix)}
 
 
 def _client_factory():
@@ -441,6 +481,8 @@ class LiveRelay:
         self.turn = _Turn()
         self.heard: list[str] = []
         self.send_lock = asyncio.Lock()
+        self.tool_lock = asyncio.Lock()
+        self.tool_tasks: set = set()
         self.live = None
         self.gate_id = ""
         self.started_at = time.monotonic()
@@ -514,7 +556,8 @@ class LiveRelay:
                 self._audit("live.opened", {"session_id": self.session_id, "real": self.real, "voice": live_voice(), "language": live_language()})
                 await self.send_json({"type": "ready", "model": live_model(), "voice": live_voice(), "in_rate": 16000, "out_rate": 24000})
                 if hasattr(live, "send_client_content"):
-                    await live.send_client_content(turns={"role": "user", "parts": [{"text": KICKOFF}]}, turn_complete=True)
+                    opening = kickoff_text(self._gate(), store.get_session(self.session_id), self.nonce)
+                    await live.send_client_content(turns={"role": "user", "parts": [{"text": opening}]}, turn_complete=True)
                 reason = await self._pump()
         except PaidCallsDisabled as exc:
             reason = "off"
@@ -623,7 +666,10 @@ class LiveRelay:
             await self._content(content)
         tool_call = getattr(message, "tool_call", None)
         if tool_call is not None and getattr(tool_call, "function_calls", None):
-            await self._tools(tool_call.function_calls)
+            # Run tools in their own task so audio keeps flowing both ways while the reviewer works.
+            task = asyncio.create_task(self._tools(tool_call.function_calls))
+            self.tool_tasks.add(task)
+            task.add_done_callback(self.tool_tasks.discard)
         meta = getattr(message, "usage_metadata", None)
         if meta is not None:
             self._usage(meta)
@@ -675,6 +721,10 @@ class LiveRelay:
             self._finish_turn()
 
     async def _tools(self, calls) -> None:
+        async with self.tool_lock:
+            await self._tools_locked(calls)
+
+    async def _tools_locked(self, calls) -> None:
         responses = []
         heard = " ".join(self.heard)
         for call in calls:
@@ -684,12 +734,17 @@ class LiveRelay:
                 from shipgate.decision_signals import note_live_reason
 
                 note_live_reason(self.session_id, heard.strip(), self.meter)
-            result = handle_live_tool(name, args, self.session_id, heard)
+            # handle_live_tool is synchronous and submit_reason calls Gemini (1.5-2.3 s measured 3 Dec 2026).
+            # Called inline it froze the whole event loop: phone audio, console sockets, everything.
+            result = await asyncio.to_thread(handle_live_tool, name, args, self.session_id, heard)
             if name in {"submit_reason", "say_go"}:
                 self.heard = []
                 self.meter = type(self.meter)()
             self.turn.tools.append(name)
-            responses.append({"id": getattr(call, "id", None), "name": name, "response": fenced(result, self.nonce)})
+            response = {"id": getattr(call, "id", None), "name": name, "response": fenced(result, self.nonce)}
+            if _behavior(name) == "NON_BLOCKING":
+                response["scheduling"] = "WHEN_IDLE"
+            responses.append(response)
             await self.send_json({"type": "tool", "name": name, "accepted": bool(result.get("accepted")), "reason": result.get("reason")})
         await self.live.send_tool_response(function_responses=responses)
 
