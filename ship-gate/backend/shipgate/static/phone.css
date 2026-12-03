@@ -1071,3 +1071,11 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   .hash.diff u:not(.same) { animation: none; }
   .sheet { animation-name: fade-in; }
 }
+
+
+/* Simple call screen (owner, 3 Dec 2026): the call is the reason, Gemini's words and the answer.
+   Process detail stays on the console: no step line, no certainty chip, no turn and timing labels here.
+   The run mode at the top still says what is real. The signals disclosure stays, smaller. */
+#stepline, #certChip, .who .ms, .who .chip { display: none !important; }
+#lang { min-width: 52px; padding: 0 12px; font-weight: 600; letter-spacing: 0.04em; }
+#signalsNote { font-size: 0.65625rem; margin-top: 4px; opacity: 0.85; }

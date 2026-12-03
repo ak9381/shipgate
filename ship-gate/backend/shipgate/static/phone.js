@@ -3196,12 +3196,8 @@ el.lang.addEventListener("click", () => {
 
 function syncLang() {
   const liveOn = state.mode === "live" && Boolean(live.model);
-  // "EN / Hinglish": both names, the one in use is bold.
-  const en = document.createElement(state.lang === "hi" ? "span" : "b");
-  en.textContent = "EN";
-  const hi = document.createElement(state.lang === "hi" ? "b" : "span");
-  hi.textContent = "Hinglish";
-  el.langCode.replaceChildren(en, " / ", hi);
+  // A small key that shows the language in use (EN or HI); the aria-label says what a tap does.
+  el.langCode.textContent = state.lang === "hi" ? "HI" : "EN";
   el.lang.disabled = liveOn;
   el.langAuto.hidden = !liveOn;
   el.lang.setAttribute("aria-label", liveOn
