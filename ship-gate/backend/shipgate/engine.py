@@ -406,7 +406,8 @@ def _finish(
         fail_closed = True
     verdict_ready_ns = time.time_ns()
     latency = {
-        "cohort": "local-scripted-fake",
+        # QA (3 Dec 2026): the live Gemini service labelled its gates "local-scripted-fake".
+        "cohort": "gemini-text" if llm_mode_is_gemini() else "local-scripted-fake",
         "provider_label": label,
         "live_gemini": False,
         "t0_ci_trigger_ns": t0_client_ns,

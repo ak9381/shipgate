@@ -78,6 +78,8 @@ class Session:
     # True while the first prompt waits to be spoken. The silence countdown starts on prompt_spoken.
     silence_pending: bool = False
     decisions: list = field(default_factory=list)
+    # When the session opened (monotonic). An unanswered call closes after SHIPGATE_RING_TIMEOUT_S.
+    opened_at: float = field(default_factory=time.monotonic)
     clock_samples: list = field(default_factory=list)
     clock_offset_ns: int = 0
     review: dict = field(default_factory=dict)
@@ -139,6 +141,10 @@ class Store:
                     self.apply_due_sandbox()
                 except Exception:
                     log.exception("sandbox watcher")
+                try:
+                    self.apply_due_ring()
+                except Exception:
+                    log.exception("ring watcher")
                 self._stop.wait(0.05)
 
         self.watcher = threading.Thread(target=run, name="silence-watcher", daemon=True)
@@ -302,6 +308,29 @@ class Store:
             ]
         for session_id in due:
             self.apply_silence(session_id, source="timeout")
+
+    def apply_due_ring(self) -> None:
+        """An unanswered call stops ringing (QA, 3 Dec 2026: two live gates rang for over an hour).
+
+        A session whose prompt was never spoken (so no silence countdown) and that has no decision closes to
+        held after SHIPGATE_RING_TIMEOUT_S (300 s), or twice that once a reason was given. Nothing ships."""
+        try:
+            limit = max(30.0, float(os.environ.get("SHIPGATE_RING_TIMEOUT_S", "300")))
+        except ValueError:
+            limit = 300.0
+        now = time.monotonic()
+        with self._lock:
+            due = [
+                session.id
+                for session in self.sessions.values()
+                if session.state == "awaiting_decision"
+                and session.silence_pending
+                and not session.silence_consumed
+                and not session.decisions
+                and now - session.opened_at >= (limit * 2 if session.review else limit)
+            ]
+        for session_id in due:
+            self.apply_silence(session_id, source="ring_timeout")
 
     def apply_due_sandbox(self) -> None:
         """A sandbox run that did not report by its deadline holds the gate."""

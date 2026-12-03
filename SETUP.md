@@ -17,7 +17,7 @@ How to run Ship Gate on a laptop, test it, deploy it to Cloud Run, and run the d
 ```bash
 cd ship-gate/backend
 uv sync
-uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741
+uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741 --timeout-graceful-shutdown 5
 ```
 
 You should see a log line `SHIPGATE_LLM=fake provider=fake-LLM live_gemini=false. This is not live Gemini.` Check it:
@@ -280,7 +280,7 @@ Local, about two minutes:
 
 ```bash
 # terminal 1
-cd ship-gate/backend && SHIPGATE_ALLOW_FIXTURE_MUTATION=1 uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741
+cd ship-gate/backend && SHIPGATE_ALLOW_FIXTURE_MUTATION=1 uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741 --timeout-graceful-shutdown 5
 # terminal 2
 cd ship-gate/packages/web-console && npm install && npm run dev      # then open http://127.0.0.1:8742
 # phone: no third terminal. Open http://127.0.0.1:8741/phone in Chrome (the backend serves the phone page).

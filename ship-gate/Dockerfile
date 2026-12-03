@@ -23,4 +23,5 @@ ENV PYTHONPATH=/app/backend
 ENV SHIPGATE_LLM=fake
 ENV SHIPGATE_CONSOLE_DIST=/app/packages/web-console/dist
 EXPOSE 8080
-CMD ["sh", "-c", "python -m uvicorn shipgate.main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+# Open WebSockets (console, phone, Live) kept uvicorn alive after SIGTERM; give them 5 s, then exit.
+CMD ["sh", "-c", "python -m uvicorn shipgate.main:app --host 0.0.0.0 --port ${PORT:-8080} --timeout-graceful-shutdown 5"]
