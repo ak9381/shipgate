@@ -195,13 +195,37 @@ def _retry_sleep(seconds: float) -> None:
     time.sleep(seconds)
 
 
+THINKING_LEVELS = ("minimal", "low", "medium", "high")
+
+
+def generate_config() -> dict:
+    """Config for every text call. Low thinking keeps the reply inside the deadline.
+
+    On 3 Dec 2026 the default (high) thinking ran past the 20 s deadline on
+    every call and Vertex answered 504. SHIPGATE_GEMINI_THINKING can raise it.
+    """
+    level = os.environ.get("SHIPGATE_GEMINI_THINKING", "low").strip().lower()
+    if level not in THINKING_LEVELS:
+        level = "low"
+    return {"thinking_config": {"thinking_level": level}}
+
+
 def is_transient(exc: Exception) -> bool:
-    """A 5xx, a timeout or a dropped connection. Client errors (4xx) are never retried."""
+    """A 500/502/503 or a dropped connection. Retried once.
+
+    Client errors (4xx) are never retried. A deadline (504 or a timeout) is not
+    retried either: the second try would wait the whole deadline again.
+    """
     name = type(exc).__name__
-    if name in {"ServerError", "TimeoutError", "ReadTimeout", "ConnectTimeout", "ConnectError", "RemoteProtocolError"}:
-        return True
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    return isinstance(code, int) and 500 <= code < 600
+    if isinstance(code, int):
+        return code in (500, 502, 503)
+    if name in {"TimeoutError", "ReadTimeout", "ConnectTimeout"}:
+        return False
+    text = str(exc)
+    if "504" in text or "DEADLINE" in text.upper():
+        return False
+    return name in {"ServerError", "ConnectError", "RemoteProtocolError"}
 
 
 def call_gemini(evidence_text: str, draft: str) -> str:
@@ -220,7 +244,7 @@ def call_gemini(evidence_text: str, draft: str) -> str:
         attempt += 1
         try:
             client = make_client(**options, **timeout_options())
-            response = client.models.generate_content(model=model, contents=contents)
+            response = client.models.generate_content(model=model, contents=contents, config=generate_config())
             break
         except Exception as exc:
             if attempt == 1 and is_transient(exc):

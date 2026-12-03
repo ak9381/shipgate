@@ -29,7 +29,7 @@ def captured(monkeypatch):
     outcomes = []
 
     class _Models:
-        def generate_content(self, model, contents):
+        def generate_content(self, model, contents, **_kw):
             prompts.append(contents)
             outcome = outcomes.pop(0) if outcomes else _Resp("followup")
             if isinstance(outcome, Exception):

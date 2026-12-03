@@ -140,7 +140,7 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
         attempt += 1
         try:
             client = llm.make_client(vertexai=True, project=project, location=text_location(), **llm.timeout_options())
-            response = client.models.generate_content(model=model, contents=contents)
+            response = client.models.generate_content(model=model, contents=contents, config=llm.generate_config())
             incoming, outgoing = llm._usage_tokens(response)
             llm.record_usage(model, "vertex-reviewer", incoming, outgoing)
             llm.note_real_text_call(client)
