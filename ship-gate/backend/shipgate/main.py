@@ -925,6 +925,25 @@ def phone_page():
 app.mount("/static", StaticFiles(directory=STATIC_DIR, check_dir=False), name="static")
 
 
+def _revalidate(path: str) -> bool:
+    """Pages and unversioned files: the browser must check the ETag each load."""
+    return path in ("/", "/phone") or path.endswith(".html") or path.startswith("/static/")
+
+
+def add_cache_headers(target: FastAPI) -> None:
+    """Without this a browser kept the old dark console after a deploy (3 Dec 2026)."""
+
+    @target.middleware("http")
+    async def _no_cache_pages(request, call_next):
+        response = await call_next(request)
+        if request.method in ("GET", "HEAD") and _revalidate(request.url.path):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+add_cache_headers(app)
+
+
 def mount_console(target: FastAPI, dist: Path | str | None = None) -> bool:
     """Serve a built console at "/". Mounted last so /api, /ws, /phone and /static still match first."""
     path = Path(dist or os.environ.get("SHIPGATE_CONSOLE_DIST") or CONSOLE_DIST)
