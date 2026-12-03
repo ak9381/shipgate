@@ -1,35 +1,34 @@
-/* Ship Gate phone, "Night call", flow v2. A release is calling you: caller centred on the ground, the request line,
+/* Ship Gate phone, "Night call" layout in the light theme, flow v2. A release is calling you: caller centred on the ground, the request line,
    the status pane (step n of 6, the 56 px word, Now and Next), the receipt or sandbox strip, the voice orb,
    captions with a waveform under them, the countdown, one call bar.
-   Text is off-white ink. State colour is pigment, not light: dots, rail segments, hash underlines, tag fills. */
+   Cool grey ground, solid white cards, dark ink. State colour is pigment: dots, rail segments, hash underlines, tag fills. */
 :root {
-  --ground: #081017;
-  --ink: #e9eef2;
-  --ink-2: #bfc6cb;
-  --muted: #a3adb2;
-  --faint: #8d9ba0;
-  --solid: #e9eef2;
-  --solid-press: #d2d9dd;
-  --on-solid: #0a1013;
-  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.03)), rgba(7, 11, 15, 0.3);
-  --glass-strong: linear-gradient(180deg, rgba(11, 17, 21, 0.6), rgba(9, 14, 18, 0.68));
-  --hair: rgba(255, 255, 255, 0.14);
-  --hair-top: rgba(255, 255, 255, 0.2);
-  --rule: rgba(255, 255, 255, 0.09);
-  --rule-2: rgba(255, 255, 255, 0.2);
-  --tint: rgba(255, 255, 255, 0.11);
-  --blur: 40px;
-  --blur-sm: 22px;
-  --shadow: 0 40px 80px -44px rgba(0, 0, 0, 0.78), 0 3px 12px rgba(0, 0, 0, 0.26);
-  --shadow-float: 0 26px 48px -24px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.3);
-  --ochre: #bda275;
-  --ochre-soft: rgba(189, 162, 117, 0.16);
-  --sage: #92b9a7;
-  --sage-soft: rgba(146, 185, 167, 0.16);
-  --clay: #c79589;
-  --clay-soft: rgba(199, 149, 137, 0.16);
+  --ground: #eef1f4;
+  --field-a: #dce8ec;
+  --field-b: #e1e6f1;
+  --rim: #a9bcc3;
+  --ink: #0d1419;
+  --ink-2: #2b353c;
+  --muted: #4f5b63;
+  --faint: #66727a;
+  --solid: #0d1419;
+  --solid-press: #26323a;
+  --on-solid: #ffffff;
+  --card: #ffffff;
+  --hair: rgba(13, 20, 25, 0.12);
+  --rule: rgba(13, 20, 25, 0.08);
+  --rule-2: rgba(13, 20, 25, 0.16);
+  --tint: rgba(13, 20, 25, 0.06);
+  --tint-2: rgba(13, 20, 25, 0.1);
+  --shadow: 0 1px 2px rgba(13, 20, 25, 0.06), 0 10px 28px -14px rgba(13, 20, 25, 0.18);
+  --ochre: #8a6a2f;
+  --ochre-soft: rgba(138, 106, 47, 0.12);
+  --sage: #2f6f55;
+  --sage-soft: rgba(47, 111, 85, 0.12);
+  --clay: #a2483a;
+  --clay-soft: rgba(162, 72, 58, 0.12);
   --state: var(--faint);
-  --state-soft: rgba(255, 255, 255, 0.08);
+  --state-soft: var(--tint);
   --ui: "Geist", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(0.23, 1, 0.32, 1);
@@ -38,7 +37,7 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -59,10 +58,10 @@ body {
   -webkit-tap-highlight-color: transparent;
   overflow: hidden;
   caret-color: var(--ink);
-  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  scrollbar-color: rgba(13, 20, 25, 0.24) transparent;
 }
 
-::selection { background: rgba(233, 238, 242, 0.9); color: var(--on-solid); }
+::selection { background: rgba(13, 20, 25, 0.86); color: #ffffff; }
 
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
@@ -82,7 +81,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 
 [hidden] { display: none !important; }
 
-/* ---------- ground: night with two curved forms, one with a lit rim ---------- */
+/* ---------- ground: cool light grey with two quiet curved forms, one with a faint rim ---------- */
 
 .ground {
   position: fixed;
@@ -91,8 +90,8 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   overflow: hidden;
   pointer-events: none;
   background:
-    radial-gradient(120% 62% at 78% 6%, #17434d 0%, transparent 70%),
-    radial-gradient(110% 60% at 0% 100%, #14294b 0%, transparent 70%),
+    radial-gradient(120% 62% at 78% 6%, var(--field-a) 0%, transparent 70%),
+    radial-gradient(110% 60% at 0% 100%, var(--field-b) 0%, transparent 70%),
     var(--ground);
 }
 .orb { position: absolute; border-radius: 50%; }
@@ -103,8 +102,8 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   left: -330px;
   top: 300px;
   background:
-    radial-gradient(closest-side, transparent 86%, rgba(120, 170, 180, 0.2) 93%, rgba(168, 204, 210, 0.62) 97.6%, #c2dade 99.3%, rgba(194, 218, 222, 0) 100%),
-    radial-gradient(closest-side, rgba(10, 26, 31, 0) 30%, rgba(20, 54, 63, 0.85) 100%);
+    radial-gradient(closest-side, transparent 86%, rgba(169, 188, 195, 0.12) 93%, rgba(169, 188, 195, 0.34) 97.6%, rgba(169, 188, 195, 0.5) 99.3%, rgba(169, 188, 195, 0) 100%),
+    radial-gradient(closest-side, rgba(220, 232, 236, 0) 30%, rgba(208, 222, 228, 0.45) 100%);
   -webkit-mask-image: linear-gradient(180deg, #000 6%, rgba(0, 0, 0, 0.45) 26%, transparent 50%);
   mask-image: linear-gradient(180deg, #000 6%, rgba(0, 0, 0, 0.45) 26%, transparent 50%);
 }
@@ -113,30 +112,23 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   height: 260px;
   left: calc(100% - 150px);
   top: 44px;
-  background: radial-gradient(circle at 34% 28%, #2c5c68 0%, #1b434d 30%, #102a32 62%, #0a1a20 100%);
+  background: radial-gradient(circle at 34% 28%, #f6f9fa 0%, #e4edf0 34%, #d6e2e7 66%, #cbd9df 100%);
+  box-shadow: inset 0 0 0 1px rgba(169, 188, 195, 0.35);
 }
 .grain {
   position: absolute;
   inset: 0;
-  opacity: 0.07;
-  mix-blend-mode: soft-light;
+  opacity: 0.05;
+  mix-blend-mode: multiply;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .8  0 0 0 0 .9  0 0 0 0 .9  0 0 0 .6 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
 }
 
-/* ---------- glass ---------- */
+/* ---------- cards: solid white, no blur. The class name stays "glass" so the markup is unchanged. ---------- */
 
 .glass {
-  background: var(--glass);
+  background: var(--card);
   border: 1px solid var(--hair);
-  -webkit-backdrop-filter: blur(var(--blur)) saturate(125%);
-  backdrop-filter: blur(var(--blur)) saturate(125%);
-  box-shadow: inset 0 1px 0 var(--hair-top), var(--shadow);
-}
-.glass.strong { background: var(--glass-strong); }
-.glass.sm {
-  -webkit-backdrop-filter: blur(var(--blur-sm)) saturate(125%);
-  backdrop-filter: blur(var(--blur-sm)) saturate(125%);
-  box-shadow: inset 0 1px 0 var(--hair-top), var(--shadow-float);
+  box-shadow: var(--shadow);
 }
 
 .tag {
@@ -304,16 +296,16 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .stepline b { color: var(--ink); font-weight: 600; }
 .sdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--state); }
 .segs { margin-left: auto; display: flex; align-items: center; gap: 4px; }
-.segs i { width: 20px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); }
-.segs i.ok { background: var(--sage); opacity: 0.8; }
-.segs i.dash { background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.32) 0 4px, transparent 4px 7px); }
+.segs i { width: 20px; height: 3px; border-radius: 2px; background: var(--rule-2); }
+.segs i.ok { background: var(--sage); }
+.segs i.dash { background: repeating-linear-gradient(90deg, rgba(13, 20, 25, 0.34) 0 4px, transparent 4px 7px); }
 /* Current is thicker, not only brighter. */
 .segs i.now { height: 6px; background: var(--ink); }
 .segs i.no { height: 6px; background: var(--clay); }
 .segs.pulse i.now { animation: pulse-bar 400ms ease; }
 @keyframes pulse-bar { 50% { opacity: 0.35; } }
 
-/* State word: off-white, never a state colour. px on purpose: the word does not scale with the font setting. */
+/* State word: ink, never a state colour. px on purpose: the word does not scale with the font setting. */
 .word {
   display: block;
   font-size: 56px;
@@ -530,9 +522,9 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: var(--ink);
-  background: radial-gradient(circle at 34% 26%, #3a6e7b 0%, #1f4a55 34%, #122f38 66%, #0b1d23 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.1), 0 14px 30px -14px rgba(0, 0, 0, 0.8);
+  color: #ffffff;
+  background: radial-gradient(circle at 34% 26%, #3d4b54 0%, #1f2a31 40%, #0d1419 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 10px 24px -12px rgba(13, 20, 25, 0.45);
   --level: 0;
 }
 .vorb::before, .vorb::after {
@@ -540,10 +532,10 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   position: absolute;
   inset: -8px;
   border-radius: 50%;
-  border: 1px solid rgba(233, 238, 242, 0.22);
+  border: 1px solid rgba(13, 20, 25, 0.2);
   pointer-events: none;
 }
-.vorb::after { inset: -16px; border-color: rgba(233, 238, 242, 0.1); }
+.vorb::after { inset: -16px; border-color: rgba(13, 20, 25, 0.09); }
 .vorb > * { grid-area: 1 / 1; }
 .vorb svg { width: 22px; height: 22px; stroke-width: 1.6; display: none; }
 .vorb .g-dots, .vorb .g-bars { display: none; align-items: center; }
@@ -551,12 +543,12 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .vorb[data-state="listening"] .g-mic { display: block; }
 .vorb[data-state="thinking"] .g-dots { display: flex; gap: 5px; }
 .vorb[data-state="speaking"] .g-bars { display: flex; gap: 3px; height: 26px; }
-.g-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-2); }
+.g-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); }
 .g-bars i {
   width: 3px;
   height: 26px;
   border-radius: 2px;
-  background: var(--ink);
+  background: #ffffff;
   transform: scaleY(calc(0.22 + var(--level) * var(--k, 1) * 0.78));
   transition: transform 80ms linear;
 }
@@ -565,9 +557,9 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .g-bars i:nth-child(3) { --k: 1; }
 .g-bars i:nth-child(4) { --k: 0.65; }
 .g-bars i:nth-child(5) { --k: 0.85; }
-.vorb[data-state="thinking"]::before { border-style: dashed; border-color: rgba(233, 238, 242, 0.4); }
+.vorb[data-state="thinking"]::before { border-style: dashed; border-color: rgba(13, 20, 25, 0.36); }
 .vorb[data-state="thinking"]::after { display: none; }
-.vorb[data-state="speaking"]::before { border-color: rgba(233, 238, 242, 0.34); }
+.vorb[data-state="speaking"]::before { border-color: rgba(13, 20, 25, 0.3); }
 .orblab { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .orblab > span { font-size: 1.0625rem; line-height: 1.3; font-weight: 600; letter-spacing: -0.012em; }
 .orbrow.rbline .orblab > span { font-size: 1.0625rem; font-feature-settings: "zero" 1; font-variant-numeric: slashed-zero; }
@@ -584,7 +576,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 }
 @keyframes breathe { 50% { transform: scale(1.05); opacity: 0.55; } }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes dot { 0% { background: var(--ink); } 33.4%, 100% { background: var(--ink-2); } }
+@keyframes dot { 0% { background: #ffffff; } 33.4%, 100% { background: rgba(255, 255, 255, 0.55); } }
 
 /* ---------- readback: four boxes, mono with a slashed zero ---------- */
 
@@ -603,12 +595,12 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   font-feature-settings: "zero" 1;
   font-variant-numeric: slashed-zero;
   color: var(--ink);
-  background: transparent;
+  background: var(--card);
   position: relative;
   text-align: center;
 }
 .boxes i.c { border: 1px solid var(--ink); }
-.boxes i.f, .rbin.f { border: 1px solid rgba(255, 255, 255, 0.34); background: rgba(255, 255, 255, 0.07); }
+.boxes i.f, .rbin.f { border: 1px solid rgba(13, 20, 25, 0.3); background: var(--card); box-shadow: var(--shadow); }
 .boxes i.f::after {
   content: "";
   position: absolute;
@@ -639,7 +631,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   height: 60px;
   margin: 0;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14) var(--fill, 0%), rgba(255, 255, 255, 0.05) var(--fill, 0%));
+  background: linear-gradient(90deg, rgba(13, 20, 25, 0.1) var(--fill, 0%), var(--card) var(--fill, 0%));
   box-shadow: inset 0 0 0 1px var(--rule-2);
   cursor: grab;
   --fill: 0%;
@@ -652,7 +644,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   height: 52px;
   border-radius: 50%;
   background: var(--solid);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 8px rgba(13, 20, 25, 0.3);
   border: 4px solid transparent;
   background-clip: padding-box;
 }
@@ -708,7 +700,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 }
 .prev b { font-weight: 600; font-size: 0.78125rem; color: var(--muted); }
 .prev .ms { font: 400 0.6875rem/1 var(--mono); color: var(--muted); }
-.prev.old { opacity: 0.7; }
+.prev.old { opacity: 0.8; }
 
 .who {
   display: flex;
@@ -782,9 +774,9 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 }
 .wave[data-kind="off"] { display: none; }
 .wave i { flex: 1; min-width: 2px; max-width: 4px; height: 12%; border-radius: 2px; background: var(--ink-2); transition: height 50ms linear; }
-.wave i.q { height: 3px; background: rgba(255, 255, 255, 0.22); }
+.wave i.q { height: 3px; background: rgba(13, 20, 25, 0.2); }
 /* Browser speech gives no level: one still meter, said plainly. */
-.wave[data-kind="still"] i { height: 3px; background: rgba(255, 255, 255, 0.22); transition: none; }
+.wave[data-kind="still"] i { height: 3px; background: rgba(13, 20, 25, 0.2); transition: none; }
 
 /* Snackbar: transient receipts at the foot of the captions. State is a dot, not a coloured border. */
 .snack {
@@ -880,7 +872,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   height: 60px;
   padding: 0 14px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--card);
   box-shadow: inset 0 0 0 1px var(--rule-2);
   font-size: 0.8125rem;
   font-weight: 500;
@@ -918,7 +910,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .pill-ic:empty { display: none; }
 .pill > span, .pill-ic { transition: opacity 160ms ease, filter 160ms ease; }
 .pill.swap > span, .pill.swap .pill-ic { opacity: 0; filter: blur(2px); transition-duration: 0ms; }
-.pill[data-kind="tonal"], .pill.tonal { background: var(--tint); box-shadow: inset 0 0 0 1px var(--rule-2); color: var(--ink); }
+.pill[data-kind="tonal"], .pill.tonal { background: var(--card); box-shadow: inset 0 0 0 1px var(--rule-2); color: var(--ink); }
 .pill[data-kind="off"], .pill:disabled {
   background: transparent;
   box-shadow: inset 0 0 0 1px var(--rule-2);
@@ -934,11 +926,11 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   position: absolute;
   inset: -5px;
   border-radius: inherit;
-  border: 1.5px solid rgba(233, 238, 242, 0.3);
+  border: 1.5px solid rgba(13, 20, 25, 0.3);
   pointer-events: none;
   animation: ring 1600ms var(--ease) infinite;
 }
-.pill[data-ring]::after { inset: -10px; border-color: rgba(233, 238, 242, 0.13); animation-delay: 800ms; }
+.pill[data-ring]::after { inset: -10px; border-color: rgba(13, 20, 25, 0.13); animation-delay: 800ms; }
 @keyframes ring {
   from { transform: scale(0.98); opacity: 1; }
   to { transform: scale(1.04, 1.18); opacity: 0; }
@@ -961,7 +953,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--tint);
   color: var(--ink-2);
 }
 .ended-ic svg { width: 22px; height: 22px; stroke-width: 1.8; }
@@ -974,7 +966,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   min-width: 0;
   min-height: 52px;
   padding: 0 16px;
-  background: rgba(255, 255, 255, 0.055);
+  background: var(--card);
   border: 1px solid var(--rule-2);
   border-radius: 999px;
   color: var(--ink);
@@ -985,7 +977,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   min-height: 52px;
   padding: 0 18px;
   border-radius: 999px;
-  background: var(--tint);
+  background: var(--card);
   box-shadow: inset 0 0 0 1px var(--rule-2);
   font-weight: 600;
 }
@@ -995,7 +987,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .scrim {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(13, 20, 25, 0.32);
   z-index: 8;
   animation: fade-in 200ms ease both;
 }
@@ -1055,16 +1047,11 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 
 /* ---------- fallbacks ---------- */
 
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass, .glass.strong { background: #121a20; border-color: rgba(255, 255, 255, 0.18); }
-}
 @media (prefers-reduced-transparency: reduce) {
-  .glass, .glass.strong { background: #121a20; border-color: rgba(255, 255, 255, 0.18); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .orb, .grain { display: none; }
 }
 @media (prefers-contrast: more) {
-  :root { --muted: #bfc6cb; --faint: #bfc6cb; --rule: rgba(255, 255, 255, 0.3); }
-  .glass, .glass.strong { background: #0d1418; border-color: rgba(255, 255, 255, 0.42); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root { --muted: #2b353c; --faint: #2b353c; --rule: rgba(13, 20, 25, 0.3); --hair: rgba(13, 20, 25, 0.42); }
 }
 
 /* ---------- reduced motion: no movement, instant swaps, static rings ---------- */
