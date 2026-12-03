@@ -62,10 +62,10 @@ def test_investigator_asks_for_low_thinking(seen):
     assert _level(calls[0]) == "low"
 
 
-def test_reviewer_asks_for_low_thinking(seen):
+def test_reviewer_asks_for_minimal_thinking(seen):
     calls, _ = seen
     reviewer.gemini_review("I checked the diff and the canary", {"package": "esbuild"})
-    assert _level(calls[0]) == "low"
+    assert _level(calls[0]) == "minimal"  # one-word answer; see test_gemini_latency.py
 
 
 def test_thinking_level_can_be_set(seen, monkeypatch):

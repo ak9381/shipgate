@@ -136,16 +136,19 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
         f"<<END_REASON_DATA nonce={nonce}>>\n"
     )
     attempt = 0
+    client = None
     while True:
         attempt += 1
         try:
-            client = llm.make_client(vertexai=True, project=project, location=text_location(), **llm.timeout_options())
-            response = client.models.generate_content(model=model, contents=contents, config=llm.generate_config())
+            client = llm.shared_client(vertexai=True, project=project, location=text_location(), **llm.timeout_options())
+            response = client.models.generate_content(model=model, contents=contents, config=llm.generate_config("reviewer"))
             incoming, outgoing = llm._usage_tokens(response)
             llm.record_usage(model, "vertex-reviewer", incoming, outgoing)
             llm.note_real_text_call(client)
             break
         except Exception as exc:
+            if client is not None:
+                llm.drop_client(client)
             if attempt == 1 and llm.is_transient(exc):
                 llm._retry_sleep(1.5)
                 continue
