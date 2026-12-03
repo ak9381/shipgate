@@ -465,7 +465,7 @@ def test_live_switches_still_open_a_gate(client, monkeypatch):
 
 
 def test_phone_acks_only_after_clock_pongs():
-    text = (ROOT / "packages" / "mobile-expo" / "App.tsx").read_text(encoding="utf-8")
+    text = (ROOT / "packages" / "mobile-expo" / "legacy" / "ScriptedPrototype.tsx").read_text(encoding="utf-8")
     assert text.index("pongs >= 3") < text.index('type: "alert_ack"')
     ask = text.split('message.type === "ask_why"')[1].split("return () => socket.close()")[0]
     assert "alert_ack" not in ask

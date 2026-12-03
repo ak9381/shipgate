@@ -1,27 +1,68 @@
 {
   "expo": {
-    "name": "Ship Gate Phone",
+    "name": "Ship Gate",
     "slug": "ship-gate-phone",
     "version": "1.0.0",
+    "scheme": "shipgate",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#eef1f4",
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSMicrophoneUsageDescription": "Ship Gate listens for a spoken go, hold, or barge-in. The desk cannot release."
+        "NSMicrophoneUsageDescription": "Ship Gate asks you to say why a change should ship. The phone page uses the mic only during a call."
       }
     },
     "android": {
-      "permissions": ["RECORD_AUDIO"],
+      "package": "dev.shipgate.phone",
+      "permissions": [
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "VIBRATE",
+        "WAKE_LOCK"
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#eef1f4",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
+          "data": [
+            {
+              "scheme": "https",
+              "host": "ship-gate-387831123481.us-central1.run.app",
+              "pathPrefix": "/phone"
+            }
+          ]
+        }
+      ],
       "predictiveBackGestureEnabled": false
     },
+    "plugins": [
+      "expo-system-ui",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#eef1f4"
+        }
+      ]
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     }

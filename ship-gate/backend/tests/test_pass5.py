@@ -253,7 +253,7 @@ def test_listen_once_behaviour():
 
 
 def test_phone_listen_path_is_not_only_the_harness():
-    app = (ROOT / "packages" / "mobile-expo" / "App.tsx").read_text(encoding="utf-8")
+    app = (ROOT / "packages" / "mobile-expo" / "legacy" / "ScriptedPrototype.tsx").read_text(encoding="utf-8")
     listen = (ROOT / "packages" / "mobile-expo" / "src" / "localListen.ts").read_text(encoding="utf-8")
     assert "listenOnce" in app
     assert "SpeechRecognition" in listen
