@@ -18,8 +18,13 @@ export type PanelHandle = {
 /* Runs before the phone page's release call, so a test can change one bit after the yes. */
 export type BeforeRelease = (gateId: string) => Promise<void>;
 
-function phoneUrl(): string {
-  const base = apiUrl("/phone");
+/* /phone?gate=<id> answers only this gate: the panel and the QR code never reach another visitor's call. */
+function phonePath(gateId?: string | null): string {
+  return apiUrl(gateId ? `/phone?gate=${encodeURIComponent(gateId)}` : "/phone");
+}
+
+function phoneUrl(gateId?: string | null): string {
+  const base = phonePath(gateId);
   return base.startsWith("http") ? base : `${window.location.origin}${base}`;
 }
 
@@ -91,6 +96,15 @@ export function PhonePanel({
         return original(input, init);
       };
       win.__shipgateWrapped = true;
+      /* One typed field only: the panel's own. The phone page's keyboard key and typed form stay hidden here;
+         the panel still submits through that form, so the phone makes the release call as it does for speech. */
+      const doc = win.document;
+      if (!doc.getElementById("sg-panel-style")) {
+        const style = doc.createElement("style");
+        style.id = "sg-panel-style";
+        style.textContent = "#kbd, #typed { display: none !important; }";
+        doc.head.appendChild(style);
+      }
     } catch {
       /* Cross origin: no test hook. The one-bit test then reports honestly when it landed. */
     }
@@ -180,7 +194,7 @@ export function PhonePanel({
         </button>
         <p className="pp-sub mono">same call as the phone · Esc closes</p>
       </header>
-      <iframe ref={frame} className="pp-frame" src={apiUrl("/phone")} title="Approver phone page" allow="microphone; autoplay" onLoad={wrapFetch} />
+      <iframe ref={frame} className="pp-frame" src={phonePath(gate?.id)} title="Approver phone page" allow="microphone; autoplay" onLoad={wrapFetch} />
       <form className="pp-typed" onSubmit={send}>
         <label className="vh" htmlFor="pp-typed-input">
           Type your answer
@@ -207,9 +221,9 @@ export function PhonePanel({
       </p>
       <details className="pp-scan" open={qrOpen || undefined}>
         <summary>or scan a code with your phone</summary>
-        <Qr text={phoneUrl()} />
-        <a className="link mono" href={apiUrl("/phone")} target="_blank" rel="noreferrer">
-          {phoneUrl()}
+        <Qr text={phoneUrl(gate?.id)} />
+        <a className="link mono" href={phonePath(gate?.id)} target="_blank" rel="noreferrer">
+          {phoneUrl(gate?.id)}
         </a>
       </details>
     </section>

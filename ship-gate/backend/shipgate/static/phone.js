@@ -42,6 +42,9 @@ const params = new URLSearchParams(location.search);
 // Fire and forget; the server warms at most once per 10 minutes.
 fetch("/api/v1/warm", { method: "POST", keepalive: true }).catch(() => undefined);
 const HARNESS = params.get("harness") === "1";
+// /phone?gate=<id>: this page answers only that gate. The console's panel and QR code pass it, so a page
+// opened for your release never shows (or answers) another visitor's call (QA, 3 Dec 2026).
+const PINNED_GATE = (params.get("gate") || "").trim();
 const POLL_MS = 1500;
 const SETTLE_HOLD_MS = 5000; // a final screen stays this long before the next waiting gate takes over
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -2635,6 +2638,7 @@ function personHeld(g) {
 }
 
 function pickGate(gates) {
+  if (PINNED_GATE) gates = gates.filter((g) => g.id === PINNED_GATE);
   const open = gates.filter((g) => {
     if (!g.session_id || !g.session || g.session.state === "closed") return false;
     if (urgent(g)) return true;
@@ -2703,6 +2707,7 @@ function showOnHold() {
 
 // Typed text arrived on a final screen. If a newer gate is ringing, switch to it so the text goes there.
 async function switchToNewer() {
+  if (PINNED_GATE) return false;
   try {
     const r = await api("/api/v1/gates");
     const gates = r.ok && r.body && Array.isArray(r.body.gates) ? r.body.gates : [];
