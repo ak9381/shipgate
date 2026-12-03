@@ -613,6 +613,15 @@ def voice_readback(session_id: str, body: ReadbackIn) -> JSONResponse:
     return JSONResponse(status_code=code, content=result)
 
 
+@app.post("/api/v1/voice/{session_id}/activity")
+def voice_activity(session_id: str, body: dict | None = None):
+    kind = str((body or {}).get("kind") or "typing")[:20]
+    result = engine.activity(session_id, kind)
+    if result is None:
+        raise HTTPException(status_code=404, detail="unknown session")
+    return result
+
+
 @app.post("/api/v1/voice/{session_id}/prompt-spoken")
 def voice_prompt_spoken(session_id: str) -> dict:
     result = engine.prompt_spoken(session_id)

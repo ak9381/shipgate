@@ -1526,7 +1526,8 @@ def _speak(
     if intent in DECISION_INTENTS and (getattr(gate, "verdict_pending", False) or gate.status == "blocked"):
         # No decision counts before the Gemini verdict lands, or on a blocked gate: no one-shot grant,
         # no bound go, no Cloud Deploy approval (review finding, 3 Dec 2026).
-        why = "gate is blocked" if gate.status == "blocked" else "Gemini is still checking the evidence; held"
+        model = "Gemini" if llm_mode_is_gemini() else "The model"
+        why = "gate is blocked" if gate.status == "blocked" else f"{model} is still checking the evidence; held"
         store.append_event(gate.id, "voice.refused", {"intent": intent, "reason": why}, _now())
         return {"accepted": False, "intent": intent, "status": gate.status, "reason": why, "shipped": False}
     if intent in DECISION_INTENTS and session.review.get("verdict") != "pass":
@@ -1685,6 +1686,20 @@ def silence_starts_on() -> str:
     return "open" if value == "open" else "spoken"
 
 
+def activity(session_id: str, kind: str) -> dict | None:
+    """The person is answering (typing). Counts as a sign of life and pushes a running silence countdown out
+    by one window. QA round 2: the 8 s timer closed the call while someone typed a long reason."""
+    from shipgate.config import silence_seconds
+
+    session = store.get_session(session_id)
+    if session is None:
+        return None
+    store.touch(session)
+    if session.deadline is not None and session.state not in {"closed"}:
+        session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
+    return {"ok": True, "kind": kind, "silence_remaining_s": round(session.deadline - time.monotonic(), 1) if session.deadline else None}
+
+
 def prompt_spoken(session_id: str) -> dict:
     """The phone finished speaking the prompt. Start the silence countdown once. Silence still holds."""
     store.touch(store.get_session(session_id))
@@ -1770,6 +1785,13 @@ def silence_transition(session_id: str, source: str) -> dict | None:
         return None
     gate = store.get_gate(session.gate_id)
     if gate is None:
+        return None
+    if source == "timeout" and getattr(gate, "verdict_pending", False):
+        # QA round 2: a go said while the verdict was pending is refused, so silence must not close the call
+        # before the verdict lands; the approver could never say go. Push the countdown out instead.
+        from shipgate.config import silence_seconds
+
+        session.deadline = time.monotonic() + silence_seconds()
         return None
     session.silence_consumed = True
     session.deadline = None
