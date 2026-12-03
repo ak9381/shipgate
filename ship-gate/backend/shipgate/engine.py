@@ -285,6 +285,44 @@ def _investigate(text: str, draft: str) -> tuple[str, str, str, bool, bool]:
         return draft + "\n" + reason, provider, provider, False, True
 
 
+def _investigate_hedged(text: str, draft: str) -> tuple[str, str, str, bool, bool]:
+    """The background verdict with one hedged request (see tests/test_verdict_hedge.py).
+
+    If the first call has not answered after SHIPGATE_VERDICT_HEDGE_S (default 8 s; 0 turns it off), a second
+    identical call goes out and the first good answer wins. A failure never beats a good answer.
+    """
+    try:
+        hedge_after = float(os.environ.get("SHIPGATE_VERDICT_HEDGE_S", "8"))
+    except ValueError:
+        hedge_after = 8.0
+    if hedge_after <= 0:
+        return _investigate(text, draft)
+    import contextvars
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+    pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="verdict")
+    try:
+        # copy_context keeps the background deadline (a contextvar) inside the worker threads.
+        first = pool.submit(contextvars.copy_context().run, _investigate, text, draft)
+        done, _ = wait({first}, timeout=hedge_after)
+        if done:
+            return first.result()
+        log.info("verdict slower than %.1f s; one hedged request", hedge_after)
+        second = pool.submit(contextvars.copy_context().run, _investigate, text, draft)
+        pending = {first, second}
+        failure = None
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                result = future.result()
+                if not result[4]:
+                    return result
+                failure = failure or result
+        return failure
+    finally:
+        pool.shutdown(wait=False)
+
+
 _OPEN_STATUSES = {"awaiting", "held"}
 
 
@@ -309,7 +347,7 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     from shipgate.policy_floor import suggested_route, tighten_route
 
     with llm.background_deadline():
-        verdict, provider, label, live, failed = _investigate(text, draft)
+        verdict, provider, label, live, failed = _investigate_hedged(text, draft)
     route = tighten_route(floor, suggested_route(verdict))
     ok, problems = evidence.validate_citations(text, verdict)
     if not ok:
