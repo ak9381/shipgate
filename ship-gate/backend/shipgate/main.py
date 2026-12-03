@@ -36,6 +36,11 @@ async def lifespan(app: FastAPI):
     store.start_watcher()
     log.warning("%s", startup_banner())
     log.warning("advisory_mode=%s tools=%s", advisory_mode(), adk_registration()["mode"])
+    import threading
+
+    from shipgate import llm as _llm
+
+    threading.Thread(target=_llm.warm_up, daemon=True, name="gemini-warmup").start()
     yield
     store.stop_watcher()
 

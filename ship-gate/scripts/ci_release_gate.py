@@ -275,6 +275,10 @@ def wait_for_go(api: str, gate_id: str, session_id: str, digest: str, wait_secon
         if release_state(viewed) == "refused":
             reason = f"gate {current}" if current in REFUSED else f"gate {current}, session closed"
             break
+        if viewed.get("verdict_pending"):
+            # Gemini is still checking in the background; the ship tool would refuse. Wait for it.
+            time.sleep(poll_seconds)
+            continue
         if not shipped and spoken_go(viewed, digest):
             shipped = True
             code, body = call(

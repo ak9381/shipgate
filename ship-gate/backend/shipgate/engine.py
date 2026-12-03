@@ -148,6 +148,7 @@ def public_gate(gate: Gate) -> dict:
         "provider_label": gate.provider_label,
         "live_gemini": gate.live_gemini,
         "fail_closed": gate.fail_closed,
+        "verdict_pending": gate.verdict_pending,
         "session_id": gate.session_id,
         "session": _public_session(
             store.get_session(gate.session_id) if gate.session_id else None,
@@ -228,6 +229,81 @@ def _open_session(gate: Gate, state: str, prompt: str, reason: str, arm: bool) -
     return session
 
 
+def verdict_in_background() -> bool:
+    """Run the investigator after the gate opens (SHIPGATE_ASYNC_VERDICT: auto, 1 or 0).
+
+    auto: on only for real Gemini with paid calls allowed. The fake model stays synchronous.
+    """
+    mode = os.environ.get("SHIPGATE_ASYNC_VERDICT", "auto").strip().lower()
+    if mode in {"0", "off", "false", "no"}:
+        return False
+    if mode in {"1", "on", "true", "yes"}:
+        return True
+    from shipgate.config import paid_calls_allowed
+
+    return llm_mode_is_gemini() and paid_calls_allowed()
+
+
+def _spawn(fn, *args) -> None:
+    """Run fn in a daemon thread. Tests replace this to decide when the verdict lands."""
+    import threading
+
+    threading.Thread(target=fn, args=args, daemon=True, name="verdict").start()
+
+
+def _investigate(text: str, draft: str) -> tuple[str, str, str, bool, bool]:
+    """One investigator call. Returns (verdict, provider, label, live, failed). Never raises."""
+    try:
+        completed = llm.investigate(text, draft)
+        return completed["text"], completed["provider"], completed["label"], completed["live_gemini"], False
+    except llm.PaidCallsDisabled as exc:
+        provider = "gemini-disabled" if llm_mode_is_gemini() else "unavailable"
+        log.warning("model unavailable, fail closed: %s", exc)
+        return draft + "\n" + str(exc), provider, provider, False, True
+    except Exception as exc:
+        # Timeout, 403, quota or anything else from the model: hold the gate, never a 500, never an allow.
+        reason = str(exc) if isinstance(exc, llm.ModelFailed) else f"model failed ({type(exc).__name__}). Fail closed."
+        provider = "gemini-failed" if llm_mode_is_gemini() else "unavailable"
+        log.warning("model failed, fail closed: %s", type(exc).__name__)
+        return draft + "\n" + reason, provider, provider, False, True
+
+
+_OPEN_STATUSES = {"awaiting", "held"}
+
+
+def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
+    """The background verdict lands. It can only tighten: block blocks, a failure holds."""
+    from shipgate.policy_floor import suggested_route, tighten_route
+
+    verdict, provider, label, live, failed = _investigate(text, draft)
+    route = tighten_route(floor, suggested_route(verdict))
+    ok, problems = evidence.validate_citations(text, verdict)
+    if not ok:
+        verdict = verdict + "\nCitation check failed (" + "; ".join(problems) + "). Fail closed."
+        route = "block" if route == "block" else "voice"
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        return
+    current = gate.verdict_text or ""
+    gate.verdict_text = verdict + current[len(draft):] if current.startswith(draft) else verdict + "\n" + current
+    gate.provider, gate.provider_label, gate.live_gemini = provider, label, live
+    gate.verdict_pending = False
+    if failed or not ok:
+        gate.fail_closed = True
+    if gate.status in _OPEN_STATUSES:
+        if route == "block":
+            gate.status, gate.decision = "blocked", "block"
+        elif gate.fail_closed and gate.status == "awaiting":
+            gate.status, gate.decision = "held", "hold"
+    if isinstance(gate.latency, dict):
+        gate.latency["verdict_ready_ns"] = time.time_ns()
+        gate.latency["provider_label"] = label
+        refresh_segments(gate.latency)
+    store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": gate.decision, "background": True}, _now())
+    log.info("gate=%s verdict landed provider=%s route=%s status=%s fail_closed=%s", gate.id, provider, route, gate.status, gate.fail_closed)
+    _publish_gate(gate)
+
+
 def _finish(
     *,
     kind: str,
@@ -261,29 +337,12 @@ def _finish(
     route = "clear" if one_shot else triage.route_for(findings)
     floor = route
     draft = evidence.deterministic_verdict(route, findings)
-    provider_failed = False
-    try:
-        completed = llm.investigate(text, draft)
-        verdict = completed["text"]
-        provider = completed["provider"]
-        label = completed["label"]
-        live = completed["live_gemini"]
-    except llm.PaidCallsDisabled as exc:
-        provider_failed = True
-        verdict = draft + "\n" + str(exc)
-        provider = "gemini-disabled" if llm_mode_is_gemini() else "unavailable"
-        label = provider
-        live = False
-        log.warning("model unavailable, fail closed: %s", exc)
-    except Exception as exc:
-        # Timeout, 403, quota or anything else from the model: hold the gate, never a 500, never an allow.
-        provider_failed = True
-        reason = str(exc) if isinstance(exc, llm.ModelFailed) else f"model failed ({type(exc).__name__}). Fail closed."
-        verdict = draft + "\n" + reason
-        provider = "gemini-failed" if llm_mode_is_gemini() else "unavailable"
-        label = provider
-        live = False
-        log.warning("model failed, fail closed: %s", type(exc).__name__)
+    pending = (not one_shot) and verdict_in_background()
+    if pending:
+        # The phone rings now with the fixed plain reasons; the model verdict lands later and can only tighten.
+        verdict, provider, label, live, provider_failed = draft, "gemini-pending", "gemini-pending", False, False
+    else:
+        verdict, provider, label, live, provider_failed = _investigate(text, draft)
     if not one_shot:
         from shipgate.policy_floor import suggested_route, tighten_route
 
@@ -353,6 +412,7 @@ def _finish(
         package=package,
         fingerprint=fp,
         codeowners=codeowners,
+        verdict_pending=pending,
     )
     from shipgate.risk import tier_from_signals
 
@@ -365,7 +425,10 @@ def _finish(
     store.append_event(gate.id, "gate.opened", {"kind": kind, "repo": repo, "decision": decision}, ts)
     store.append_event(gate.id, "scan.completed", {"findings": len(findings), "route": route}, ts)
     store.append_event(gate.id, "evidence.ready", {"nonce": nonce, "chars": len(text)}, ts)
-    store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": decision}, ts)
+    if pending:
+        store.append_event(gate.id, "verdict.pending", {"provider": provider, "decision": decision}, ts)
+    else:
+        store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": decision}, ts)
     store.append_event(gate.id, "tier.recorded", {"tier": gate.tier["tier"], "reason": gate.tier["reason"]}, ts)
     if status == "awaiting":
         if gate.tier.get("level") == "clean":
@@ -419,6 +482,8 @@ def _finish(
         fail_closed,
     )
     _publish_gate(gate)
+    if pending:
+        _spawn(_complete_verdict, gate.id, text, draft, floor)
     return gate
 
 
@@ -1635,6 +1700,10 @@ def silence_transition(session_id: str, source: str) -> dict | None:
 def _advance_refused(gate: Gate, session: Session | None) -> str | None:
     if gate.status in {"paused", "stopped", "rolled_back"}:
         return f"rollout is {gate.status}"
+    if gate.status == "blocked":
+        return "gate is blocked"
+    if getattr(gate, "verdict_pending", False):
+        return "Gemini is still checking the evidence; held"
     sandbox = getattr(gate, "sandbox", None) or {}
     if sandbox.get("state") == "running":
         return "sandbox still running"

@@ -305,6 +305,38 @@ def call_gemini(evidence_text: str, draft: str) -> str:
     return str(getattr(response, "text", "") or "")
 
 
+def warm_up() -> bool:
+    """One tiny call so the first real release is not the slow one. Returns True if it ran.
+
+    The first call on a fresh instance took 18.4 s on 3 Dec 2026 (deadline hit);
+    later calls took 2-3 s. Runs only with real Gemini and paid calls on, counts
+    against the daily cap, SHIPGATE_WARMUP=0 turns it off. Never raises.
+    """
+    if llm_mode() != "gemini" or not paid_calls_allowed():
+        return False
+    if os.environ.get("SHIPGATE_WARMUP", "1").strip().lower() in {"0", "off", "false", "no"}:
+        return False
+    try:
+        reserve_call()
+    except PaidCallsDisabled:
+        return False
+    model = os.environ.get("SHIPGATE_GEMINI_MODEL", "gemini-3.8-flash")
+    options = client_options()
+    client = None
+    try:
+        client = shared_client(**options, **timeout_options())
+        response = client.models.generate_content(model=model, contents="Reply with one word: ok", config=generate_config("reviewer"))
+        incoming, outgoing = _usage_tokens(response)
+        record_usage(model, "vertex-warmup" if options.get("vertexai") else "developer-warmup", incoming, outgoing)
+        log.info("gemini warm-up done")
+        return True
+    except Exception as exc:
+        if client is not None:
+            drop_client(client)
+        log.warning("gemini warm-up failed: %s", type(exc).__name__)
+        return False
+
+
 class GeminiProvider:
     """generate_content on gemini-3.8-flash. That call is not a Live session."""
 

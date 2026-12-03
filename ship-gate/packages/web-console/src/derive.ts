@@ -27,6 +27,8 @@ export type Gate = {
   provider_label?: string;
   live_gemini?: boolean;
   fail_closed?: boolean;
+  /* True while the Gemini investigator runs after the gate opened. Ship refuses until it lands. */
+  verdict_pending?: boolean;
   created_at?: string;
   session_id?: string;
   session?: { id?: string; state?: string; prompt?: string; prompt_short?: string; silence_remaining_s?: number | null; silence_pending?: boolean } | null;
@@ -478,6 +480,7 @@ export function modelTruth(gate: Gate | null, health: HealthLike): { text: strin
   if (gate && liveRan(gate) && health?.live_gemini === true) return { text: `Gemini Live · ${health.live_model || "model unknown"}`, live: true };
   if (gate && liveFailed(gate)) return { text: "Gemini Live failed · held", live: false };
   const label = gate?.provider_label || health?.provider_label || "fake-LLM";
+  if (gate?.verdict_pending || /pending/i.test(label)) return { text: "Gemini checking · held", live: false };
   if (/fail/i.test(label)) return { text: "Gemini call failed · held", live: false };
   if (label === "unavailable" || label === "unknown") return { text: "model unavailable · held", live: false };
   const reviewer = String(gate?.review_record?.reviewer?.label ?? gate?.reviewer?.label ?? health?.reviewer_label ?? "");

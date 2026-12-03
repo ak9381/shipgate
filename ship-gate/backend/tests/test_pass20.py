@@ -55,6 +55,8 @@ def _gemini_env(monkeypatch):
     monkeypatch.setenv("SHIPGATE_ALLOW_PAID_CALLS", "1")
     monkeypatch.setenv("GEMINI_API_KEY", "test-not-a-key")
     monkeypatch.delenv("SHIPGATE_GCP_PROJECT", raising=False)
+    # These tests check the synchronous error path; the background path is in test_verdict_in_background.py.
+    monkeypatch.setenv("SHIPGATE_ASYNC_VERDICT", "0")
 
 
 @pytest.mark.parametrize("error", [TimeoutError("read timed out"), Boom("403 PERMISSION_DENIED"), Boom("429 RESOURCE_EXHAUSTED")])
