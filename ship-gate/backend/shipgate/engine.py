@@ -380,6 +380,12 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
             gate.latency["provider_label"] = label
             gate.latency["cohort"] = _cohort(provider)
             refresh_segments(gate.latency)
+        # A go said while pending was refused; give the person one full silence window to say it again.
+        session = store.get_session(gate.session_id) if gate.session_id else None
+        if session is not None and session.deadline is not None and gate.status in _OPEN_STATUSES:
+            from shipgate.config import silence_seconds
+
+            session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
         # Status first, then the pending flag: a ship racing this sees either pending or the final status.
         gate.verdict_pending = False
         store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": gate.decision, "background": True}, _now())

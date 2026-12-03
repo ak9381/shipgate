@@ -67,3 +67,21 @@ def test_pending_refusal_names_the_real_model(client, monkeypatch):
     said = client.post(f"/api/v1/voice/{opened['session_id']}/utterance", json={"text": "go", "artefact_sha256": opened["gate"]["artefact_sha256"]}).json()
     assert said["accepted"] is False and "still checking" in said["reason"]
     assert "Gemini" not in said["reason"], "the fake model is not Gemini"
+
+
+def test_landing_verdict_gives_a_full_window_to_say_go(client, monkeypatch):
+    """Phone QA round 3: the verdict landed 1.5 s before the old deadline and silence closed the call."""
+    from shipgate.config import silence_seconds
+
+    jobs = []
+    monkeypatch.setenv("SHIPGATE_ASYNC_VERDICT", "1")
+    monkeypatch.setattr(engine, "_spawn", lambda fn, *a: jobs.append((fn, a)))
+    monkeypatch.setattr(llm, "investigate", lambda t, d: {"text": d, "provider": "gemini", "label": "gemini", "live_gemini": False})
+    opened = _open(client)
+    sid = opened["session_id"]
+    client.post(f"/api/v1/voice/{sid}/prompt-spoken")
+    session = store.get_session(sid)
+    session.deadline = time.monotonic() + 0.5
+    fn, args = jobs.pop(0)
+    fn(*args)
+    assert session.deadline - time.monotonic() > silence_seconds() - 1
