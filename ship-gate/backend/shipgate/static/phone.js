@@ -2159,6 +2159,10 @@ function onLiveMessage(m) {
       finishGateLine();
       buzz(20);
       break;
+    case "tool_started":
+      // The reviewer is working (about 2 s). Say so now instead of leaving the line silent.
+      if (m.name === "submit_reason") toast("Checking your reason with the reviewer…");
+      break;
     case "tool":
       onLiveTool(m);
       break;

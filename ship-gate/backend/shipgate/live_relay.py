@@ -734,6 +734,9 @@ class LiveRelay:
                 from shipgate.decision_signals import note_live_reason
 
                 note_live_reason(self.session_id, heard.strip(), self.meter)
+            if name == "submit_reason":
+                # Tell the phone at once; the reviewer takes 1.5-2.3 s and the model may stay quiet meanwhile.
+                await self.send_json({"type": "tool_started", "name": name})
             # handle_live_tool is synchronous and submit_reason calls Gemini (1.5-2.3 s measured 3 Dec 2026).
             # Called inline it froze the whole event loop: phone audio, console sockets, everything.
             result = await asyncio.to_thread(handle_live_tool, name, args, self.session_id, heard)

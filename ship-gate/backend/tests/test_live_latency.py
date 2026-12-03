@@ -110,3 +110,28 @@ def test_a_slow_tool_does_not_freeze_the_event_loop(monkeypatch):
     gaps = [b - a for a, b in zip(ticks, ticks[1:])]
     assert max(gaps) < 0.3, gaps
     assert relay.live.responses[0][0]["id"] == "t9"
+
+
+def test_phone_is_told_when_the_reviewer_starts(monkeypatch):
+    sent = []
+
+    def tool(name, args, session_id, heard=""):
+        assert sent and sent[-1] == {"type": "tool_started", "name": "submit_reason"}, "announced before the reviewer runs"
+        return {"accepted": True}
+
+    monkeypatch.setattr(live_relay, "handle_live_tool", tool)
+
+    class _Live:
+        async def send_tool_response(self, function_responses):
+            pass
+
+    relay = live_relay.LiveRelay(websocket=None, session_id="v_x")
+    relay.live = _Live()
+
+    async def _send_json(m):
+        sent.append(m)
+
+    relay.send_json = _send_json
+    call = type("C", (), {"name": "submit_reason", "args": {"text": "x"}, "id": "t1"})()
+    asyncio.run(relay._tools([call]))
+    assert sent[0]["type"] == "tool_started" and sent[-1]["type"] == "tool"
