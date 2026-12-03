@@ -100,7 +100,14 @@ export function heldWhy(gate: Gate): string {
   if (lastReviewerVerdict(gate) === "escalate") return "escalated to a second approver";
   if (personBlocked(gate)) return "the approver blocked it";
   const kinds = new Set(events(gate).map((event) => event.kind));
-  if (kinds.has("voice.silence") || kinds.has("reviewer.silence")) return phoneSpoke(gate) ? "silence after the call began" : "nobody answered";
+  if (kinds.has("voice.silence") || kinds.has("reviewer.silence")) {
+    /* A call closed for being idle (ring timeout) is not silence after the call began. Say what happened. */
+    const last = lastEvent(gate, "voice.silence");
+    const silence = last ? payload(last) : {};
+    if (silence.effect === "hold_expired") return "the hold timed out";
+    if (silence.source === "ring_timeout") return phoneSpoke(gate) ? "the call timed out with no decision" : "nobody answered";
+    return phoneSpoke(gate) ? "silence after the call began" : "nobody answered";
+  }
   const hold = lastEvent(gate, (event) => event.kind === "voice.decision" && payload(event).accepted === true && ["hold", "stop"].includes(String(payload(event).intent)));
   if (hold) return "the approver held it";
   if (kinds.has("voice.barge_in")) return "the approver held it";
@@ -120,7 +127,8 @@ function deskEnding(gate: Gate): string {
   const silentAfter = list.slice(at + 1).some((event) => event.kind === "voice.silence");
   const saidWhy = list.slice(at + 1).some((event) => event.kind === "voice.why" || event.kind === "reviewer.verdict");
   if (saidWhy) return `the desk ${verb} it; reason recorded`;
-  if (silentAfter || gate.session?.state === "closed") return `the desk ${verb} it; no reason was spoken`;
+  /* Same words as the phone: "The desk stopped it. No reason was spoken." */
+  if (silentAfter || gate.session?.state === "closed") return `the desk ${verb} it. No reason was spoken`;
   return `the desk ${verb} it`;
 }
 
@@ -669,7 +677,11 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
   else if (verdict === "pass") set("reason", { state: "ok", word: "Passed", line: "Reviewer passed the reason.", fact: reasonFact, rows });
   else if (verdict === "escalate") set("reason", { state: "no", word: "Escalated", line: "Two answers were not enough.", fact: reasonFact, rows });
   else if (verdict) set("reason", { state: "held", word: "Held", line: sentence(lastReviewerQuestion(gate) || "Reason not enough yet."), fact: reasonFact, rows });
-  else if (phoneSpoke(gate)) set("reason", { state: "held", word: "Listening", line: "The approver says why.", fact: reasonFact, rows });
+  else if (j.outcome === "held" && gate.session?.state === "closed") {
+    /* The call is over: nobody is listening any more. Say how it ended. */
+    const expired = j.why === "the hold timed out";
+    set("reason", { state: "no", word: expired ? "Timed out" : "Closed", line: expired ? "The hold timed out. Nothing shipped." : sentence(j.why || "The call closed."), fact: reasonFact, rows });
+  } else if (phoneSpoke(gate)) set("reason", { state: "held", word: "Listening", line: "The approver says why.", fact: reasonFact, rows });
   else if (j.outcome === "held") set("reason", { state: "skip", word: "Not reached", line: DOES.reason });
   else todo("reason");
 

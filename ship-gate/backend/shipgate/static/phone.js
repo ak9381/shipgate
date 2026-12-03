@@ -46,7 +46,10 @@ const HARNESS = params.get("harness") === "1";
 // opened for your release never shows (or answers) another visitor's call (QA, 3 Dec 2026).
 const PINNED_GATE = (params.get("gate") || "").trim();
 const POLL_MS = 1500;
-const SETTLE_HOLD_MS = 5000; // a final screen stays this long before the next waiting gate takes over
+// A final screen stays this long before the next waiting gate takes over: long enough to read, short enough that a
+// new call is never missed (QA round 3: 5 s plus the poll left a new gate unseen for 10 to 15 s).
+const SETTLE_HOLD_MS = 2000;
+const NEW_GATE_MS = 120000; // a gate that opened while this page was open is shown, even if it ended fast, for this long
 const TYPING_EVERY_MS = 2000; // typing activity reaches the server at most this often
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -65,8 +68,9 @@ const COPY = {
     onHoldWhy: "On hold. Nothing ships. Say why, then go, to continue.",
     stopped: "Stopped. Nothing ships.",
     saved: "Reason saved.",
-    silence: "Silence holds it. Nothing ships.",
-    silenceWhy: "No reason spoken. The stop stands.",
+    silence: "Silence took the safe route.", // the server's own prompt for this close; it wins when it arrives
+    silenceWhy: "The desk stopped it. No reason was spoken. Nothing ships.", // same words as the console
+
     silenceWhyPause: "No reason spoken. The pause stands.",
     stillChecking: "Still checking. Say go again in a moment.",
     checkDone: "Check done. Say go now.",
@@ -459,9 +463,23 @@ function renderEnded() {
   el.ended.hidden = !on;
   if (!on) { setText(el.endedText, ""); setText(el.endedR, ""); return; }
   setIcon(el.endedIcon, state.resumable ? "pause" : "hangup");
-  el.endedText.textContent = state.resumable ? "On hold" : state.callStart || state.openedEnded ? "Call ended" : "Not answered";
+  el.endedText.textContent = endedLabel();
   renderTimer();
 }
+
+// One label per way a call closes, the same on an open phone and a freshly loaded one (QA round 3).
+function endedLabel() {
+  if (state.resumable) return "On hold";
+  switch (state.endKind) {
+    case "hold_expired": return "Hold timed out";
+    case "unanswered": return "Not answered";
+    case "silence": case "unspoken": case "stopped": case "paused": return "Call ended";
+    default: return state.callStart || state.openedEnded ? "Call ended" : "Not answered";
+  }
+}
+
+// Closed by the server's ring timeout: no call length, the same as a fresh load of the same gate.
+const timedOut = () => ["hold_expired", "unanswered"].includes(state.endKind);
 
 /* ---------- call timer: ringing from the page, on call from the first tap, frozen when the call ends ---------- */
 
@@ -471,13 +489,15 @@ function renderTimer() {
   if (state.gate) {
     if (state.resumable) text = "on hold";
     else if (ENDED.includes(state.phase) && state.phase !== "bound") {
-      text = state.callStart ? `${mmss(((state.callEnd || t) - state.callStart) / 1000)} ended` : "ended";
+      text = state.callStart && !timedOut() ? `${mmss(((state.callEnd || t) - state.callStart) / 1000)} ended` : "ended";
     } else if (state.callStart) text = `${mmss((t - state.callStart) / 1000)} on call`;
     else if (sandboxRunning()) text = "waiting for the sandbox";
+    // A paused or stopped call is not ringing any more: the timer stops (QA round 3, live site).
+    else if (["paused", "stopped", "rolled_back"].includes(state.gate.status || "")) text = state.gate.status.replace("_", " ");
     else if (state.ringAt) text = `${mmss((t - state.ringAt) / 1000)} ringing`;
   }
   if (el.timer.textContent !== text) el.timer.textContent = text;
-  const ended = state.callStart && !state.resumable && !el.ended.hidden ? mmss(((state.callEnd || t) - state.callStart) / 1000) : "";
+  const ended = state.callStart && !state.resumable && !timedOut() && !el.ended.hidden ? mmss(((state.callEnd || t) - state.callStart) / 1000) : "";
   if (el.endedR.textContent !== ended) el.endedR.textContent = ended;
 }
 
@@ -509,10 +529,12 @@ function rollPct() {
 function shortWhy() {
   switch (state.endKind) {
     case "silence": return asking() ? "No reason was spoken." : "Silence held it.";
+    case "hold_expired": return "The hold timed out.";
+    case "unanswered": return "No one answered.";
     case "hold": return state.review === "escalated" ? "Escalated to a second approver." : "You put it on hold.";
     case "stop": return "You stopped it.";
     case "stopped": return "The desk stopped it.";
-    case "unspoken": return "No reason was spoken.";
+    case "unspoken": return state.gate && state.gate.status === "stopped" ? "The desk stopped it. No reason was spoken." : "No reason was spoken.";
     case "blocked": return "Blocked. Nothing installs.";
     case "paused": return "The desk paused it.";
     case "rolled_back": return "The rollout was rolled back.";
@@ -1241,23 +1263,53 @@ function tickSilence() {
   if (left <= 0 && ((state.gate && state.gate.verdict_pending) || performance.now() - state.typedAt < TYPING_EVERY_MS + 500)) return;
   if (left <= 0 && !state.silenceSent && state.sessionId) {
     state.silenceSent = true;
+    const why = asking();
     api(`/api/v1/voice/${state.sessionId}/silence`, { method: "POST" })
-      .then(() => onSilence())
-      .catch(() => onSilence());
+      .then((r) => onSilence(why || (r && r.body && r.body.effect === "reason-unspoken")))
+      .catch(() => onSilence(why));
   }
+}
+
+// How the server closed a call, read from its session prompt.
+function closeKind(prompt) {
+  const p = String(prompt || "");
+  if (/no reason was spoken/i.test(p)) return "unspoken";
+  if (/hold timed out/i.test(p)) return "hold_expired";
+  if (/no one answered/i.test(p)) return "unanswered";
+  if (SILENCE_CLOSE.test(p)) return "silence";
+  return "closed";
+}
+
+// The gate line on a closed call. The server's own prompt wins, so an open phone and a fresh load say the same.
+// A desk stop with no reason uses the console's words instead.
+function endLine() {
+  const sess = state.session || {};
+  const prompt = sess.state === "closed" ? String(sess.prompt || "") : "";
+  if (state.endKind === "unspoken") {
+    const paused = (state.gate && state.gate.status === "paused") || /pause stands/i.test(prompt);
+    return copy(paused ? "silenceWhyPause" : "silenceWhy");
+  }
+  if (prompt && closeKind(prompt) !== "closed") return prompt;
+  if (state.endKind === "silence") return copy("silence");
+  return prompt || shortWhy();
 }
 
 // Silence holds the gate. The HELD screen stays a few seconds before the next waiting gate takes over.
 function onSilence(why = asking()) {
+  // Already shown (the poll saw the close before this page's own silence call returned): do not repaint it as
+  // a different ending. Just re-read the gate.
+  if (isFinal() && ["silence", "unspoken", "hold_expired", "unanswered"].includes(state.endKind)) { refreshGate(); return; }
   endLive("silence");
   stopListening();
   cancelSpeech();
   setRemaining(null);
-  state.endKind = why ? "unspoken" : "silence";
+  const sess = state.session || {};
+  const kind = sess.state === "closed" ? closeKind(sess.prompt) : "closed";
+  state.endKind = why ? "unspoken" : kind !== "closed" ? kind : "silence";
   state.holdUntil = performance.now() + SETTLE_HOLD_MS;
   setPhase("held");
-  const paused = (state.gate && state.gate.status === "paused") || /pause stands/i.test(String((state.session && state.session.prompt) || ""));
-  setGateLine(why ? copy(paused ? "silenceWhyPause" : "silenceWhy") : copy("silence"));
+  flapFromGate();
+  setGateLine(endLine());
   buzz(30);
   refreshGate();
 }
@@ -1615,9 +1667,15 @@ async function onReply(r) {
   }
 
   if (r.reason === "session closed") {
-    state.endKind = "closed";
-    setPhase("closed");
-    setGateLine("This session is closed.");
+    endLive("session closed");
+    stopListening();
+    await refreshGate();
+    if (isFinal() && state.endKind !== "closed") return;
+    const kind = closeKind(state.session && state.session.prompt);
+    state.endKind = kind;
+    setPhase(kind === "closed" ? "closed" : "held");
+    flapFromGate();
+    setGateLine(kind === "closed" ? "This session is closed." : endLine());
     return;
   }
 
@@ -2628,9 +2686,29 @@ function applySession(s) {
     speakThenListen(copy("readbackHeld"), { listen: false });
     return;
   }
+  if (s.state === "closed" && state.resumable) {
+    // On hold, and the server closed the call (the ring timeout). The hold is over: show how it ended, no Continue.
+    endLive("session closed");
+    stopListening();
+    cancelSpeech();
+    const kind = closeKind(s.prompt);
+    state.endKind = kind === "closed" ? "hold_expired" : kind;
+    setPhase("held", { resumable: false });
+    flapFromGate();
+    setGateLine(endLine());
+    buzz(30);
+    return;
+  }
+  if (s.state === "closed" && isFinal() && ["silence", "unspoken", "hold_expired", "unanswered"].includes(state.endKind)) {
+    // The final screen went up before the server's prompt arrived: settle on the server's words.
+    const kind = closeKind(s.prompt);
+    if (kind !== "closed" && kind !== state.endKind && !(state.endKind === "unspoken")) { state.endKind = kind; setPhase(state.phase); }
+    setGateLine(endLine());
+    return;
+  }
   if (s.state === "closed" && prev && prev !== "closed" && OPEN_PHASES.includes(state.phase)) {
     // The server's own countdown ran out: show it as a silence hold, not a bare close.
-    if (SILENCE_CLOSE.test(String(s.prompt || ""))) {
+    if (closeKind(s.prompt) !== "closed") {
       onSilence(/no reason was spoken/i.test(String(s.prompt || "")));
       return;
     }
@@ -2749,10 +2827,12 @@ function syncFinal() {
     const pct = rollPct();
     setGateLine(pct != null ? `Rollout started at ${pct}%.` : "Rollout started.");
   } else {
-    state.endKind = FINAL_KIND[st] || "closed";
+    const sess = g.session || {};
+    const unspoken = (st === "stopped" || st === "paused") && sess.state === "closed" && closeKind(sess.prompt) === "unspoken";
+    state.endKind = unspoken ? "unspoken" : FINAL_KIND[st] || "closed";
     setPhase("held");
     flapFromGate();
-    setGateLine(shortWhy());
+    setGateLine(unspoken ? endLine() : shortWhy());
   }
   setSub("");
 }
@@ -2779,6 +2859,7 @@ async function switchToNewer() {
 }
 
 function lockOn(g) {
+  seenGates.set(g.id, -1);
   endLive("new gate");
   state.mode = "browser";
   state.liveFailed = false;
@@ -2831,7 +2912,7 @@ function lockOn(g) {
   if (personHeld(g)) { showOnHold(); renderHeader(); return; }
   setPhase("paged");
   renderHeader();
-  setGateLine(plainLine(g) || promptText() || "A release is held for you.");
+  setGateLine((asking() && promptText()) || plainLine(g) || promptText() || "A release is held for you.");
   if (SETTLED_STATUS.has(g.status) && !urgent(g)) { syncFinal(); return; }
   if (showClosed(g)) return;
   buzz([80, 120, 80]);
@@ -2850,10 +2931,10 @@ function showClosed(g) {
   if ((!g.session_id || !sess) && g.status === "awaiting") return false;
   state.ringAt = 0;
   const prompt = String((sess && sess.prompt) || "");
-  state.endKind = /no reason was spoken/i.test(prompt) ? "unspoken" : SILENCE_CLOSE.test(prompt) ? "silence" : "closed";
+  state.endKind = closeKind(prompt);
   setPhase("held");
   flapFromGate();
-  setGateLine(prompt || shortWhy());
+  setGateLine(endLine());
   return true;
 }
 
@@ -2931,6 +3012,22 @@ async function pollPinned() {
   checkVerdictDone();
 }
 
+// Gates this page has already shown, or that existed when it opened. id -> performance.now first seen.
+const seenGates = new Map();
+let seededGates = false;
+function newestUnseen(gates) {
+  const t = performance.now();
+  if (!seededGates) { seededGates = true; gates.forEach((g) => seenGates.set(g.id, -1)); return null; }
+  let best = null;
+  for (const g of gates) {
+    if (!seenGates.has(g.id)) seenGates.set(g.id, t);
+    const first = seenGates.get(g.id);
+    if (first < 0 || t - first > NEW_GATE_MS || !g.session_id || g.id === state.gateId) continue;
+    if (!best || String(g.created_at || "").localeCompare(String(best.created_at || "")) > 0) best = g;
+  }
+  return best;
+}
+
 async function poll() {
   try {
     if (PINNED_GATE) { await pollPinned(); return; }
@@ -2946,8 +3043,13 @@ async function poll() {
     const jump = next && urgent(next) && !(mine && urgent(mine));
     // An older gate the person put on hold never takes the screen from another gate's outcome.
     const quietNext = next && state.gateId && personHeld(next);
+    // A gate that opened while this page was open but already ended (paused or stopped within seconds) never
+    // rings, so pickGate skips it. If this page is idle or on a final screen, show its outcome once.
+    const fresh = newestUnseen(gates);
     if (!holding && next && next.id !== state.gateId && !quietNext && (settled || jump || !mine)) {
       lockOn(next);
+    } else if (!holding && fresh && settled && !state.resumable && (!next || next.id === state.gateId || quietNext)) {
+      lockOn(fresh);
     } else if (mine) {
       if (mine.session_id && mine.session_id !== state.sessionId) {
         lockOn(mine);
