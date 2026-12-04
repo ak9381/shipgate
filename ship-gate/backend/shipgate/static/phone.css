@@ -317,6 +317,8 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   outline-offset: 4px;
 }
 .board[data-tone="idle"] .word { color: var(--ink-2); }
+/* Two-word states (ROLLED BACK, NOT FOUND) stay on one line at 412 px. */
+.word[data-long] { font-size: 44px; line-height: 44px; letter-spacing: -0.04em; }
 .word > span { position: relative; display: inline-block; }
 .word > span.swap-in { animation: word-in 320ms var(--ease) both; }
 @keyframes word-in { from { opacity: 0; filter: blur(6px); } }
@@ -453,7 +455,8 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 @keyframes receipt-in { from { opacity: 0; transform: translateY(10px); } }
 @keyframes block-in { from { opacity: 0; } }
 .rreason { border-top: 1px solid var(--rule); padding: 8px 0; font-size: 0.9375rem; line-height: 1.35; color: var(--ink); }
-.ev { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; }
+.ev { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0; }
+.ev dd { padding-left: 12px; }
 .ev dt, .ev dd { min-height: 32px; display: flex; align-items: center; border-top: 1px solid var(--rule); }
 .ev dt { font-size: 0.8125rem; color: var(--muted); }
 .ev dd {
