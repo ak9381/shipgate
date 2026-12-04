@@ -322,7 +322,7 @@ say go or widen (403 or a refused decision otherwise). An empty CODEOWNERS refus
 
 - **No push notification yet.** The phone rings only while the Ship Gate page or app is open.
   Someone has to have it open, or open the printed link.
-- **One Cloud Run instance, state in memory.** A restart or a second instance loses open gates.
+- **One Cloud Run instance, state in memory.** By default a restart loses open gates. With `SHIPGATE_STATE=firestore` state is saved to Firestore and survives a restart. A second instance is still not supported.
   Entries already sent to Cloud Logging stay. A waiting job fails closed and must be re-run.
 - **Per-team keys are set by env var.** There is no admin UI, no rotation tool, and no per-team
   view in the console. Adding a team means redeploying with a new `SHIPGATE_TEAM_KEYS`.

@@ -227,6 +227,8 @@ def _public_reviewer(session: Session | None) -> dict | None:
 
 
 def _publish_gate(gate: Gate, extra: dict | None = None) -> None:
+    # Queue a Firestore save of the gate and its sessions (no-op unless SHIPGATE_STATE=firestore).
+    store.persist_gate(gate.id)
     decision_signals.record_if_changed(gate)
     message = {"type": "gate", "gate": public_gate(gate)}
     if extra:

@@ -19,7 +19,8 @@ COPY evidence /app/evidence
 COPY --from=console /console/dist /app/packages/web-console/dist
 # The gemini extra (google-genai) is needed for the Live relay. It is only used when the flags turn it on.
 # The audit extra (google-cloud-logging) is only used when SHIPGATE_AUDIT_SINK=cloud-logging.
-RUN pip install --no-cache-dir "/app/backend[gemini,audit]"
+# The state extra (google-cloud-firestore) is only used when SHIPGATE_STATE=firestore.
+RUN pip install --no-cache-dir "/app/backend[gemini,audit,state]"
 WORKDIR /app/backend
 ENV PYTHONPATH=/app/backend
 ENV SHIPGATE_LLM=fake

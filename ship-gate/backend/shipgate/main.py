@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from pydantic import BaseModel, Field
 
-from shipgate import engine
+from shipgate import engine, state_store
 from shipgate.config import advisory_mode, llm_mode, provider_label
 from shipgate.limits import RateLimitMiddleware
 from shipgate.llm import startup_banner
@@ -32,7 +32,8 @@ log = logging.getLogger("shipgate")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     store.loop = asyncio.get_running_loop()
-    store.load_audit()
+    # Memory mode reads the local audit file. SHIPGATE_STATE=firestore rebuilds saved state first.
+    store.load_state()
     store.start_watcher()
     from shipgate import evidence_snapshot
 
@@ -47,6 +48,9 @@ async def lifespan(app: FastAPI):
     threading.Thread(target=_llm.warm_now, daemon=True, name="gemini-warmup").start()
     yield
     store.stop_watcher()
+    if store.persist is not None:
+        # Cloud Run gives a few seconds after SIGTERM; drain queued Firestore writes within them.
+        store.persist.flush(timeout=3.0)
 
 
 app = FastAPI(title="Ship Gate", version="0.1.0", lifespan=lifespan)
@@ -207,6 +211,8 @@ def healthz() -> dict:
         "limits": limits.public_limits(),
         "advisory_mode": advisory_mode(),
         "registry_live": registry_live.enabled(),
+        # state_backend is "memory" or "firestore"; state_error says why a requested Firestore is off.
+        **state_store.status(store.persist),
         "demo_package": registry_live.demo_package() if registry_live.enabled() else "",
         "note": startup_banner(),
     }
