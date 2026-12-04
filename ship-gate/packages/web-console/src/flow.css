@@ -759,7 +759,7 @@
 }
 .dk-evidence {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   justify-content: start;
   gap: 8px 26px;
   padding-top: 10px;
@@ -771,11 +771,15 @@
   line-height: 18px;
   color: var(--muted);
 }
+.dk-evidence > div {
+  min-width: 0;
+}
 .dk-evidence dd {
   font-size: 13px;
   line-height: 20px;
   color: var(--ink);
-  white-space: nowrap;
+  /* Wrap, never run into the next column ("list price" overlapped "not measured", 4 Dec 2026). */
+  overflow-wrap: anywhere;
 }
 .dk-right {
   display: flex;

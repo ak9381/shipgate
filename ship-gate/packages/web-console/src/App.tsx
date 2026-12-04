@@ -1020,11 +1020,11 @@ export default function App() {
       </div>
       <div>
         <dt>Cost per decision</dt>
-        <dd className="mono">{lens.costUsd != null ? `${usd(lens.costUsd)} · n ${cost?.n} · list price` : "not measured"}</dd>
+        <dd className="mono">{lens.costUsd != null ? `${usd(lens.costUsd)} · ${cost?.n} runs` : "not measured"}</dd>
       </div>
       <div>
         <dt>Voice turn</dt>
-        <dd className="mono">{lens.voiceMedianMs != null ? `${Math.round(lens.voiceMedianMs)} ms · n ${lens.voiceN}` : "not measured"}</dd>
+        <dd className="mono">{lens.voiceMedianMs != null ? `${Math.round(lens.voiceMedianMs)} ms · ${lens.voiceN} turns` : "not measured"}</dd>
       </div>
     </dl>
   ) : null;
