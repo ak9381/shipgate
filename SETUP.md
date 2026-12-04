@@ -67,7 +67,7 @@ EXPO_PUBLIC_SHIPGATE_API=http://127.0.0.1:8741 npx expo start --web
 
 ```bash
 cd ship-gate/backend
-uv run pytest          # 435 passed on 3 Dec, about 15 seconds
+uv run pytest          # 828 passed on 4 Dec, about 30 seconds
 ```
 
 Other scripts (from `ship-gate/`, with the backend not already on port 8766):

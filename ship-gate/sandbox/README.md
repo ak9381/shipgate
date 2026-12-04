@@ -161,8 +161,8 @@ repo, `.github/workflows/ship-gate-release.yml` uses it as `./ship-gate/sandbox`
 
 ## Honest limits
 
-- The Linux path (unshare, strace, `sudo -n unshare -n` fallback, the composite action) has not run
-  yet. It is unverified until the first Actions run. Only the macOS path ran on a real machine.
+- The Linux path runs on GitHub's `ubuntu-latest` runner in the Chai Shop release workflow
+  (`ak9381/chai-shop`, public runs on 4 Dec 2026). The macOS path ran on one real machine.
 - The hook, strace logs and report are written on the machine the package code ran on. Hostile
   code there could try to edit them. That is why the server only lets a report tighten: a forged
   pass changes nothing, a forged fail only holds.

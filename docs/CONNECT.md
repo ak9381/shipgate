@@ -101,7 +101,7 @@ One step. It prewarms the gate, opens it, can sandbox a new npm package first, w
 closed.
 
 ```yaml
-- uses: ak9381/shipgate/ship-gate/gate-action@b774747001a6baab69954c91a1a0f496a0bf6237
+- uses: ak9381/shipgate/ship-gate/gate-action@dcf529b1de9121500680d9abc04c2bc2d0bbf0ae
   with:
     api-url: ${{ vars.SHIPGATE_API_URL }}
     hmac-secret: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
