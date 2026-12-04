@@ -94,13 +94,15 @@ def device_code(body: dict = Body(default_factory=dict)) -> JSONResponse:
 
 
 @app.post("/api/v1/devices/pair")
-def device_pair(body: dict = Body(default_factory=dict)) -> JSONResponse:
+def device_pair(request: Request, body: dict = Body(default_factory=dict)) -> JSONResponse:
     """The phone trades a pairing code for its signed token. One use, 10 minutes."""
     from shipgate import device_auth
 
     if not device_auth.required():
         return JSONResponse(status_code=404, content={"ok": False, "reason": "pairing is off"})
-    result = device_auth.redeem_code(str(body.get("code") or ""))
+    forwarded = str(request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    client = forwarded or (request.client.host if request.client else "")
+    result = device_auth.redeem_code(str(body.get("code") or ""), client=client)
     return JSONResponse(status_code=200 if result["ok"] else 403, content=result)
 
 
@@ -1020,7 +1022,9 @@ async def live_phone(websocket: WebSocket, session_id: str) -> None:
     from shipgate.limits import check
     from shipgate.live_relay import live_enabled, run_relay
 
-    await websocket.accept()
+    from shipgate.device_auth import offered_subprotocol
+
+    await websocket.accept(subprotocol=offered_subprotocol(websocket.headers))
     paired = _paired(session_id, websocket.headers, websocket.query_params)
     if not paired["ok"]:
         await websocket.send_json({"type": "error", "code": "unpaired", "text": paired["reason"] + ". Gate stays held."})
@@ -1048,7 +1052,9 @@ SPEECH_TYPES = {"utterance", "scripted", "decision", "speech"}
 
 @app.websocket("/ws/voice/{session_id}")
 async def voice_ws(websocket: WebSocket, session_id: str) -> None:
-    await websocket.accept()
+    from shipgate.device_auth import offered_subprotocol
+
+    await websocket.accept(subprotocol=offered_subprotocol(websocket.headers))
     paired = _paired(session_id, websocket.headers, websocket.query_params)
     if not paired["ok"]:
         await websocket.send_json({"type": "error", "error": paired["reason"], "code": "unpaired", "fail_closed": True})

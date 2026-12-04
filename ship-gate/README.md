@@ -53,7 +53,7 @@ Gemini runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. G
 | Gemini Enterprise | A request shape only. Never sent. Not an integration. |
 | ADK | Optional extra. Not installed in the deployed image. |
 | Cloud Deploy, Binary Authorization | Stubs behind flags. No Google API is called. |
-| State | In memory, one instance. A restart or redeploy clears gates. |
+| State | Firestore (`SHIPGATE_STATE=firestore`), one instance. Survives a redeploy; use a new `SHIPGATE_STATE_PREFIX` for a clean slate. |
 | Push notifications | Not built. The phone page or app must be open. |
 
 ## Rules the code keeps

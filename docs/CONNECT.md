@@ -312,9 +312,10 @@ Make a key with `openssl rand -hex 32`. Put the JSON in Secret Manager, not in a
 2. Commit a CODEOWNERS file to the base branch (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS`).
    The release script reads it from `--base-ref`, not from the release, and sends it with the gate.
 3. For each approver, run `python ship-gate/scripts/mint_device_token.py <github-handle> --base <service URL>`
-   where the key is set, and open the printed link once on that person's phone. Treat the link like a password.
+   where the key is set. It prints a 6-digit code (one use, 10 minutes); type it into "Pair this phone" on that
+   person's phone. Treat the code like a password. `--link` prints a pairing link instead, for a phone browser.
 
-With pairing on, every `/api/v1/voice/*` route, `/ws/voice`, `/ws/live` and `tools/widen` refuse a caller with no
+With pairing on, every `POST /api/v1/voice/*` route, `/ws/voice`, `/ws/live` and `tools/widen` refuse a caller with no
 valid token (401, gate stays held). The token's name is the speaker in the audit, and only a CODEOWNERS entry can
 say go or widen (403 or a refused decision otherwise). An empty CODEOWNERS refuses everyone. Stop and pause stay open.
 

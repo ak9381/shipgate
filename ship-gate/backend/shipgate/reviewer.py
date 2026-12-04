@@ -261,7 +261,8 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
     try:
         llm.reserve_call()
     except llm.PaidCallsDisabled as exc:
-        return {**_reviewer_failed(str(exc)), "model_failed": False, "label": "gemini-reviewer. Not called. Not a pass."}
+        # Not the person's failed answer either: it holds and asks again, and never counts toward escalation.
+        return {**_reviewer_failed(str(exc)), "label": "gemini-reviewer. Not called. Not a pass."}
     import secrets
 
     nonce = secrets.token_hex(16)

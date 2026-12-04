@@ -1626,7 +1626,8 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
     result = decision_signals.apply_reason_signals(gate, session, text, result)
     session.review = result
     if result["verdict"] == "pass":
-        session.prompt = "Reason passed. This is not Gemini. To approve, say: Go."
+        judged_by_gemini = str(result.get("label") or "").startswith("gemini-reviewer")
+        session.prompt = "Reason passed. " + ("" if judged_by_gemini else "This is not Gemini. ") + "To approve, say: Go."
     else:
         session.prompt = result["question"] + " Reviewer: " + result["label"]
         if gate.status == "awaiting":

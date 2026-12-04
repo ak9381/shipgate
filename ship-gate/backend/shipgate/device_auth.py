@@ -28,7 +28,7 @@ def required() -> bool:
 
 
 def _key() -> bytes:
-    return os.environ.get("SHIPGATE_DEVICE_KEY", "").encode()
+    return os.environ.get("SHIPGATE_DEVICE_KEY", "").strip().encode()
 
 
 def _b64(raw: bytes) -> str:
@@ -62,7 +62,7 @@ def verify(token: str, now: float | None = None) -> dict:
     if not body or not mac:
         return {"ok": False, "principal": "", "reason": "phone is not paired"}
     good = hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(good, mac):
+    if not hmac.compare_digest(good.encode(), mac.encode("utf-8", "replace")):
         return {"ok": False, "principal": "", "reason": "phone token signature is wrong"}
     try:
         claims = json.loads(_unb64(body))
@@ -75,8 +75,25 @@ def verify(token: str, now: float | None = None) -> dict:
     return {"ok": True, "principal": str(claims["p"]), "reason": "paired"}
 
 
-def token_from(headers: Mapping[str, str], query: Mapping[str, str] | None = None) -> str:
+SUBPROTOCOL = "shipgate"
+SUBPROTOCOL_TOKEN = "sgt."
+
+
+def offered_subprotocol(headers: Mapping[str, str]) -> str | None:
+    """The phone's sockets offer ["shipgate", "sgt.<token>"]. Accept with "shipgate" so the browser keeps the socket."""
     lowered = {str(k).lower(): v for k, v in headers.items()}
+    offered = [p.strip() for p in str(lowered.get("sec-websocket-protocol") or "").split(",")]
+    return SUBPROTOCOL if SUBPROTOCOL in offered else None
+
+
+def token_from(headers: Mapping[str, str], query: Mapping[str, str] | None = None) -> str:
+    """Header for HTTP; the socket subprotocol for websockets (never the URL, which lands in request logs).
+    The ?t= query is still read for an older page, but the phone no longer sends it."""
+    lowered = {str(k).lower(): v for k, v in headers.items()}
+    for item in str(lowered.get("sec-websocket-protocol") or "").split(","):
+        item = item.strip()
+        if item.startswith(SUBPROTOCOL_TOKEN):
+            return item[len(SUBPROTOCOL_TOKEN):]
     return str(lowered.get(HEADER) or (query or {}).get(QUERY) or "")
 
 
@@ -93,10 +110,11 @@ def check(headers: Mapping[str, str], query: Mapping[str, str] | None = None) ->
 # memory, so a restart drops them; mint a new one.
 CODE_TTL_S = 600
 PROOF_SKEW_S = 120
-MAX_FAILURES = 10  # wrong codes per 10 minutes, across all callers, before pairing locks until they age out
+MAX_FAILURES = 10  # wrong codes per 10 minutes from one client before that client is locked out
+MAX_FAILURES_ALL = 200  # across all clients: a spray from many addresses still cannot walk the million codes
 
 _codes: dict[str, tuple[str, float]] = {}
-_failures: list[float] = []
+_failures: dict[str, list[float]] = {}
 
 
 def proof(principal: str, ts: int, key: bytes | None = None) -> str:
@@ -112,7 +130,7 @@ def issue_code(principal: str, ts: int, given_proof: str, now: float | None = No
         return {"ok": False, "reason": "device key is not set on the server"}
     if abs(now - int(ts)) > PROOF_SKEW_S:
         return {"ok": False, "reason": "proof is too old; check the clock and try again"}
-    if not hmac.compare_digest(proof(principal, ts), str(given_proof or "")):
+    if not hmac.compare_digest(proof(principal, ts).encode(), str(given_proof or "").encode("utf-8", "replace")):
         return {"ok": False, "reason": "proof is wrong"}
     name = principal.strip().lstrip("@").lower()
     if not name:
@@ -125,15 +143,19 @@ def issue_code(principal: str, ts: int, given_proof: str, now: float | None = No
     return {"ok": True, "code": code, "principal": name, "expires_in_s": CODE_TTL_S}
 
 
-def redeem_code(code: str, now: float | None = None) -> dict:
+def redeem_code(code: str, now: float | None = None, client: str = "") -> dict:
+    """Per-client lockout, so a stranger's wrong codes cannot lock the owner out (Fable review, 4 Dec 2026)."""
     now = time.time() if now is None else now
-    while _failures and _failures[0] < now - CODE_TTL_S:
-        _failures.pop(0)
-    if len(_failures) >= MAX_FAILURES:
+    for key in list(_failures):
+        _failures[key] = [t for t in _failures[key] if t >= now - CODE_TTL_S]
+        if not _failures[key]:
+            del _failures[key]
+    mine = _failures.get(client, [])
+    if len(mine) >= MAX_FAILURES or sum(len(v) for v in _failures.values()) >= MAX_FAILURES_ALL:
         return {"ok": False, "reason": "too many wrong codes; wait 10 minutes"}
     entry = _codes.pop(str(code or "").strip(), None)
     if entry is None or entry[1] < now:
-        _failures.append(now)
+        _failures.setdefault(client, []).append(now)
         return {"ok": False, "reason": "code is wrong or expired"}
     principal = entry[0]
     return {"ok": True, "principal": principal, "token": mint(principal, now=now)}

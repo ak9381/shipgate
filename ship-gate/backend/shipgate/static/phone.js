@@ -62,7 +62,8 @@ try {
   deviceToken = localStorage.getItem(DEVICE_KEY) || "";
 } catch { /* storage blocked: unpaired */ }
 const deviceHeaders = () => (deviceToken ? { "x-shipgate-device": deviceToken } : {});
-const withToken = (url) => (deviceToken ? `${url}?t=${encodeURIComponent(deviceToken)}` : url);
+// Sockets carry the token as a subprotocol, never in the URL (URLs land in request logs).
+const openWs = (url) => (deviceToken ? new WebSocket(url, ["shipgate", `sgt.${deviceToken}`]) : new WebSocket(url));
 const POLL_MS = 1500;
 // A final screen stays this long before the next waiting gate takes over: long enough to read, short enough that a
 // new call is never missed (QA round 3: 5 s plus the poll left a new gate unseen for 10 to 15 s).
@@ -2779,7 +2780,7 @@ async function startLive() {
 
 function openLiveSocket(sid) {
   let ws;
-  try { ws = new WebSocket(withToken(`${wsBase()}/ws/live/${sid}`)); } catch {
+  try { ws = openWs(`${wsBase()}/ws/live/${sid}`); } catch {
     return fallbackToBrowser("Gemini Live unreachable. Still held.");
   }
   ws.binaryType = "arraybuffer";
@@ -3158,7 +3159,7 @@ function openSocket() {
   if (!state.sessionId) return;
   const sid = state.sessionId;
   let ws;
-  try { ws = new WebSocket(withToken(`${wsBase()}/ws/voice/${sid}`)); } catch { return; }
+  try { ws = openWs(`${wsBase()}/ws/voice/${sid}`); } catch { return; }
   state.ws = ws;
   ws.onopen = () => { state.wsTries = 0; };
   ws.onmessage = (event) => {

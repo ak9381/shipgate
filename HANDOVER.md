@@ -10,12 +10,12 @@ Ship Gate is a voice gate for installs and releases. You say "ship demo-payments
 
 Event: Build with Google Gemini (Hack2skill), problem statement 04, Real-World Voice AI. Team Ship Gate, solo. **Prototype and a 1 to 2 minute demo video are due Sun 6 Dec 2026, 11:59 PM IST.** See `HACKATHON-RULES.md`.
 
-## Current state (4 Dec 2026, 16:15 IST)
+## Current state (4 Dec 2026, 23:30 IST)
 
 - Public repo: `ak9381/shipgate` on GitHub, branch `main`. No licence file, on purpose (see open decisions).
-- Last code commit: `b9acc6d` ("A re-release of an approved change is not a campaign").
-- Tests: **828 passed** (`cd ship-gate/backend && uv run pytest`, about 30 seconds), run on 4 Dec.
-- Deployed on Cloud Run: service `ship-gate`, project `ship-gate`, region `us-central1`, unauthenticated. URL: https://ship-gate-387831123481.us-central1.run.app. One URL serves the API, the console at `/` and the phone page at `/phone`. Health is `/api/v1/health`.
+- Last code commit: see `git log -1` on main (4 Dec night: pairing, CODEOWNERS on the live path, Firestore state, UI copy pass, Fable review fixes).
+- Tests: **900 passed, 1 skipped** (`cd ship-gate/backend && uv run pytest`, about 30 seconds), run on 4 Dec.
+- Deployed on Cloud Run: service `ship-gate`, project `ship-gate`, region `us-central1`, unauthenticated at the edge. Live flags: `SHIPGATE_DEVICE_AUTH=1` (key in Secret Manager `shipgate-device-key`; the owner phone is paired as `ak9381`), `SHIPGATE_STATE=firestore`, max instances 1. URL: https://ship-gate-387831123481.us-central1.run.app. One URL serves the API, the console at `/` and the phone page at `/phone`. Health is `/api/v1/health`.
 - The service runs `SHIPGATE_LLM=gemini` with the Gemini reviewer and the Live relay on. Health on 4 Dec: `llm: gemini`, `reviewer_label: gemini-reviewer`, `live_enabled: true`, `live_model: gemini-3.8-live`, `advisory_mode: live`, `registry_live: true`.
 - On 4 Dec at 16:10 IST the running revision answered 404 on `GET /api/v1/gates/{id}/summary`, so it was behind `main` (that route came in `67f63d9`). Redeploy `main` to serve the call summary.
 - The live demo product is Chai Shop, public repo `ak9381/chai-shop`, deployed to Cloud Run. Its workflow `.github/workflows/release.yml` has one Ship Gate step (the action pinned at `dcf529b`), a Linux sandbox on the runner, a real 10 percent canary, a follow job that widens by voice, and a checkout probe that sends signed health reports. Public runs on 4 Dec: https://github.com/ak9381/chai-shop/actions.
@@ -40,13 +40,13 @@ Verified:
 
 Not yet done, or not checked from the repo:
 
-- Recorded latency and cost numbers. The live panels read n = 0 after every restart, because state is in memory. On 4 Dec at 16:10 IST `/api/v1/latency/decisions` read n = 0. Save the JSON of the panels right after the recorded runs.
+- Recorded latency and cost numbers. The live panels used to read n = 0 after every restart; with Firestore state on they now survive a redeploy. On 4 Dec at 16:10 IST `/api/v1/latency/decisions` read n = 0. Save the JSON of the panels right after the recorded runs.
 - Google Cloud Audit Logs (Data Access) for Vertex AI are switched on in the project, per the owner. Nothing in this repo shows it. Take the Logs Explorer screenshot before quoting it.
 - The demo video. The README has a TODO line for the link.
 
-Limits that still hold: state in memory on one instance (a redeploy clears gates), no push notification (the page or app must be open), Gemini Enterprise registration is a request shape only, `google-adk` is optional and not installed in the image, NVD is reached only through OSV. Phone pairing (signed tokens, CODEOWNERS on the live path) is built and tested but off until `SHIPGATE_DEVICE_AUTH=1` and a key are set.
+Limits that still hold: one instance only (Firestore keeps state across restarts, but two instances would overwrite each other), no push notification (the page or app must be open), Gemini Enterprise registration is a request shape only, `google-adk` is optional and not installed in the image, NVD is reached only through OSV. Phone pairing (signed tokens, CODEOWNERS on the live path) is on in the deployed service.
 
-The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the stubbed table and known bugs 2, 9 and 11 were corrected. Known bugs 6, 7, 8, 10, 12, 14 and 15 were not rechecked against today's code: read the code before you rely on them. Bugs 3 (state in memory) and 5 (no login on the API) still apply to the deployed service. The phone is the web page at `/phone`, with an Android shell around it.
+The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the stubbed table and known bugs 2, 9 and 11 were corrected. Known bugs 6, 7, 8, 10, 12, 14 and 15 were not rechecked against today's code: read the code before you rely on them. Bug 3 (state in memory) is fixed live by Firestore state. Bug 5 is narrowed: voice decisions need a paired phone, but anyone with the URL can still open a demo gate, stop or pause. The phone is the web page at `/phone`, with an Android shell around it.
 
 ## What works (real code, tested)
 
@@ -119,7 +119,7 @@ The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the
 ## Branches and the last good commit
 
 - Branch: `main` only. No other branches.
-- Last good code commit: `b9acc6d`, 828 tests passing (4 Dec).
+- Last good code commit: the head of main on 4 Dec night, 900 tests passing.
 - Rules: no force-push, no amend, no rebase, no squash. History is public. Add commits.
 
 ## What to do next

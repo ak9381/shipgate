@@ -606,9 +606,12 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
                 "status": outcome.get("status"),
                 "reason": outcome.get("reason"),
                 "shipped": False,
-                "note": "Go is bound to this hash. Nothing ships until the ship tool re-checks the bytes.",
-                "say": "Your go is bound to this exact build. The pipeline re-checks the bytes before anything moves.",
             }
+            # Only an accepted go gets the "bound" line. A refused one (not an approver, gate final, verdict pending)
+            # must never be announced as bound (Fable review, 4 Dec 2026).
+            if result["accepted"]:
+                result["note"] = "Go is bound to this hash. Nothing ships until the ship tool re-checks the bytes."
+                result["say"] = "Your go is bound to this exact build. The pipeline re-checks the bytes before anything moves."
     elif name == "hold":
         outcome = engine.speak(session_id, "hold", None, scripted_intent="hold", channel=PROVIDER)
         result = {"accepted": bool(outcome.get("accepted")), "status": outcome.get("status")}

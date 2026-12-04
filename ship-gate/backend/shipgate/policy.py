@@ -7,7 +7,7 @@ import os
 from shipgate.analyse import parse_codeowners
 
 
-APPROVALS = {"go", "load_it", "widen"}
+APPROVALS = {"go", "load_it", "widen", "allow_install", "allow_once"}
 
 
 def policy_enabled() -> bool:
@@ -33,6 +33,11 @@ def approver_allows(gate, speaker: str | None, intent: str) -> tuple[bool, str]:
     name = (speaker or "").strip().lstrip("@").lower()
     if not name:
         return False, "speaker missing"
-    if name not in allow_list(gate):
+    names = allow_list(gate)
+    # An install (shipgate install) has no CODEOWNERS: any paired approver may decide it. A release always needs a
+    # listed owner, and a release with an empty list refuses everyone (fail closed).
+    if not names and getattr(gate, "kind", "") == "preinstall":
+        return True, "paired approver (install)"
+    if name not in names:
         return False, "speaker is not an approver for this service"
     return True, "approver"
