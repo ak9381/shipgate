@@ -44,7 +44,7 @@ Not yet done, or not checked from the repo:
 - Google Cloud Audit Logs (Data Access) for Vertex AI are switched on in the project, per the owner. Nothing in this repo shows it. Take the Logs Explorer screenshot before quoting it.
 - The demo video. The README has a TODO line for the link.
 
-Limits that still hold: state in memory on one instance (a redeploy clears gates), no push notification (the page or app must be open), Gemini Enterprise registration is a request shape only, `google-adk` is optional and not installed in the image, NVD is reached only through OSV, and CODEOWNERS escalation is not on the Chai Shop path.
+Limits that still hold: state in memory on one instance (a redeploy clears gates), no push notification (the page or app must be open), Gemini Enterprise registration is a request shape only, `google-adk` is optional and not installed in the image, NVD is reached only through OSV. Phone pairing (signed tokens, CODEOWNERS on the live path) is built and tested but off until `SHIPGATE_DEVICE_AUTH=1` and a key are set.
 
 The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the stubbed table and known bugs 2, 9 and 11 were corrected. Known bugs 6, 7, 8, 10, 12, 14 and 15 were not rechecked against today's code: read the code before you rely on them. Bugs 3 (state in memory) and 5 (no login on the API) still apply to the deployed service. The phone is the web page at `/phone`, with an Android shell around it.
 

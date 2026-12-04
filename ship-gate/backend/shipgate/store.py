@@ -94,6 +94,8 @@ class Session:
     interrupted: bool = False
     # Set by Continue for the next Live kickoff: {"held_by_silence": bool}. The relay uses it once.
     resumed: dict = field(default_factory=dict)
+    # The approver named in the phone's signed token (SHIPGATE_DEVICE_AUTH=1). Empty when device auth is off.
+    principal: str = ""
 
 
 class Store:

@@ -304,6 +304,18 @@ SURFACE_MAX_FILES = 24  # the gate's MAX_SURFACE_CHANGES
 PAGE_SUFFIXES = (".html", ".htm", ".tsx", ".jsx")
 
 
+CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+
+
+def base_codeowners(base_ref: str, cwd: str = ".") -> str:
+    """CODEOWNERS from the base branch, the same file GitHub reads. A release cannot add its own author."""
+    for path in CODEOWNERS_PATHS:
+        text = git_show(base_ref, path, cwd)
+        if text:
+            return text
+    return ""
+
+
 def surface_baselines(blob: bytes, base_ref: str, cwd: str = ".") -> list[dict]:
     """Base-branch copies of the page and workflow files inside a tarball artefact, as `changes` items.
 
@@ -535,6 +547,8 @@ def main() -> int:
             "repo": args.service,
             "ref": args.ref or os.environ.get("GITHUB_REF", "refs/heads/main"),
             **({"changes": changes} if changes else {}),
+            # Who may approve: only an owner listed here can say go or widen when the gate runs with paired phones.
+            **({"codeowners": owners} if (owners := base_codeowners(args.base_ref)) else {}),
             "commit_sha": args.commit_sha,
             "artefact_b64": base64.b64encode(blob).decode(),
             **demo,

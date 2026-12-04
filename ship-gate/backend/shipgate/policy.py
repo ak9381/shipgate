@@ -1,4 +1,4 @@
-"""Approver allow-list seeded from CODEOWNERS. Off unless SHIPGATE_APPROVER_POLICY=1."""
+"""Approver allow-list seeded from CODEOWNERS. On with SHIPGATE_APPROVER_POLICY=1 or SHIPGATE_DEVICE_AUTH=1."""
 
 from __future__ import annotations
 
@@ -7,8 +7,11 @@ import os
 from shipgate.analyse import parse_codeowners
 
 
+APPROVALS = {"go", "load_it", "widen"}
+
+
 def policy_enabled() -> bool:
-    return os.environ.get("SHIPGATE_APPROVER_POLICY") == "1"
+    return os.environ.get("SHIPGATE_APPROVER_POLICY") == "1" or os.environ.get("SHIPGATE_DEVICE_AUTH") == "1"
 
 
 def allow_list(gate) -> set[str]:
@@ -25,7 +28,7 @@ def allow_list(gate) -> set[str]:
 def approver_allows(gate, speaker: str | None, intent: str) -> tuple[bool, str]:
     if not policy_enabled():
         return True, "policy off"
-    if intent not in {"go", "load_it"}:
+    if intent not in APPROVALS:
         return True, "not an approval"
     name = (speaker or "").strip().lstrip("@").lower()
     if not name:

@@ -64,7 +64,7 @@ Live numbers reset on restart; the dated snapshot in `ship-gate/evidence/` keeps
 On other points from the feedback:
 
 * **OSV.dev and NVD.** Known flaws come from OSV.dev, read live. NVD data reaches Ship Gate only through what OSV aggregates. Ship Gate does not query NVD for each package.
-* **CODEOWNERS.** After two failed answers the gate escalates to a second owner from a CODEOWNERS file the pipeline sends. This is built and tested. Chai Shop does not send one, so it is not on the live CI path.
+* **CODEOWNERS.** The pipeline sends the base branch's CODEOWNERS with each release, so a release cannot add its own author. With paired phones on, only a listed owner can say go or widen, and after two failed answers the gate escalates to a second owner.
 * **ADK.** The seven tools are plain function declarations on the Gemini Live API. `google-adk` is an optional extra and is not installed in the deployed service. We do not claim an ADK agent.
 
 ## Connect your own
@@ -130,10 +130,10 @@ From CI, dependencies, vendored packages, config files, pages and workflow files
 
 * **State is in memory, on one instance.** A restart or a redeploy clears open gates and the live panels. Entries already in Cloud Logging stay. A waiting job fails closed.
 * **No push notification.** The phone rings only while the app or the phone page is open.
-* **Voice is not identity.** Ship Gate does not recognise speakers. The claim is narrower: a stolen CI token cannot answer a live spoken question about this change.
-* **The demo link has no login.** Anyone with the link can open a gate and can also answer one. Rate limits and daily caps on paid Gemini calls apply. When a cap is hit the gate holds. Do not point a real pipeline at this link.
+* **Voice is not identity.** Ship Gate does not recognise speakers. Identity comes from pairing: with `SHIPGATE_DEVICE_AUTH=1` each phone carries a signed token for one approver, every voice route and socket refuses an unpaired caller, and the token's name is checked against CODEOWNERS. Stop and pause stay open, since they only make a release safer.
+* **The demo link has no login unless pairing is on.** Without it, anyone with the link can open a gate and can also answer one. Rate limits and daily caps on paid Gemini calls apply. When a cap is hit the gate holds. Do not point a real pipeline at this link.
 * **Gemini Enterprise registration is a request shape only.** It has never been sent.
-* **ADK is optional and not installed.** NVD is reached only through OSV. CODEOWNERS is not on the live CI path.
+* **ADK is optional and not installed.** NVD is reached only through OSV.
 * **The Android app is a test build,** a native shell around the phone page. It is not a store release.
 * **One automatic path, fixture only.** A machine-generated config push that passes the shape check can enter the 10 percent ring with no call, and is audited. It is reachable only from a console fixture line. A release from CI always asks.
 * **Decision signals only tighten.** The server measures speech facts such as pauses and hedge words. A low certainty band adds one more question. Signals never approve and never label emotion.

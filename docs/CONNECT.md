@@ -305,6 +305,19 @@ Make a key with `openssl rand -hex 32`. Put the JSON in Secret Manager, not in a
 - Still held, paused or waiting for a reason at the timeout: exit 3.
 - The gate vanished (server restart): exit 2.
 
+## Pair approver phones (optional, recommended for a real pipeline)
+
+1. Set two env vars on the service: `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY` (at least 32 random
+   bytes, for example from Secret Manager). Never commit the key.
+2. Commit a CODEOWNERS file to the base branch (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS`).
+   The release script reads it from `--base-ref`, not from the release, and sends it with the gate.
+3. For each approver, run `python ship-gate/scripts/mint_device_token.py <github-handle> --base <service URL>`
+   where the key is set, and open the printed link once on that person's phone. Treat the link like a password.
+
+With pairing on, every `/api/v1/voice/*` route, `/ws/voice`, `/ws/live` and `tools/widen` refuse a caller with no
+valid token (401, gate stays held). The token's name is the speaker in the audit, and only a CODEOWNERS entry can
+say go or widen (403 or a refused decision otherwise). An empty CODEOWNERS refuses everyone. Stop and pause stay open.
+
 ## Honest limits
 
 - **No push notification yet.** The phone rings only while the Ship Gate page or app is open.

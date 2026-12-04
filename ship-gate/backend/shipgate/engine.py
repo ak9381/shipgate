@@ -1756,6 +1756,8 @@ def _speak(
     store.touch(session)
     if session is None:
         return {"accepted": False, "fail_closed": True, "reason": "unknown session"}
+    # The signed phone token names the approver for every path: HTTP, the voice socket and Gemini Live.
+    speaker = speaker or session.principal or None
     gate = store.get_gate(session.gate_id)
     if gate is None:
         return {"accepted": False, "fail_closed": True, "reason": "unknown gate"}
@@ -1835,9 +1837,9 @@ def _speak(
         store.append_event(gate.id, "voice.refused", {"intent": intent, "reason": why}, _now())
         _publish_gate(gate)
         return {"accepted": False, "intent": intent, "status": gate.status, "reason": why, "shipped": False}
-    from shipgate.policy import approver_allows, policy_enabled
+    from shipgate.policy import APPROVALS, approver_allows, policy_enabled
 
-    if policy_enabled() and intent in {"go", "load_it"}:
+    if policy_enabled() and intent in APPROVALS:
         allowed, why = approver_allows(gate, speaker, intent)
         if not allowed:
             return _policy_refusal(gate, session, text, intent, artefact_sha256 or "", speaker, why)

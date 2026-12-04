@@ -48,6 +48,21 @@ const HARNESS = params.get("harness") === "1";
 // /phone?gate=<id>: this page answers only that gate. The console's panel and QR code pass it, so a page
 // opened for your release never shows (or answers) another visitor's call (QA, 3 Dec 2026).
 const PINNED_GATE = (params.get("gate") || "").trim();
+// Pairing (SHIPGATE_DEVICE_AUTH=1 on the server): the owner opens /phone#pair=<token> once. The signed token
+// names the approver; the page keeps it on this device and sends it on every voice call. The hash never
+// reaches the server and is cleared from the address bar straight away.
+const DEVICE_KEY = "shipgate.phone.device";
+let deviceToken = "";
+try {
+  const pair = new URLSearchParams(location.hash.slice(1)).get("pair");
+  if (pair) {
+    localStorage.setItem(DEVICE_KEY, pair);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  deviceToken = localStorage.getItem(DEVICE_KEY) || "";
+} catch { /* storage blocked: unpaired */ }
+const deviceHeaders = () => (deviceToken ? { "x-shipgate-device": deviceToken } : {});
+const withToken = (url) => (deviceToken ? `${url}?t=${encodeURIComponent(deviceToken)}` : url);
 const POLL_MS = 1500;
 // A final screen stays this long before the next waiting gate takes over: long enough to read, short enough that a
 // new call is never missed (QA round 3: 5 s plus the poll left a new gate unseen for 10 to 15 s).
@@ -231,7 +246,7 @@ const asking = () => Boolean(state.session && state.session.state === "asking_wh
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     ...opts,
-    headers: { "content-type": "application/json", ...(opts.headers || {}) },
+    headers: { "content-type": "application/json", ...deviceHeaders(), ...(opts.headers || {}) },
   });
   let body = null;
   try { body = await res.json(); } catch { body = null; }
@@ -1597,7 +1612,7 @@ function interruptCall(source) {
   // Audit only. keepalive lets it leave a page that is being suspended. A lost one changes nothing.
   try {
     fetch(`/api/v1/voice/${sid}/interrupted`, {
-      method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ source }),
+      method: "POST", keepalive: true, headers: { "content-type": "application/json", ...deviceHeaders() }, body: JSON.stringify({ source }),
     }).catch(() => {});
   } catch { /* ignore */ }
   return true;
@@ -2730,7 +2745,7 @@ async function startLive() {
 
 function openLiveSocket(sid) {
   let ws;
-  try { ws = new WebSocket(`${wsBase()}/ws/live/${sid}`); } catch {
+  try { ws = new WebSocket(withToken(`${wsBase()}/ws/live/${sid}`)); } catch {
     return fallbackToBrowser("Gemini Live unreachable. Still held.");
   }
   ws.binaryType = "arraybuffer";
@@ -2796,6 +2811,7 @@ function onLiveMessage(m) {
       break;
     case "error":
       if (m.code === "cap") fallbackToBrowser("Voice cap reached. Type instead.", true);
+      else if (m.code === "unpaired") { endLive("fallback"); toast("This phone is not paired. Open the pairing link. Still held.", "amber"); }
       else fallbackToBrowser("Gemini Live failed. Browser voice now.");
       break;
     case "closed":
@@ -3108,7 +3124,7 @@ function openSocket() {
   if (!state.sessionId) return;
   const sid = state.sessionId;
   let ws;
-  try { ws = new WebSocket(`${wsBase()}/ws/voice/${sid}`); } catch { return; }
+  try { ws = new WebSocket(withToken(`${wsBase()}/ws/voice/${sid}`)); } catch { return; }
   state.ws = ws;
   ws.onopen = () => { state.wsTries = 0; };
   ws.onmessage = (event) => {

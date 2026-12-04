@@ -62,6 +62,42 @@ app.add_middleware(
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 
+def _paired(session_id: str, headers, query) -> dict:
+    """SHIPGATE_DEVICE_AUTH=1: the phone's signed token must verify. Its principal becomes the session's speaker."""
+    from shipgate import device_auth
+
+    result = device_auth.check(headers, query)
+    if result["ok"] and result["principal"]:
+        session = store.get_session(session_id)
+        if session is not None:
+            session.principal = result["principal"]
+    return result
+
+
+@app.middleware("http")
+async def device_auth_guard(request: Request, call_next):
+    """Decision routes need a paired phone when SHIPGATE_DEVICE_AUTH=1. Stop and pause stay open: they only make things safer."""
+    from shipgate import device_auth
+
+    parts = request.url.path.strip("/").split("/")
+    voice = request.method == "POST" and len(parts) >= 5 and parts[:3] == ["api", "v1", "voice"]
+    widen = request.method == "POST" and len(parts) == 6 and parts[:3] == ["api", "v1", "gates"] and parts[4:] == ["tools", "widen"]
+    if device_auth.required() and (voice or widen):
+        sid = parts[3] if voice else str(request.headers.get("x-shipgate-voice-session") or "")
+        result = _paired(sid, request.headers, request.query_params)
+        if not result["ok"]:
+            return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": result["reason"] + ". Gate stays held."})
+        if widen:
+            from shipgate.policy import approver_allows
+
+            gate = store.get_gate(parts[3])
+            if gate is not None:
+                allowed, why = approver_allows(gate, result["principal"], "widen")
+                if not allowed:
+                    return JSONResponse(status_code=403, content={"accepted": False, "fail_closed": True, "reason": why})
+    return await call_next(request)
+
+
 class InstallIn(BaseModel):
     package_name: str = ""
     version: str | None = None
@@ -146,6 +182,7 @@ def healthz() -> dict:
     return {
         "fixture_mutation_enabled": fixture_mutation_allowed(),
         "readback_enabled": readback_enabled(),
+        "device_auth": os.environ.get("SHIPGATE_DEVICE_AUTH") == "1",
         "spoken_build": live.spoken_build_required(),
         "reviewer_label": reviewer_label(),
         "ok": True,
@@ -952,6 +989,11 @@ async def live_phone(websocket: WebSocket, session_id: str) -> None:
     from shipgate.live_relay import live_enabled, run_relay
 
     await websocket.accept()
+    paired = _paired(session_id, websocket.headers, websocket.query_params)
+    if not paired["ok"]:
+        await websocket.send_json({"type": "error", "code": "unpaired", "text": paired["reason"] + ". Gate stays held."})
+        await websocket.close()
+        return
     if live_enabled():
         peer = websocket.client.host if websocket.client else None
         allowed, message, _retry = check("live", websocket.headers, peer)
@@ -975,6 +1017,11 @@ SPEECH_TYPES = {"utterance", "scripted", "decision", "speech"}
 @app.websocket("/ws/voice/{session_id}")
 async def voice_ws(websocket: WebSocket, session_id: str) -> None:
     await websocket.accept()
+    paired = _paired(session_id, websocket.headers, websocket.query_params)
+    if not paired["ok"]:
+        await websocket.send_json({"type": "error", "error": paired["reason"], "code": "unpaired", "fail_closed": True})
+        await websocket.close()
+        return
     session = store.get_session(session_id)
     if session is None:
         await websocket.send_json({"type": "error", "error": "unknown session", "fail_closed": True})

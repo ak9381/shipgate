@@ -88,6 +88,8 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | Name | Default | What it does |
 | --- | --- | --- |
 | `SHIPGATE_LLM` | `fake` | `fake` or `gemini`. Anything else fails closed. |
+| `SHIPGATE_DEVICE_AUTH` | off | `1` makes voice routes and sockets need a paired phone and turns on the CODEOWNERS approver check. See docs/CONNECT.md. |
+| `SHIPGATE_DEVICE_KEY` | unset | HMAC key for phone tokens, at least 32 bytes. Secret. With pairing on and no key, every call is refused. |
 | `SHIPGATE_ALLOW_PAID_CALLS` | unset | Must be `1` for any Gemini call. With `SHIPGATE_LLM=gemini` and this unset, the gate fails closed and says `gemini-disabled`. |
 | `SHIPGATE_REVIEWER` | unset (fake reviewer) | `gemini` switches the reviewer to Vertex. Needs paid calls, a project and a region, else it asks a follow-up and calls nothing. |
 | `SHIPGATE_GCP_PROJECT`, `SHIPGATE_GCP_REGION` | unset | Vertex project and region. The reviewer also accepts `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`. Cloud Run does not set these for you. |
