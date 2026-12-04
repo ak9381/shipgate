@@ -250,6 +250,9 @@ def generate_config(kind: str = "investigator") -> dict:
     return {
         "thinking_config": {"thinking_level": _level("SHIPGATE_GEMINI_THINKING", "low")},
         "max_output_tokens": 1024,
+        # The same Chai Shop release got hold on one run and block on the next (4 Dec 2026). Temperature 0 makes
+        # the cited verdict as repeatable as the model allows. It can still only tighten the route.
+        "temperature": 0,
     }
 
 
