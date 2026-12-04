@@ -879,7 +879,17 @@ class LiveRelay:
         if model is not None and not model.done():
             model.cancel()
 
+    def _alive(self, kind: str) -> None:
+        """The call is in use: push the silence window out (engine.activity). Never raises."""
+        try:
+            from shipgate import engine
+
+            engine.activity(self.session_id, kind)
+        except Exception as exc:  # noqa: BLE001 - a missed push only means silence may hold sooner (fail closed)
+            log.warning("silence push skipped: %s", type(exc).__name__)
+
     def _hear(self, text: str) -> None:
+        self._alive("live_speech")
         now = time.monotonic()
         self.heard.append(text)
         self.heard_at.append(now)
@@ -992,6 +1002,7 @@ class LiveRelay:
             if name == "submit_reason":
                 followup = None if result.get("accepted") else result
             await self.send_json({"type": "tool", "name": name, "accepted": bool(result.get("accepted")), "reason": result.get("reason")})
+        self._alive("live_tool")
         await self.live.send_tool_response(function_responses=responses)
         if "submit_reason" in names:
             self.reason_sent_at = time.monotonic()

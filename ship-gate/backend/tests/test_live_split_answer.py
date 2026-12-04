@@ -330,3 +330,22 @@ def test_spoken_latency_counts_from_the_last_voiced_frame(client, live, monkeypa
     assert len(measured) == 1, rows
     assert measured[0]["latency_source"] == "voice_energy"
     assert measured[0]["latency_ms"] >= 50.0
+
+
+def test_live_speech_and_tool_results_keep_the_call_alive(client, live, monkeypatch):
+    """Rehearsal 4 Dec 2026 (gate g_7457d047c214): the silence window started at the gate's first line and was
+    never pushed by the person talking on Live, so it closed the call 3 s after the reviewer passed the reason."""
+    monkeypatch.setenv("SHIPGATE_LIVE_REASON_SETTLE_MS", "20")
+    from shipgate import engine
+
+    seen = []
+    real = engine.activity
+    monkeypatch.setattr(engine, "activity", lambda sid, kind: (seen.append(kind), real(sid, kind))[1])
+    turns = [
+        [said("This is held."), audio(b"\x01\x02"), done()],
+        [heard(GOOD), call("submit_reason", {"text": "x"}, "t1"), done()],
+        [0.05, said("The reviewer passed."), audio(b"\x03\x04"), done()],
+    ]
+    _latency_run(client, live, turns, lambda ws: ws.send_bytes(b"\x00\x00" * 160))
+    assert "live_speech" in seen
+    assert "live_tool" in seen
