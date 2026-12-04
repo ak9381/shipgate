@@ -3639,7 +3639,7 @@ function showPairing(why) {
   if (document.getElementById("pairCard")) return;
   const card = document.createElement("section");
   card.id = "pairCard";
-  card.className = "pair glass";
+  card.className = "pairing glass";
   card.setAttribute("aria-labelledby", "pairTitle");
   card.innerHTML = `<h2 id="pairTitle">Pair this phone</h2>
     <p>Only a paired code owner can approve. Type the 6-digit code from the release owner.</p>
