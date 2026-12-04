@@ -31,7 +31,7 @@ export type Gate = {
   verdict_pending?: boolean;
   created_at?: string;
   session_id?: string;
-  session?: { id?: string; state?: string; prompt?: string; prompt_short?: string; silence_remaining_s?: number | null; silence_pending?: boolean } | null;
+  session?: { id?: string; state?: string; prompt?: string; prompt_short?: string; silence_remaining_s?: number | null; silence_pending?: boolean; alert_reason?: string | null } | null;
   latency?: Record<string, number | string | boolean | null>;
   rollout?: { percent?: number; paused?: boolean; error_rate?: number | null; baseline_error_rate?: number | null };
   chain?: { ok?: boolean; count?: number };

@@ -281,7 +281,7 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
         ...base,
         step,
         marks: marksFor(step, gate, "outcome", step),
-        sentence: `Not sent. ${why}`,
+        sentence: why,
         now: "No call was needed.",
         next: "Fix the change, then start another.",
       };
@@ -299,6 +299,19 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
         next: "Read the record, or start another.",
       };
     }
+    if (outcome === "released" && gate.session?.alert_reason === "health_spike" && gate.session?.state === "awaiting_decision") {
+      /* A health probe saw errors jump on the canary: the phone rings again. Same word as the phone. */
+      return {
+        ...base,
+        word: "ALERT",
+        tone: "amber",
+        step: 6,
+        marks: marksFor(6, gate, "outcome"),
+        sentence: "Errors jumped on the canary. The phone is ringing.",
+        now: "A spoken go keeps this build.",
+        next: "Silence rolls it back.",
+      };
+    }
     if (outcome === "released") {
       return {
         ...base,
@@ -314,7 +327,7 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
         ...base,
         step: 6,
         marks: marksFor(6, gate, "outcome"),
-        sentence: "Errors rose and nobody answered.",
+        sentence: "Errors rose. The rollout was rolled back.",
         now: "Back on the last good build.",
         next: "Start another when ready.",
       };
@@ -322,14 +335,16 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
     const why = heldWhy(gate);
     const step = reachedStep(gate);
     const desk = deskWord(gate);
+    const onHold = why === "the approver held it" && gate.status === "held" && Boolean(gate.session?.state) && gate.session?.state !== "closed";
     return {
       ...base,
       ...(desk ? { word: desk, tone: toneOf(desk) } : {}),
       step,
       marks: marksFor(step, gate, "outcome", step),
       sentence: `Nothing shipped. Why: ${why}.`,
-      now: "Gate closed.",
-      next: why.startsWith("escalated") ? "Not part of this run. Start another." : "Start another when ready.",
+      /* A spoken hold leaves the call open: the phone offers Continue until silence or the ring timeout closes it. */
+      now: onHold ? "On hold. The phone can continue." : "Gate closed.",
+      next: why.startsWith("escalated") ? "Not part of this run. Start another." : onHold ? "Or start another." : "Start another when ready.",
       why,
     };
   }
@@ -593,7 +608,7 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
       continue;
     }
     if (!list.length) {
-      set(id, { state: "todo", word: "No finding", line: id === "osv" ? "No OSV lookup on this change." : "Nothing to read for this change." });
+      set(id, { state: "todo", word: "Skipped", line: id === "osv" ? "No OSV lookup on this change." : "Nothing to read for this change." });
       continue;
     }
     const blocked = list.find((check) => check.decision === "block");
@@ -650,16 +665,19 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
   else if (phoneSpoke(gate)) set("call", { state: "ok", word: "Answered", line: "The gate said why.", fact: voiceLabel(gate) });
   else if (j.outcome === "held" && deskWord(gate)) set("call", { state: "no", word: deskWord(gate) === "STOPPED" ? "Stopped" : "Paused", line: `The desk ${deskWord(gate) === "STOPPED" ? "stopped" : "paused"} it. No reason spoken.`, fact: voiceLabel(gate) });
   else if (j.outcome === "held") set("call", { state: "no", word: "No answer", line: "Nobody answered. Nothing shipped.", fact: voiceLabel(gate) });
+  /* The phone waits for the sandbox: the call is next, it is not ringing yet. */
+  else if (sb(gate).state === "running") set("call", { state: "todo", word: "Next", line: "Rings when the sandbox reports.", fact: voiceLabel(gate) });
   else {
     const said = firstSentence(String(gate.session?.prompt_short || gate.session?.prompt || "").replace(/^Here is why this is held\.\s*/, ""));
+    const why = firstSentence(plainWhy(gate)) || "A check held it.";
     set("call", {
       state: "held",
       word: "Ringing",
       line: "Held. Ringing the approver.",
       fact: voiceLabel(gate),
       rows: [
-        { k: "Why", v: firstSentence(plainWhy(gate)) || "A check held it." },
-        ...(said ? [{ k: "Says first", v: `“${said}”` }] : []),
+        { k: "Why", v: why },
+        ...(said && !said.toLowerCase().startsWith(why.toLowerCase().replace(/\.$/, "")) ? [{ k: "Says first", v: `“${said}”` }] : []),
       ],
     });
   }

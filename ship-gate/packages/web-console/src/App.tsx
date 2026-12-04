@@ -192,8 +192,8 @@ const SOURCE_NAME: Record<string, string> = {
 };
 
 function stat(row: { n: number; median_ms: number | null; p95_ms: number | null } | null | undefined): string {
-  if (!row || row.n <= 0 || row.median_ms == null) return `not measured · n ${row?.n ?? 0}`;
-  return `median ${Math.round(row.median_ms)} ms · p95 ${row.p95_ms == null ? "not measured" : `${Math.round(row.p95_ms)} ms`} · n ${row.n}`;
+  if (!row || row.n <= 0 || row.median_ms == null) return "not measured";
+  return `median ${Math.round(row.median_ms)} ms · p95 ${row.p95_ms == null ? "not measured" : `${Math.round(row.p95_ms)} ms`} · ${row.n} ${row.n === 1 ? "sample" : "samples"}`;
 }
 
 function LatencyPage({ gate, latest, gates, timeline }: { gate: Gate | null; latest: Gate | null; gates: Gate[]; timeline: Timeline | null }) {
@@ -832,7 +832,8 @@ export default function App() {
   const firstRun = !events(shown).some((event) => event.kind === "fixture.bitflip");
 
   const testControl = (where: "passed" | "released"): ReactNode => {
-    if (!testAvailable) return <p className="dk-fine">Test: change one bit after the yes. Owner only on this link; the video shows it.</p>;
+    /* Owner-only test: on a link without it, say nothing rather than explain a control nobody can press. */
+    if (!testAvailable) return null;
     if (armed && armed.gate === shown?.id && !armed.flipped) return <p className="dk-fine">Armed. One bit changes after the yes (test).</p>;
     if (armed && armed.gate === "next") return <p className="dk-fine">Running it again with one bit changed after the yes.</p>;
     return (
@@ -967,7 +968,7 @@ export default function App() {
     action = (
       <div className="dk-act dk-turn">
         <p className="dk-turnhead">Your turn.</p>
-        <p>{j.sub === "passed" ? "Say go in the phone panel, or type it there." : j.step === 5 ? "Say why in the phone panel, or type there." : "Speak in the phone panel, or type there."}</p>
+        <p>{j.sub === "passed" ? "Say go, or type it." : j.step === 5 ? "Say why, or type it." : "Speak, or type."}</p>
         {j.sub === "passed" && firstRun ? testControl("passed") : null}
         {startLink}
       </div>
@@ -977,7 +978,7 @@ export default function App() {
     action = (
       <div className="dk-act dk-turn">
         <p className="dk-turnhead">{j.sub === "passed" ? "Waiting for your go." : "Waiting for your answer."}</p>
-        <p>Answer by voice or typing. Nothing moves until you do.</p>
+        <p>Nothing moves until you answer.</p>
         <button ref={answerRef} type="button" className="solid big" onClick={() => openPanel(false)}>
           <Icon name="phone" />
           Answer on this laptop
@@ -1002,18 +1003,21 @@ export default function App() {
   const cost = meter?.per_decision;
   const evidence = j.outcome ? (
     <dl className="dk-evidence">
-      <div>
-        <dt>CI run</dt>
-        <dd className="mono">
-          {ciUrl ? (
-            <a className="link" href={ciUrl} target="_blank" rel="noreferrer">
-              Actions run
-            </a>
-          ) : (
-            "not from CI"
-          )}
-        </dd>
-      </div>
+      {/* The CI row only for a release CI opened; a desk release has no run to link. */}
+      {shown?.kind === "ci" || ciUrl ? (
+        <div>
+          <dt>CI run</dt>
+          <dd className="mono">
+            {ciUrl ? (
+              <a className="link" href={ciUrl} target="_blank" rel="noreferrer">
+                Actions run
+              </a>
+            ) : (
+              "no run link"
+            )}
+          </dd>
+        </div>
+      ) : null}
       <div>
         <dt>Cloud Logging</dt>
         <dd className="mono">{lastId ? lastId.slice(0, 10) : sinkLine(sink)}</dd>
