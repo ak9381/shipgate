@@ -1188,6 +1188,8 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         package=deps.label or meta_body["package_name"],
         started=started,
         marks={"t0": started, "t1": time.perf_counter()},
+        # Who may approve (base-branch CODEOWNERS from the release script). Dropped here before 4 Dec 2026.
+        codeowners=str(body.get("codeowners") or ""),
         transaction=decoded,
         t0_server_ns=t0_server,
         t0_client_ns=body.get("t0_ci_trigger_ns"),

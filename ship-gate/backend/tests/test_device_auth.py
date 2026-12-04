@@ -173,3 +173,23 @@ def test_stale_proof_and_lockout(client, paired_mode):
 
 def test_pairing_routes_off_by_default(client):
     assert client.post("/api/v1/devices/pair", json={"code": "123456"}).status_code == 404
+
+
+def test_ci_tarball_release_keeps_codeowners(client, paired_mode):
+    """Live 4 Dec 2026 (gate g_49e7da9b1bf5): Chai Shop sends a built artefact, that path dropped CODEOWNERS,
+    and the paired owner's correct go was refused as 'not an approver'."""
+    import base64
+    import json
+
+    from tests.test_ci_artefact_surfaces import _shop
+
+    body = {
+        "repo": "chai-shop",
+        "commit_sha": "c1",
+        "artefact_b64": base64.b64encode(_shop({})).decode(),
+        "codeowners": "* @ak9381\n",
+    }
+    gate = client.post("/api/v1/ci/webhook", content=json.dumps(body).encode(), headers={"content-type": "application/json"}).json()
+    from shipgate.policy import allow_list
+
+    assert "ak9381" in allow_list(store.get_gate(gate["id"]))
