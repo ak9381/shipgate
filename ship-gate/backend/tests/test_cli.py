@@ -355,3 +355,24 @@ def test_certificate_error_says_how_to_fix_it_and_fails_closed(cli, monkeypatch,
     out = capsys.readouterr().out
     assert "Install Certificates.command" in out and "SSL_CERT_FILE" in out
     assert "HTTP 0" not in out
+
+
+def test_install_hides_the_gates_process_notes(cli, monkeypatch, capsys):
+    """Rehearsal 4 Dec 2026: the terminal listed 'local route: hold…' and 'reason saved locally…' next to the CVEs."""
+    fake = FakeGate([{"status": "blocked", "decision": "block", "session": {"state": "awaiting_decision"}}])
+    fake_call = fake.__call__
+    cve = "OSV lists 2 known vulnerabilities for moment@2.29.1: CVE-2022-24785, CVE-2022-31129. Fixed in 2.29.4."
+    note = "local route: hold for a spoken decision. Not a live Gemini reply"
+
+    def call(method, url, raw=None, headers=None, timeout=20):
+        if url.endswith("/api/v1/preinstall"):
+            return 200, {"gate_id": "g_4", "decision": "block", "status": "blocked", "reasons": [cve, note],
+                         "checks": [{"id": "11", "name": "vulnerabilities", "reason": cve}, {"id": "14", "name": "route", "reason": note}]}
+        return fake_call(method, url, raw, headers, timeout)
+
+    monkeypatch.setattr(cli, "call", call)
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: 0)
+    cli.main(["install", "moment@2.29.1", "--wait", "5"])
+    out = capsys.readouterr().out
+    assert "CVE-2022-24785" in out
+    assert "local route" not in out

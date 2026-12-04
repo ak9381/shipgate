@@ -637,7 +637,14 @@ def cmd_install(args) -> int:
         say(f"fail closed: the gate did not open (HTTP {status})")
         return ERROR
     phone, console = links(api, gate_id)
-    reasons = [str(reason) for reason in (report.get("reasons") or []) if str(reason).strip()]
+    # The gate's own process notes (route, saved reason, "a check held") are not package risks; keep them off the
+    # terminal so the person reads only what is wrong with the package. The console shows them all.
+    process = {
+        str(check.get("reason") or "")
+        for check in (report.get("checks") or [])
+        if isinstance(check, dict) and str(check.get("name") or "").lower() in {"route", "saved reason", "undecided"}
+    }
+    reasons = [str(reason) for reason in (report.get("reasons") or []) if str(reason).strip() and str(reason) not in process]
     say(f"checks for {name}@{version}: {report.get('decision')}")
     for reason in reasons[:8]:
         say("  -", reason[:200])
