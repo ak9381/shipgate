@@ -190,7 +190,8 @@ def test_split_answer_counts_as_one_answer(client, live, monkeypatch):
 
 def test_answer_after_the_gate_spoke_is_a_new_answer(client, live, monkeypatch):
     rows, gate = _run_split(client, live, monkeypatch, gate_speaks_between=True)
-    assert [r["followups"] for r in rows] == [1, 2, 3]
+    # The third answer is a new answer (not joined), but the escalation from the second one sticks.
+    assert [r["followups"] for r in rows] == [1, 2, 2]
     assert rows[2]["transcript"] == LAST
     assert gate["reviewer"]["verdict"] == "escalate"
 
@@ -368,3 +369,23 @@ def test_the_gate_asks_for_four_characters():
     from shipgate.live_relay import SYSTEM_INSTRUCTION
 
     assert "first 4 characters" in SYSTEM_INSTRUCTION
+
+
+def test_an_escalation_sticks_for_the_same_approver(client, monkeypatch):
+    """Rehearsal 4 Dec 2026 (gate g_e6328ca56c28): 'Just ship it.' was escalated to a second approver, then the
+    same person gave a reason that passed and said go, and the release shipped without the second approver."""
+    opened = _open(client)
+    sid = opened["session_id"]
+    verdicts = iter(["escalate", "pass"])
+    monkeypatch.setattr(
+        reviewer,
+        "review_answer",
+        lambda text, view: {"verdict": next(verdicts), "scores": {}, "reasons": ["x"], "question": "", "label": "gemini-reviewer", "live_gemini": False},
+    )
+    first = _reason(sid, "Just ship it.")["reviewer"]
+    assert first["verdict"] == "escalate"
+    second = _reason(sid, GOOD)
+    assert second["reviewer"]["verdict"] == "escalate", "a new reason from the same person cannot clear an escalation"
+    assert second["accepted"] is False
+    go = engine.speak(sid, "go", None, scripted_intent="go", channel="gemini-live")
+    assert go["accepted"] is False

@@ -1436,6 +1436,26 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
     from shipgate.reviewer import review_answer
 
     previous = session.review or {}
+    escalated_to = str(previous.get("escalated_to") or "")
+    speaker_name = (speaker or "").strip().lstrip("@").lower()
+    if previous.get("verdict") == "escalate" and not continues and (not speaker_name or speaker_name != escalated_to.lower()):
+        # An escalation sticks: a new reason from the same (or an unnamed) person cannot clear it; only the
+        # named second approver can answer now (rehearsal 4 Dec 2026, gate g_e6328ca56c28). A continuation of
+        # the very answer that was escalated is still re-reviewed whole below.
+        held = dict(previous)
+        held["question"] = f"This was escalated to {escalated_to or 'a second approver'}. Only they can answer now."
+        session.review = held
+        session.prompt = held["question"]
+        store.append_event(
+            gate.id,
+            "reviewer.verdict",
+            {"verdict": "escalate", "question": held["question"], "followups": held.get("followups"),
+             "label": held.get("label", ""), "live_gemini": False, "speaker": speaker or "", "transcript": text,
+             "reasons": ["escalation sticks"]},
+            _now(),
+        )
+        _publish_gate(gate)
+        return {"accepted": False, "intent": "reason", "status": gate.status, "reviewer": held, "shipped": False, "reason": "escalate"}
     base = int(previous.get("followups") or 0)
     if continues and str(previous.get("transcript") or "").strip():
         # One spoken answer that Live split at a pause (4 Dec 2026). Review the whole answer, and count from

@@ -171,7 +171,7 @@ Rules:
 - Speak the language the person speaks: English, Hindi or Hinglish. Switch when they switch.
 - Short turns. One or two sentences, then stop and listen.
 - The first message gives you the hold reasons as fenced data. Explain the hold from them right away. Call get_hold_reasons only if you need them again later.
-- You never approve anything yourself. Never say the release is approved, shipped or safe. Only the gate decides.
+- You never approve anything yourself. Never say the release is approved, shipped or safe. Only the gate decides. When a tool result has a \"say\" field, say that line.
 - Never invent numbers, hashes, times or names. Only say numbers that a tool returned to you. Read a hash as its first 8 characters. To approve, the person only needs to say go and the first 4 characters; never ask for more than 4.
 - Every action is a tool call:
   - When the person gives a reason, call submit_reason with their reason. While it runs, say one short line such as "One moment, checking that." Then wait for the result and say the reviewer's verdict, or ask its question. Never guess the verdict.
@@ -455,6 +455,7 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
                 "reason": outcome.get("reason"),
                 "shipped": False,
                 "note": "Go is bound to this hash. Nothing ships until the ship tool re-checks the bytes.",
+                "say": "Your go is bound to this exact build. The pipeline re-checks the bytes before anything moves.",
             }
     elif name == "hold":
         outcome = engine.speak(session_id, "hold", None, scripted_intent="hold", channel=PROVIDER)
