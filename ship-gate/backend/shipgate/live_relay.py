@@ -302,6 +302,20 @@ def continue_window_s() -> float:
     return _number("SHIPGATE_LIVE_CONTINUE_S", 6)
 
 
+def followup_nudge_s() -> float:
+    """Seconds of model silence after a refused or follow-up reason result before the relay nudges it.
+
+    On 4 Dec 2026 (gate g_09a5a31fb19d) the model said nothing for 30 s and more after two follow-up results,
+    so the person never heard the reviewer's question. SHIPGATE_LIVE_FOLLOWUP_NUDGE_S (default 4)."""
+    return _number("SHIPGATE_LIVE_FOLLOWUP_NUDGE_S", 4)
+
+
+FOLLOWUP_NUDGE = (
+    "The reviewer did not accept the reason yet and the person has not heard why. Say the reviewer's "
+    "question from the fenced gate data below out loud now, in one or two short sentences, then listen."
+)
+
+
 def _client_factory():
     from google import genai
 
@@ -584,6 +598,9 @@ class LiveRelay:
         self.reason_sent_at: float | None = None  # when the last submit_reason result went to the model
         self.gate_spoke_at: float | None = None  # last gate audio or speech text
         self.speech_carry: tuple[float, str] | None = None  # end of speech still waiting for gate audio
+        self.answered_at: float | None = None  # end of the last finished, uninterrupted turn where the gate spoke
+        self.gate_audio_at: float | None = None  # last gate audio frame
+        self.nudge_task = None  # follow-up watchdog for the last reason result
         self.send_lock = asyncio.Lock()
         self.tool_lock = asyncio.Lock()
         self.tool_tasks: set = set()
@@ -696,6 +713,8 @@ class LiveRelay:
         done, pending = await asyncio.wait({phone, model}, timeout=self.allotted, return_when=asyncio.FIRST_COMPLETED)
         # Tool tasks end with the session: nothing is sent on a closed socket afterwards.
         pending = set(pending) | set(self.tool_tasks)
+        if self.nudge_task is not None:
+            pending.add(self.nudge_task)
         for task in pending:
             task.cancel()
         for task in pending:
@@ -782,7 +801,9 @@ class LiveRelay:
         tool_call = getattr(message, "tool_call", None)
         if tool_call is not None and getattr(tool_call, "function_calls", None):
             # Run tools in their own task so audio keeps flowing both ways while the reviewer works.
-            task = asyncio.create_task(self._tools(tool_call.function_calls))
+            # Words heard before this mark were answered by the gate. Taken now, so a short gate line said
+            # while this call runs ("One moment") does not swallow the reason itself.
+            task = asyncio.create_task(self._tools(tool_call.function_calls, self.answered_at))
             self.tool_tasks.add(task)
             task.add_done_callback(self._tool_done)
         meta = getattr(message, "usage_metadata", None)
@@ -827,6 +848,7 @@ class LiveRelay:
             if isinstance(data, str):
                 data = base64.b64decode(data)
             self.gate_spoke_at = time.monotonic()
+            self.gate_audio_at = self.gate_spoke_at
             if self.turn.first_audio_out is None:
                 self.turn.first_audio_out = self.gate_spoke_at
             self.turn.audio_out_bytes += len(data)
@@ -887,7 +909,10 @@ class LiveRelay:
 
     def _prefetch_review(self) -> None:
         """Start the reviewer on the person's final transcript (see reviewer.prefetch_review). Never raises."""
-        text = " ".join(self.heard).strip()
+        # Same words the reviewer will get: answered words (before the gate's last spoken turn) are left out.
+        mark = self.answered_at
+        fresh = self.heard if mark is None else [t for t, at in zip(self.heard, self.heard_at) if at >= mark]
+        text = " ".join(fresh).strip()
         if len(text.split()) < 6 or _said_go(text):
             return
         gate = self._gate()
@@ -900,20 +925,44 @@ class LiveRelay:
         except Exception as exc:  # noqa: BLE001 - a prefetch is only a speed-up
             log.warning("review prefetch skipped: %s", type(exc).__name__)
 
-    async def _tools(self, calls) -> None:
+    async def _tools(self, calls, answered_at: float | None = None) -> None:
         async with self.tool_lock:
-            await self._tools_locked(calls)
+            await self._tools_locked(calls, answered_at)
 
-    async def _tools_locked(self, calls) -> None:
+    def _drop_answered(self, answered_at: float | None) -> None:
+        """Drop words heard before the gate's last finished spoken turn: the gate already answered them.
+
+        4 Dec 2026 (gate g_09a5a31fb19d): "Just ship it." got a spoken reply and no tool call, then stayed in
+        the buffer and was glued onto the next reason. heard_at only grows, so the answered words are a prefix."""
+        if answered_at is None:
+            return
+        if self.reason_sent_at is not None and answered_at <= self.reason_sent_at:
+            # The gate's turn ended while the last reason was with the reviewer ("One moment"). Words heard
+            # since are the rest of that answer or a new one; the continuation rule decides, not this.
+            return
+        count = 0
+        while count < len(self.heard_at) and self.heard_at[count] < answered_at:
+            count += 1
+        if not count:
+            return
+        dropped = " ".join(self.heard[:count]).strip()
+        self.heard = self.heard[count:]
+        self.heard_at = self.heard_at[count:]
+        self._audit("live.reason_trimmed", {"session_id": self.session_id, "dropped": dropped})
+
+    async def _tools_locked(self, calls, answered_at: float | None = None) -> None:
         responses = []
         names = [str(getattr(call, "name", "") or "") for call in calls]
         if "submit_reason" in names and self.heard:
             # Take the trailing clause of the same answer too (4 Dec 2026).
             await self._settle()
+        if "submit_reason" in names:
+            self._drop_answered(answered_at)
+        continues = "submit_reason" in names and self._continues()
         # Words heard while the reviewer runs belong to the next turn; only this prefix is consumed.
         consumed = len(self.heard)
         heard = " ".join(self.heard)
-        continues = "submit_reason" in names and self._continues()
+        followup: dict | None = None
         for call in calls:
             name = str(getattr(call, "name", "") or "")
             args = dict(getattr(call, "args", None) or {})
@@ -940,12 +989,42 @@ class LiveRelay:
             if _behavior(name) == "NON_BLOCKING":
                 response["scheduling"] = "WHEN_IDLE"
             responses.append(response)
+            if name == "submit_reason":
+                followup = None if result.get("accepted") else result
             await self.send_json({"type": "tool", "name": name, "accepted": bool(result.get("accepted")), "reason": result.get("reason")})
         await self.live.send_tool_response(function_responses=responses)
         if "submit_reason" in names:
             self.reason_sent_at = time.monotonic()
+            self._arm_nudge(followup, self.reason_sent_at)
         elif "say_go" in names:
             self.reason_sent_at = None
+
+    def _arm_nudge(self, result: dict | None, sent_at: float) -> None:
+        """One watchdog per reason result that was not accepted. A newer result replaces it."""
+        if self.nudge_task is not None and not self.nudge_task.done():
+            self.nudge_task.cancel()
+        self.nudge_task = None
+        if result is not None:
+            self.nudge_task = asyncio.create_task(self._nudge_after(result, sent_at))
+
+    async def _nudge_after(self, result: dict, sent_at: float) -> None:
+        """If no gate audio and no speech from the person follow the result, ask the model to say the question.
+
+        The responses keep scheduling WHEN_IDLE (google-genai FunctionResponseScheduling: add to context and
+        prompt output without interrupting). INTERRUPT would cut the gate mid-sentence, and there is no
+        evidence it would have ended the silence; this watchdog covers that case either way."""
+        await asyncio.sleep(followup_nudge_s())
+        if self.gate_audio_at is not None and self.gate_audio_at >= sent_at:
+            return
+        if (self.last_heard_at is not None and self.last_heard_at >= sent_at) or (
+            self.turn.last_voiced_in is not None and self.turn.last_voiced_in >= sent_at
+        ):
+            return
+        question = str(result.get("question") or "") or str(result.get("reason") or "") or "Ask the person for the reason again."
+        data = {"verdict": result.get("verdict"), "question": question}
+        text = FOLLOWUP_NUDGE + "\n" + json.dumps(fenced(data, self.nonce), ensure_ascii=False)
+        self._audit("live.followup_nudged", {"session_id": self.session_id, "question": question, "after_s": followup_nudge_s()})
+        await self.live.send_client_content(turns={"role": "user", "parts": [{"text": text}]}, turn_complete=True)
 
     def _usage(self, meta) -> None:
         delta = usage_from(meta)
@@ -987,6 +1066,10 @@ class LiveRelay:
     def _finish_turn(self) -> None:
         turn = self.turn
         self.turn = _Turn()
+        if (turn.gate or turn.audio_out_bytes) and not turn.interrupted:
+            # The gate finished a spoken turn: what the person said before it is answered. A turn the person
+            # cut off (barge-in) answers nothing, so their words stay.
+            self.answered_at = time.monotonic()
         self.meter.mark_prompt_end()
         latency_ms, source = self._turn_latency(turn)
         audio_in_s = round(turn.audio_in_bytes / IN_BYTES_PER_S, 3)

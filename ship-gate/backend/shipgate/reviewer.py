@@ -209,6 +209,20 @@ def _risk_lines(gate_like: dict) -> list[str]:
     return lines
 
 
+def followup_question(gate_like: dict) -> str:
+    """What the follow-up asks: the flagged risks by plain name when there are any, else the change itself."""
+    names = []
+    for item in gate_like.get("findings") or []:
+        if str(item.get("detail") or "").lower() in PROCESS_CHECKS:
+            continue
+        name = _plain_name(item)
+        if name not in names:
+            names.append(name)
+    if not names:
+        return "Say the concrete change again."
+    return "Say why you need it, and speak to " + " and ".join(names[:3]) + "."
+
+
 def parse_verdict(reply: str) -> str:
     """One word in, one verdict out. Anything else is a follow-up (fail closed)."""
     word = str(reply or "").strip().lower().strip(" .!\"'`*")
@@ -271,7 +285,7 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
         "verdict": verdict,
         "scores": {},
         "reasons": ["vertex reviewer"],
-        "question": "" if verdict == "pass" else "Say the concrete change again.",
+        "question": "" if verdict == "pass" else followup_question(gate_like),
         "label": "gemini-reviewer",
         "live_gemini": False,
         "followups": 0,
