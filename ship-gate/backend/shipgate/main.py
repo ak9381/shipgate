@@ -727,6 +727,24 @@ def voice_stop_speaking(session_id: str) -> dict:
     return result
 
 
+@app.post("/api/v1/voice/{session_id}/interrupted")
+def voice_interrupted(session_id: str, body: dict | None = None) -> dict:
+    """The phone lost the call to something else (page hidden, socket dropped). Audit only; silence still holds."""
+    result = engine.call_interrupted(session_id, str((body or {}).get("source") or "phone")[:40])
+    if result is None:
+        raise HTTPException(status_code=404, detail="unknown session")
+    return result
+
+
+@app.post("/api/v1/voice/{session_id}/resume")
+def voice_resume(session_id: str):
+    """Continue an interrupted call on the same session. 409 when it cannot be continued; nothing ships either way."""
+    result = engine.resume_call(session_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="unknown session")
+    return JSONResponse(status_code=200 if result.get("ok") else 409, content=result)
+
+
 @app.post("/api/v1/voice/{session_id}/silence")
 def silence(session_id: str) -> dict:
     result = engine.silence_transition(session_id, source="explicit")

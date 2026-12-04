@@ -160,6 +160,14 @@ def transcript(events: list[dict], digest: str = "") -> list[dict]:
         if not live and kind == "voice.why" and str(body.get("text") or "").strip():
             items.append(_item(event, "line", _clip(body.get("text")), who="you", label="You"))
             continue
+        if kind in {"call.interrupted", "call.resumed"}:
+            # Not part of a model turn: it marks the moment. Tool chips still waiting for their turn go first.
+            items.extend(pending)
+            pending = []
+            text, tone = ("Interrupted", "ochre") if kind == "call.interrupted" else ("Back on the call", "neutral")
+            items.append(_item(event, "chip", text, tone))
+            last_chip = text
+            continue
         for chip in _chips(event, digest):
             if chip["text"] == last_chip and chip["text"].startswith("Silence"):
                 continue
@@ -227,7 +235,10 @@ def _outcome(gate, events: list[dict]) -> tuple[str, dict | None]:
         return "bound", go
     if verdict is not None and (verdict.get("payload") or {}).get("verdict") == "escalate":
         return "escalated", verdict
-    held = _last(events, lambda e: (e.get("kind") == "voice.decision" and (e.get("payload") or {}).get("intent") == "hold" and (e.get("payload") or {}).get("accepted") is True) or e.get("kind") in {"voice.silence", "tool.rollback"})
+    # A silence hold before the person pressed Continue does not end the call: only what came after counts.
+    resumed_at = max((i for i, e in enumerate(events) if e.get("kind") == "call.resumed"), default=-1)
+    after = events[resumed_at + 1 :]
+    held = _last(after, lambda e: (e.get("kind") == "voice.decision" and (e.get("payload") or {}).get("intent") == "hold" and (e.get("payload") or {}).get("accepted") is True) or e.get("kind") in {"voice.silence", "tool.rollback"})
     if held is not None or session_closed:
         return "held", held or (events[-1] if events else None)
     return "open", None

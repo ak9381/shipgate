@@ -88,6 +88,8 @@ const COPY = {
     readbackHeld: "Held. That is not this build. Nothing ships.",
     readbackSkip: "Skipped. The server checks the hash anyway.",
     readbackMatched: "Matched.",
+    interrupted: "Nothing shipped. Pick up where you left off.",
+    interruptedHeld: "Held by silence. Nothing shipped. Continue to pick up where you left off.",
   },
   hi: {
     passed: "Reason pass. Ab go bolo.",
@@ -142,6 +144,8 @@ const state = {
   reasonSent: false,
   endKind: "", // "silence" | "hold" | "stop" | "saved" | "closed" | "error" | "blocked" | "stopped" | "paused" | "rolled_back"
   resumable: false, // held by the person: the session stays open, saying go again continues. Never rings.
+  interrupted: false, // something else took the phone mid-call (another call, the app sent away). Continue reopens it.
+  interruptedHeld: false, // and the server's silence rule held the gate meanwhile
   toolBusy: false, // this page's own ship or widen call is in flight: it settles the screen itself
   rolloutTalk: false, // a call opened again on the bound session while the rollout is live, to widen or roll back
   remaining: null,
@@ -484,7 +488,7 @@ function renderEnded() {
 
 // One label per way a call closes, the same on an open phone and a freshly loaded one (QA round 3).
 function endedLabel() {
-  if (state.resumable) return "On hold";
+  if (state.resumable) return state.interrupted ? "Call interrupted" : "On hold";
   switch (state.endKind) {
     case "hold_expired": return "Hold timed out";
     case "unanswered": return "Not answered";
@@ -529,7 +533,7 @@ function renderTimer() {
   let text = "";
   const t = performance.now();
   if (state.gate) {
-    if (state.resumable) text = "on hold";
+    if (state.resumable) text = state.interrupted ? "interrupted" : "on hold";
     else if (ENDED.includes(state.phase) && state.phase !== "bound") {
       text = state.callStart && !timedOut() ? `${mmss(((state.callEnd || t) - state.callStart) / 1000)} ended` : "ended";
     } else if (state.callStart) text = `${mmss((t - state.callStart) / 1000)} on call`;
@@ -680,6 +684,9 @@ function phoneView() {
     case "refused": return { step: 6, end: true, bad: true, h: "Nothing shipped.", now: state.refusedNow || "The build changed after your yes.", next: "The desk starts a new one." };
     case "held":
     case "closed":
+      if (state.resumable && state.interrupted) {
+        return { step: state.stepMax || 4, end: true, h: "Call interrupted.", now: state.interruptedHeld ? "Held by silence. Nothing shipped." : "Nothing shipped.", next: "Pick up where you left off." };
+      }
       if (state.resumable) {
         return { step: state.stepMax || 4, end: true, h: "On hold.", now: "Nothing ships.", next: state.reviewerPassed ? "Say go to continue." : "Say why, then go, to continue." };
       }
@@ -1091,7 +1098,8 @@ const SUM_TONE = { bound: "sage", held: "ochre", escalated: "clay", blocked: "cl
 
 function renderSummary() {
   const sum = state.tx.summary;
-  const on = Boolean(sum && sum.ended && state.gate && sum.gate_id === state.gate.id) && ENDED.includes(state.phase);
+  // An interrupted call is not over, even if silence held it meanwhile: no end-of-call summary until it ends.
+  const on = Boolean(sum && sum.ended && state.gate && sum.gate_id === state.gate.id) && ENDED.includes(state.phase) && !state.interrupted;
   el.summary.hidden = !on;
   el.app.dataset.sum = on ? "on" : "off";
   if (!on) return;
@@ -1549,8 +1557,124 @@ function releaseWake() {
   if (w) w.release().catch(() => {});
 }
 document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") { interruptCall("page_hidden"); return; }
   if (document.visibilityState === "visible" && state.callStart && !state.callEnd && OPEN_PHASES.includes(state.phase)) holdWake();
+  if (document.visibilityState === "visible" && state.interrupted) backFromInterruption();
 });
+window.addEventListener("pageshow", () => { if (state.interrupted) backFromInterruption(); });
+
+/* ---------- interrupted calls ----------
+   An incoming phone call (or anything else) takes the screen mid-call. The page is about to be suspended, so the
+   call cannot go on. Mark it interrupted, not ended: mic and playback stop, the session is kept, and the person
+   gets "Continue" when they come back. The server's silence rule is untouched: if they stay away, it holds. */
+
+// A decision is open on this page: answered, not final, not bound, not a stop's "why" or a widen call.
+function interruptible() {
+  if (!state.sessionId || !state.callStart || state.interrupted || state.rolloutTalk || asking()) return false;
+  // Not while ringing (nothing answered yet), during a readback (the go was heard) or while a reason is being
+  // checked over HTTP (its answer settles the screen).
+  if (!OPEN_PHASES.includes(state.phase) || state.phase === "paged" || state.phase === "readback") return false;
+  const sess = state.session || {};
+  if (sess.state && sess.state !== "awaiting_decision") return false;
+  if (sess.alert_reason === "health_spike") return false;
+  const st = (state.gate && state.gate.status) || "";
+  return !st || ["awaiting", "held"].includes(st);
+}
+
+function interruptCall(source) {
+  if (!interruptible()) return false;
+  const sid = state.sessionId;
+  state.interrupted = true;
+  state.interruptedHeld = false;
+  if (state.mode === "live") endLive("interrupted", { dropped: true });
+  stopListening();
+  cancelSpeech();
+  setRemaining(null);
+  state.endKind = "interrupted";
+  setPhase("held", { resumable: true });
+  flapFromGate();
+  setGateLine(copy("interrupted"));
+  // Audit only. keepalive lets it leave a page that is being suspended. A lost one changes nothing.
+  try {
+    fetch(`/api/v1/voice/${sid}/interrupted`, {
+      method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ source }),
+    }).catch(() => {});
+  } catch { /* ignore */ }
+  return true;
+}
+
+// Back on the page: read the gate again. applySession shows whether silence held it meanwhile.
+function backFromInterruption() {
+  refreshGate();
+}
+
+// The server closed the interrupted session. Silence on a still-held gate can be continued; anything else is final.
+function interruptedClosed(s) {
+  if (s.can_continue && closeKind(s.prompt) === "silence") {
+    if (!state.interruptedHeld) {
+      state.interruptedHeld = true;
+      setPhase("held", { resumable: true });
+      flapFromGate();
+      setGateLine(copy("interruptedHeld"));
+    }
+    return;
+  }
+  state.interrupted = false;
+  state.interruptedHeld = false;
+  const kind = closeKind(s.prompt);
+  state.endKind = kind === "closed" ? "closed" : kind;
+  setPhase("held", { resumable: false });
+  flapFromGate();
+  setGateLine(endLine());
+}
+
+// Continue: reopen the same session on the server first, then the voice. The gate's first line comes from the
+// server, so it says the reviewer state ("Your reason was accepted. To approve, say: Go.") and any silence hold.
+async function continueCall() {
+  const sid = state.sessionId;
+  setPhase("connecting");
+  let r;
+  try { r = await api(`/api/v1/voice/${sid}/resume`, { method: "POST" }); } catch { r = { ok: false, body: null }; }
+  if (sid !== state.sessionId) return;
+  const body = r.body || {};
+  if (!r.ok || !body.ok) {
+    state.interrupted = false;
+    state.interruptedHeld = false;
+    state.endKind = r.status === 409 ? "closed" : "error";
+    setPhase("held", { resumable: false });
+    flapFromGate();
+    setGateLine(r.status === 409 ? `Can't continue: ${String(body.reason || "the call is over")}. Nothing shipped.` : shortWhy());
+    if (r.status !== 409) toast("Gate unreachable. Nothing ships.", "red");
+    refreshGate();
+    return;
+  }
+  state.interrupted = false;
+  state.interruptedHeld = false;
+  state.endKind = "";
+  state.liveFailed = false; // the drop was the interruption, not Live failing: try Live again
+  state.silenceSent = false;
+  state.reviewerPassed = body.reviewer === "pass";
+  if (state.reviewerPassed) state.review = "passed";
+  state.session = { ...(state.session || {}), state: "awaiting_decision", interrupted: false, can_continue: false };
+  state.lastSessionState = "awaiting_decision";
+  if (typeof body.silence_remaining_s === "number") setRemaining(body.silence_remaining_s);
+  const say = String(body.say || "");
+  if (liveWanted()) { setGateLine(say); startLive(); return; }
+  speakThenListen(say);
+  if (Recognition) unlockMic();
+}
+
+// Opened (or reloaded) on a call that was interrupted: show Continue, never ring.
+function showInterrupted(sess) {
+  state.interrupted = true;
+  state.interruptedHeld = sess.state === "closed";
+  state.endKind = "interrupted";
+  state.ringAt = 0;
+  if (!state.callStart) state.callStart = performance.now();
+  setPhase("held", { resumable: true });
+  flapFromGate();
+  setGateLine(copy(state.interruptedHeld ? "interruptedHeld" : "interrupted"));
+}
 
 /* ---------- device marks (sent, never displayed) ---------- */
 
@@ -2625,6 +2749,9 @@ function openLiveSocket(sid) {
   ws.onclose = () => {
     if (live.ws !== ws) return;
     live.ws = null;
+    // Dropped under an open decision (the page was suspended, the network went): an interrupted call, not a
+    // reason to give up on Live. Continue reopens it on the same session.
+    if (interruptible()) { interruptCall("live_disconnect"); return; }
     if (OPEN_PHASES.includes(state.phase)) fallbackToBrowser("Gemini Live dropped. Still held.");
     else teardownAudio();
   };
@@ -2927,12 +3054,13 @@ function teardownAudio() {
 }
 
 // Close the Live session. The honesty line still says Gemini Live ran: that conversation was Gemini.
-function endLive(why = "end") {
+// opts.dropped: close without "end", so the server records an interruption, not a finished call.
+function endLive(why = "end", { dropped = false } = {}) {
   const ws = live.ws;
   live.ws = null;
   live.ready = false;
   if (ws) {
-    try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "end" })); } catch { /* ignore */ }
+    try { if (!dropped && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "end" })); } catch { /* ignore */ }
     try { ws.close(1000, String(why).slice(0, 60)); } catch { /* ignore */ }
   }
   teardownAudio();
@@ -3059,6 +3187,10 @@ function applySession(s) {
     buzz([60, 60, 140]);
     toast("Held. The readback did not match twice.", "red");
     speakThenListen(copy("readbackHeld"), { listen: false });
+    return;
+  }
+  if (s.state === "closed" && state.resumable && state.interrupted) {
+    interruptedClosed(s);
     return;
   }
   if (s.state === "closed" && state.resumable) {
@@ -3273,6 +3405,8 @@ function lockOn(g) {
   state.review = state.reviewerPassed ? "passed" : rv === "escalate" ? "escalated" : rv ? "asks" : "";
   state.reasonSent = Boolean(rv);
   state.endKind = "";
+  state.interrupted = false;
+  state.interruptedHeld = false;
   state.toolBusy = false;
   state.callStart = 0;
   state.callEnd = 0;
@@ -3306,6 +3440,12 @@ function lockOn(g) {
   renderKbd();
   openSocket();
   if (personHeld(g)) { showOnHold(); renderHeader(); return; }
+  const gs = g.session || {};
+  if (gs.interrupted && (gs.state === "awaiting_decision" || gs.can_continue) && !SETTLED_STATUS.has(g.status)) {
+    showInterrupted(gs);
+    renderHeader();
+    return;
+  }
   setPhase("paged");
   renderHeader();
   setGateLine((asking() && promptText()) || plainLine(g) || promptText() || "A release is held for you.");
@@ -3342,7 +3482,7 @@ function goIdle() {
   closeSheet();
   Object.assign(state, {
     gate: null, gateId: "", sessionId: "", session: null, boundSha: "", reviewerPassed: false, review: "",
-    reasonSent: false, certBand: "", endKind: "", callStart: 0, callEnd: 0,
+    reasonSent: false, certBand: "", endKind: "", interrupted: false, interruptedHeld: false, callStart: 0, callEnd: 0,
     ringAt: 0, listened: false, stepMax: 0, lastTag: "", refusedNow: "", rb: null, waitVerdict: false, notFound: false, openedEnded: false,
     outcome: { readback: "", log: "", cost: "" },
   });
@@ -3497,6 +3637,14 @@ async function unlockMic() {
 
 el.primary.addEventListener("click", async () => {
   if (canTalkRollout()) { startRolloutTalk(); return; }
+  if (state.resumable && state.interrupted) {
+    state.unlocked = true;
+    if (!state.callStart) state.callStart = performance.now();
+    state.callEnd = 0;
+    holdWake();
+    continueCall();
+    return;
+  }
   if (state.resumable) {
     // Pick the call up again: open the mic. The gate does not repeat why, and nothing ships until a go binds.
     state.unlocked = true;

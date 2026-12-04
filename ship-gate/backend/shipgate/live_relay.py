@@ -232,6 +232,12 @@ KICKOFF = (
 )
 
 
+RESUME_KICKOFF = (
+    "The person was called away mid-call (another phone call or app) and pressed Continue. This is the same "
+    "call on the same release. Do not repeat the hold reasons."
+)
+
+
 ROLLOUT_KICKOFF = (
     "The phone opened this call again while the rollout is live. The go was already given and bound. The "
     "rollout state is below as fenced gate data. In two short sentences say the percent and whether it is "
@@ -298,6 +304,19 @@ def kickoff_text(gate, session, nonce: str) -> str:
         return ALERT_KICKOFF + "\n" + json.dumps(fenced(_rollout_state(gate), nonce), ensure_ascii=False)
     if _rollout_call(gate, session):
         return ROLLOUT_KICKOFF + "\n" + json.dumps(fenced(_rollout_state(gate), nonce), ensure_ascii=False)
+    resumed = getattr(session, "resumed", None) or {}
+    if resumed:
+        from shipgate.engine import continue_line
+
+        held = bool(resumed.get("held_by_silence"))
+        line = continue_line(gate, session, held)
+        data = {**_hold_reasons(gate, session), "resumed": True, "held_by_silence": held}
+        ask = (
+            " Then stop and listen for go."
+            if (session.review or {}).get("verdict") == "pass"
+            else " Then, if reviewer_question in the data is not empty, ask it in one short sentence; then listen."
+        )
+        return f'{RESUME_KICKOFF} Say this line first, word for word: "{line}"{ask}\n' + json.dumps(fenced(data, nonce), ensure_ascii=False)
     return KICKOFF + "\n" + json.dumps(fenced(_hold_reasons(gate, session), nonce), ensure_ascii=False)
 
 
@@ -814,7 +833,10 @@ class LiveRelay:
                 self._audit("live.opened", {"session_id": self.session_id, "real": self.real, "voice": live_voice(), "language": live_language()})
                 await self.send_json({"type": "ready", "model": live_model(), "voice": live_voice(), "in_rate": 16000, "out_rate": 24000})
                 if hasattr(live, "send_client_content"):
-                    opening = kickoff_text(self._gate(), store.get_session(self.session_id), self.nonce)
+                    current = store.get_session(self.session_id)
+                    opening = kickoff_text(self._gate(), current, self.nonce)
+                    if current is not None:
+                        current.resumed = {}  # a Continue's opening is said once
                     await live.send_client_content(turns={"role": "user", "parts": [{"text": opening}]}, turn_complete=True)
                 reason = await self._pump()
         except PaidCallsDisabled as exc:
@@ -832,6 +854,15 @@ class LiveRelay:
             except Exception:  # noqa: BLE001 - phone already gone
                 pass
         finally:
+            if reason == "disconnect":
+                # The phone went away without ending the call (an incoming call, the app sent away). Audit it;
+                # nothing else changes and the silence rule still holds the gate.
+                try:
+                    from shipgate.engine import call_interrupted
+
+                    call_interrupted(self.session_id, "live_disconnect")
+                except Exception as exc:  # noqa: BLE001 - audit only
+                    log.warning("interrupt not recorded: %s", type(exc).__name__)
             _STATE["active"].discard(self.session_id)
             release_seconds(self.allotted, time.monotonic() - self.started_at)
             gate = self._gate()

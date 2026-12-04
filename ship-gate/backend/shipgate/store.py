@@ -90,6 +90,10 @@ class Session:
     # Wrong digest readbacks after a go (SHIPGATE_READBACK=1). The second one closes the session to held.
     readback_misses: int = 0
     readback_ok: bool = False
+    # Something else on the phone cut the call (an incoming call, the app sent away). Cleared on Continue.
+    interrupted: bool = False
+    # Set by Continue for the next Live kickoff: {"held_by_silence": bool}. The relay uses it once.
+    resumed: dict = field(default_factory=dict)
 
 
 class Store:

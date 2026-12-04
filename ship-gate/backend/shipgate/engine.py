@@ -125,6 +125,8 @@ def _public_session(session: Session | None, provider_label: str = "fake-LLM", l
         "live_gemini": live,
         "prompt_short": short_prompt(session.prompt),
         "silence_pending": bool(getattr(session, "silence_pending", False)),
+        "interrupted": bool(getattr(session, "interrupted", False)),
+        "can_continue": bool(getattr(session, "interrupted", False)) and _continue_refusal(session) is None,
     }
 
 
@@ -1998,6 +2000,125 @@ def activity(session_id: str, kind: str) -> dict | None:
     if session.deadline is not None and session.state not in {"closed"}:
         session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
     return {"ok": True, "kind": kind, "silence_remaining_s": round(session.deadline - time.monotonic(), 1) if session.deadline else None}
+
+
+# Interrupted calls (4 Dec 2026, seen twice on an Android phone): an incoming cellular call took the screen,
+# the page was suspended, the Live socket dropped and the silence timer held the gate about 40 s later. Safe,
+# but the person came back to a dead call. The silence rule is unchanged: an interrupted call still holds on
+# silence and nothing ships. What changes: the person can Continue on the same session. If silence held the
+# gate while they were away, and the gate is still only held (never a final state), Continue reopens it. The
+# reviewer must still pass and the go still binds to the digest. A plain silence, with nobody called away,
+# stays closed as before.
+SILENCE_RESUME_SOURCES = {"timeout", "explicit"}
+
+
+def _held_by_silence(gate: Gate, session: Session) -> bool:
+    """The session was closed by the silence rule (not a ring timeout, a readback or a hold) and the gate is held."""
+    if session.state != "closed" or gate.status != "held":
+        return False
+    for event in reversed(store.events_for(gate.id)):
+        kind = event.get("kind")
+        body = event.get("payload") or {}
+        if kind == "voice.silence":
+            return body.get("effect") == "held" and body.get("source") in SILENCE_RESUME_SOURCES
+        if kind in {"call.resumed", "tool.rollback", "voice.barge_in"}:
+            return False
+        if kind == "voice.decision" and body.get("accepted") is True:
+            return False  # refused words said on the closed call do not count
+    return False
+
+
+def _continue_refusal(session: Session) -> str | None:
+    """Why this session cannot be continued, or None. Never changes anything."""
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return "unknown gate"
+    if gate.status in FINAL_STATES:
+        return f"gate is {gate.status}; {FINAL_REASON}"
+    if gate.status not in {"awaiting", "held"}:
+        return f"gate is {gate.status}"
+    if session.alert_reason == "health_spike":
+        return "a rollout alert has its own call"
+    if session.state == "awaiting_decision":
+        return None
+    if session.state == "closed" and getattr(session, "interrupted", False) and _held_by_silence(gate, session):
+        return None
+    if session.state == "bound":
+        return "the go is already bound"
+    return "this session is closed"
+
+
+def continue_line(gate: Gate, session: Session, held_by_silence: bool) -> str:
+    """What the gate says first when the person comes back. Server words, never the model's."""
+    from shipgate.live_relay import go_prompt
+
+    head = "Held by silence while you were away. Nothing shipped." if held_by_silence else "Nothing shipped."
+    if (session.review or {}).get("verdict") == "pass":
+        return f"{head} Your reason was accepted. {go_prompt(gate.announced_sha256 or '')}"
+    return f"{head} Say why you need it."
+
+
+def call_interrupted(session_id: str, source: str) -> dict | None:
+    """Something else took the phone mid-call. Audit it once. Nothing else moves: silence still holds."""
+    session = store.get_session(session_id)
+    if session is None:
+        return None
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return None
+    with gate_lock(gate.id):
+        if session.state != "awaiting_decision" or gate.status in FINAL_STATES or session.interrupted:
+            return {"ok": True, "recorded": False, "state": session.state, "status": gate.status}
+        session.interrupted = True
+        store.append_event(gate.id, "call.interrupted", {"session_id": session.id, "source": str(source or "")[:40]}, _now())
+        _publish_gate(gate)
+        return {"ok": True, "recorded": True, "state": session.state, "status": gate.status}
+
+
+def resume_call(session_id: str) -> dict | None:
+    """Continue an interrupted call on the same session. Reopens a silence hold of a non-final gate only."""
+    from shipgate.config import silence_seconds
+
+    session = store.get_session(session_id)
+    if session is None:
+        return None
+    gate = store.get_gate(session.gate_id)
+    if gate is None:
+        return None
+    with gate_lock(gate.id):
+        refusal = _continue_refusal(session)
+        if refusal:
+            store.append_event(gate.id, "call.resume_refused", {"session_id": session.id, "reason": refusal}, _now())
+            return {"ok": False, "reason": refusal, "status": gate.status, "state": session.state, "shipped": False}
+        held = session.state == "closed"
+        was_interrupted = session.interrupted
+        now = time.monotonic()
+        if held:
+            session.state = "awaiting_decision"
+            session.silence_consumed = False
+            session.silence_pending = False
+            session.deadline = now + silence_seconds()
+        elif session.deadline is not None:
+            session.deadline = max(session.deadline, now + silence_seconds())
+        session.interrupted = False
+        session.resumed = {"held_by_silence": held}
+        line = continue_line(gate, session, held)
+        if held:
+            session.prompt = line
+        store.touch(session)
+        if was_interrupted:
+            store.append_event(gate.id, "call.resumed", {"session_id": session.id, "after": "silence" if held else "interruption"}, _now())
+        _publish_gate(gate)
+        return {
+            "ok": True,
+            "held_by_silence": held,
+            "reviewer": (session.review or {}).get("verdict") or "not yet",
+            "say": line,
+            "status": gate.status,
+            "state": session.state,
+            "shipped": False,
+            "silence_remaining_s": _public_session(session)["silence_remaining_s"],
+        }
 
 
 def prompt_spoken(session_id: str) -> dict:
