@@ -124,8 +124,8 @@ class UtteranceIn(BaseModel):
 
 
 class HealthIn(BaseModel):
-    error_rate: float
-    baseline_error_rate: float = 0.01
+    error_rate: float = Field(ge=0, le=1, allow_inf_nan=False)
+    baseline_error_rate: float = Field(default=0.01, ge=0, le=1, allow_inf_nan=False)
 
 
 @app.get("/healthz")
@@ -481,8 +481,21 @@ def pause_gate(gate_id: str) -> dict:
     return result
 
 
+HEALTH_REPORT_MAX_BYTES = 8 * 1024
+
+
 @app.post("/api/v1/gates/{gate_id}/rollout/health")
-def rollout_health(gate_id: str, body: HealthIn) -> dict:
+async def rollout_health(gate_id: str, request: Request) -> dict:
+    """A deploy job's health probe: error rate of the new build vs the previous one, as fractions.
+
+    Signed like the fleet report (unsigned only on loopback with no key set). Extra probe fields
+    are ignored. A repeat spike updates the numbers but does not page again (engine.rollout_health).
+    """
+    raw = await _signed_json(request, HEALTH_REPORT_MAX_BYTES)
+    try:
+        body = HealthIn.model_validate(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="fail closed: error_rate and baseline_error_rate are fractions from 0 to 1") from None
     result = engine.rollout_health(gate_id, body.error_rate, body.baseline_error_rate)
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")

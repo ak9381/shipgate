@@ -2231,8 +2231,11 @@ def rollout_health(gate_id: str, error_rate: float, baseline: float) -> dict:
     gate.rollout["baseline_error_rate"] = baseline
     spike = error_rate >= 0.05 and (baseline <= 0 or error_rate >= baseline * 3)
     store.append_event(gate.id, "rollout.health", {"error_rate": error_rate, "baseline": baseline, "spike": spike}, _now())
-    if spike and gate.status == "rolling_out":
-        session = store.get_session(gate.session_id) if gate.session_id else None
+    session = store.get_session(gate.session_id) if gate.session_id else None
+    # A probe reports every few seconds. Page once per alert: a repeat spike must not restart the
+    # silence countdown (silence still rolls back) or re-page a person who answered with a go.
+    already = session is not None and session.alert_reason == "health_spike"
+    if spike and gate.status == "rolling_out" and not already:
         prompt = "Rollout errors jumped. Stay quiet to roll back. A spoken go keeps this exact artefact. Do not widen."
         if session is None:
             session = _open_session(gate, "awaiting_decision", prompt, "health_spike", True)
