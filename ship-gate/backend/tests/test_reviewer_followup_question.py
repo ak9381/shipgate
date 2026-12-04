@@ -10,10 +10,21 @@ def test_followup_names_the_flagged_risks():
     ]}
     q = reviewer.followup_question(gate)
     assert q.startswith("Say why you need it, and speak to")
-    assert "registry-source" in q and "campaign-memory" in q
-    assert "c_284707a4" not in q  # plain names only, no check detail text
+    assert "comes from a file in the repo" in q and "earlier release" in q
+    assert "c_284707a4" not in q
 
 
 def test_followup_without_risks_asks_for_the_change():
     assert reviewer.followup_question({"findings": []}) == "Say the concrete change again."
     assert reviewer.followup_question({"findings": [{"rule_id": "x", "detail": "route"}]}) == "Say the concrete change again."
+
+
+def test_followup_uses_plain_words_not_rule_ids():
+    gate = {"findings": [
+        {"rule_id": "preinstall-6", "detail": "", "summary": "Chai-pay-sdk is not from npm; it comes from a file in the repo."},
+        {"rule_id": "campaign-memory", "detail": "c_284707a4", "summary": "matches earlier campaign c_284707a4"},
+    ]}
+    q = reviewer.followup_question(gate)
+    assert "preinstall-6" not in q and "campaign-memory" not in q and "c_284707a4" not in q
+    assert "comes from a file in the repo" in q
+    assert "earlier release" in q

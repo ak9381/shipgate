@@ -288,3 +288,70 @@ def test_install_facts_are_sent_but_name_and_version_come_from_the_command(cli, 
     assert cli.main(["install", "left-pad@1.3.0", "--facts", str(facts), "--wait", "5"]) == 2
     body = json.loads(fake.posts[0][0])
     assert (body["package_name"], body["version"], body["file_sha256"]) == ("left-pad", "1.3.0", "b" * 64)
+
+
+def test_install_blocked_at_open_says_blocked_and_never_says_open_the_phone(cli, monkeypatch, capsys):
+    fake = FakeGate([{"status": "blocked", "decision": "block", "session": {"state": "awaiting_decision"}}])
+    fake_call = fake.__call__
+
+    def call(method, url, raw=None, headers=None, timeout=20):
+        if url.endswith("/api/v1/preinstall"):
+            return 200, {"gate_id": "g_3", "decision": "block", "status": "blocked", "reasons": ["registry lookup failed: TimeoutError"]}
+        return fake_call(method, url, raw, headers, timeout)
+
+    monkeypatch.setattr(cli, "call", call)
+    ran = []
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 2
+    out = capsys.readouterr().out
+    assert "blocked: registry lookup failed: TimeoutError. Not installed." in out
+    assert "Open the phone link" not in out
+    assert ran == []
+
+
+def test_install_held_prints_phone_steps(cli, monkeypatch, capsys):
+    clock = iter(range(0, 10_000, 1))
+    monkeypatch.setattr(cli.time, "time", lambda: float(next(clock)))
+    monkeypatch.setattr(cli, "call", FakeGate([{"status": "awaiting", "session": {"state": "listening"}}]))
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 3
+    out = capsys.readouterr().out
+    assert "held. Open the phone link" in out
+    assert "blocked:" not in out
+
+
+def test_install_bound_go_on_the_package_identity_runs_npm(cli, monkeypatch):
+    """The phone says go. The ship tool re-hashed the identity bytes and cleared the install gate."""
+    identity = "e" * 64
+    cleared = {
+        "status": "clear",
+        "decision": "allow",
+        "identity_sha256": identity,
+        "artefact_sha256": identity,
+        "audit_events": _go_events(identity) + [{"kind": "tool.go", "ts": "2026-12-03T10:02:00Z", "payload": {"artefact_sha256": identity}}],
+    }
+    monkeypatch.setattr(cli, "call", FakeGate([cleared]))
+    ran = []
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 0
+    assert ran == [["npm", "install", "left-pad@1.3.0"]]
+    # A go without the ship tool's re-hash is not enough.
+    cleared["audit_events"] = _go_events(identity)
+    monkeypatch.setattr(cli, "call", FakeGate([cleared]))
+    clock = iter(range(0, 10_000, 1))
+    monkeypatch.setattr(cli.time, "time", lambda: float(next(clock)))
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 3
+
+
+def test_certificate_error_says_how_to_fix_it_and_fails_closed(cli, monkeypatch, capsys):
+    import ssl
+    import urllib.error
+
+    def boom(*_a, **_k):
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed: unable to get local issuer certificate"))
+
+    monkeypatch.setattr(cli.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(cli, "_certifi_context", lambda: None)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 1
+    out = capsys.readouterr().out
+    assert "Install Certificates.command" in out and "SSL_CERT_FILE" in out
+    assert "HTTP 0" not in out

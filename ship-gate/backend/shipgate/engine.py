@@ -581,11 +581,69 @@ def _finish(
     return gate
 
 
-def run_preinstall(body: dict) -> dict:
-    from shipgate.preinstall import evaluate
+# Package facts a caller may send to /api/v1/preinstall. With none of them, the server reads them itself.
+PREINSTALL_EVIDENCE_KEYS = (
+    "published_at",
+    "scripts",
+    "publisher",
+    "resolved",
+    "file_sha256",
+    "manifest_integrity",
+    "lock_integrity",
+    "source_excerpt",
+    "diff_text",
+    "added_packages",
+)
 
+
+def _bare_install(body: dict) -> tuple[str, str] | None:
+    """(name, version) when the body names one npm package and carries no package facts."""
+    if str(body.get("phase") or "install") != "install" or str(body.get("ecosystem") or "npm") != "npm":
+        return None
+    if any(key in body for key in PREINSTALL_EVIDENCE_KEYS):
+        return None
+    name, version = str(body.get("package_name") or "").strip(), str(body.get("version") or "").strip()
+    return (name, version) if name and version else None
+
+
+def run_preinstall(body: dict) -> dict:
+    from shipgate import registry_live
+    from shipgate.preinstall import _check, evaluate
+
+    bare = _bare_install(body)
+    if bare and registry_live.enabled():
+        # One source of truth: the same live lookup and checks as the spoken "install <name>@<version>".
+        from shipgate.services import begin_dev_install
+
+        opened = begin_dev_install(*bare)
+        report = {
+            "decision": opened.get("decision") or "block",
+            "status": opened.get("status"),
+            "gate_id": opened.get("gate_id"),
+            "session_id": opened.get("session_id"),
+            "reasons": opened.get("reasons") or [],
+            "identity_sha256": opened.get("identity_sha256") or "",
+            "package_source": opened.get("package_source"),
+            "checks": (opened.get("gate") or {}).get("checks") or [],
+            "phase": "install",
+            "install": False,
+            "live_lookup": True,
+            "live_gemini": False,
+        }
+        return report
     started = time.perf_counter()
     report = evaluate(body)
+    if bare:
+        # No facts were sent and this gate does not read the registry. Say so first; still fail closed.
+        off = _check(
+            "registry",
+            "registry lookup",
+            "block",
+            "package facts were not sent and the live registry lookup is off on this gate (SHIPGATE_REGISTRY is not live); fail closed",
+        )
+        report["checks"].insert(0, off)
+        report["reasons"].insert(0, off["reason"])
+        report["decision"] = "block"
     findings = [
         Finding(
             f"preinstall-{item['id']}",
@@ -1457,6 +1515,11 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         _publish_gate(gate)
         return {"accepted": False, "intent": "reason", "status": gate.status, "reviewer": held, "shipped": False, "reason": "escalate"}
     base = int(previous.get("followups") or 0)
+    followed_up = (
+        str(previous.get("transcript") or "").strip()
+        if not continues and previous.get("verdict") == "ask_follow_up"
+        else ""
+    )
     if continues and str(previous.get("transcript") or "").strip():
         # One spoken answer that Live split at a pause (4 Dec 2026). Review the whole answer, and count from
         # where the count stood before its first part, so the split does not add a failed answer.
@@ -1468,6 +1531,13 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         # A CI release names the service and the change. A reason may name either one.
         view["service"] = gate.repo
     result = review_answer(text, view)
+    if result["verdict"] != "pass" and followed_up:
+        # An answer to a follow-up question may only add what was asked for. If it fails alone, judge it with the
+        # reason it follows (rehearsal 4 Dec 2026, gate g_d88362e57cc0: judged alone, it escalated).
+        joined = followed_up + " " + text.strip()
+        together = review_answer(joined, view)
+        if together["verdict"] == "pass":
+            result, text = together, joined
     followups = base
     if result["verdict"] != "pass":
         followups += 1
@@ -1712,7 +1782,10 @@ def _speak(
     if alert_rollout and intent == "unknown":
         accepted = False
         handled_alert = True
-    elif alert_rollout and intent == "hold":
+    elif intent == "hold" and gate.status == "rolling_out":
+        # A hold during a live rollout (an alert, or a call opened again to widen) takes the safe route:
+        # rolled back, the same as silence on an alert. Before 4 Dec 2026 a hold without an alert left the
+        # gate "held", which the deploy job also read as roll back but the phone showed as a resumable hold.
         gate.status = "rolled_back"
         gate.decision = "hold"
         gate.rollout["percent"] = 0
@@ -2134,6 +2207,11 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
 
 def _enter_rollout(gate: Gate) -> None:
     if gate.status in {"paused", "stopped", "rolled_back"}:
+        return
+    if gate.kind == "preinstall":
+        # An install has no rollout: the bound go clears this exact package for the developer's machine.
+        gate.status = "clear"
+        gate.decision = "allow"
         return
     gate.status = "rolling_out"
     gate.decision = "allow"

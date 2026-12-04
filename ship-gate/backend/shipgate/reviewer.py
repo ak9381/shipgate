@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 LABEL = "fake-reviewer. Not Gemini."
 VAGUE = ("just needed", "lgtm", "whatever", "because i said")
@@ -209,14 +210,28 @@ def _risk_lines(gate_like: dict) -> list[str]:
     return lines
 
 
+def _spoken_risk(item: dict) -> str:
+    """A risk in words a person can answer: never a rule id or a campaign id (rehearsal 4 Dec 2026)."""
+    detail = str(item.get("detail") or "").lower()
+    if detail in RISK_NAMES:
+        return detail
+    if str(item.get("rule_id") or "") == "campaign-memory":
+        return "the match with an earlier release"
+    summary = " ".join(str(item.get("summary") or "").split()).rstrip(".")
+    if ";" in summary:
+        summary = summary.split(";", 1)[1].strip()
+    summary = re.sub(r"\bc_[0-9a-f]{6,}\b", "", summary).strip()
+    return ("that " + summary[0].lower() + summary[1:]) if summary else "the flagged check"
+
+
 def followup_question(gate_like: dict) -> str:
     """What the follow-up asks: the flagged risks by plain name when there are any, else the change itself."""
     names = []
     for item in gate_like.get("findings") or []:
         if str(item.get("detail") or "").lower() in PROCESS_CHECKS:
             continue
-        name = _plain_name(item)
-        if name not in names:
+        name = _spoken_risk(item)
+        if name and name not in names:
             names.append(name)
     if not names:
         return "Say the concrete change again."

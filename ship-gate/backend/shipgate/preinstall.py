@@ -724,6 +724,19 @@ def _combine(checks: list[dict]) -> str:
     return "block"
 
 
+def identity_bytes(body: dict) -> bytes:
+    """The package identity the install allow binds to: name, version and integrity, canonical JSON."""
+    from shipgate.chain import canonical
+
+    return canonical(
+        {
+            "name": body.get("package_name"),
+            "version": body.get("version"),
+            "integrity": body.get("file_sha256") or body.get("lock_integrity"),
+        }
+    )
+
+
 def evaluate(body: dict, now: datetime | None = None) -> dict:
     moment = now or datetime(2026, 12, 1, tzinfo=timezone.utc)
     phase = str(body.get("phase") or "install")
@@ -810,15 +823,7 @@ def evaluate(body: dict, now: datetime | None = None) -> dict:
         if item.get("id") == "8" and item.get("decision") != "allow" and item.get("summary"):
             why["text"] = why["text"].replace(WHY["8"], f"{item['summary']} {item['why']}")
     reasons = [item["reason"] for item in checks if item["decision"] != "allow"]
-    identity = sha256_hex(
-        canonical(
-            {
-                "name": body.get("package_name"),
-                "version": body.get("version"),
-                "integrity": body.get("file_sha256") or body.get("lock_integrity"),
-            }
-        )
-    )
+    identity = sha256_hex(identity_bytes(body))
     return {
         "decision": decision,
         "install": decision == "allow",

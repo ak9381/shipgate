@@ -140,6 +140,7 @@ const state = {
   endKind: "", // "silence" | "hold" | "stop" | "saved" | "closed" | "error" | "blocked" | "stopped" | "paused" | "rolled_back"
   resumable: false, // held by the person: the session stays open, saying go again continues. Never rings.
   toolBusy: false, // this page's own ship or widen call is in flight: it settles the screen itself
+  rolloutTalk: false, // a call opened again on the bound session while the rollout is live, to widen or roll back
   remaining: null,
   remainingAt: 0,
   silenceSent: false,
@@ -334,8 +335,10 @@ function setPill(text, kind, icon = "", ring = false) {
 }
 
 function renderPrimary() {
-  const ended = ENDED.includes(state.phase) && !state.resumable;
+  const talk = canTalkRollout();
+  const ended = ENDED.includes(state.phase) && !state.resumable && !talk;
   el.bar.hidden = ended;
+  if (talk) { setPill("Talk to widen", "filled", "mic"); renderKbd(); return; }
   if (state.resumable) { setPill("Continue", "tonal", "mic"); renderKbd(); return; }
   switch (state.phase) {
     case "idle": setPill(state.notFound ? "Not found" : "Waiting", "off"); break;
@@ -346,6 +349,8 @@ function renderPrimary() {
     case "nomic":
       // A stop asks why: there is nothing to hold, so the pill rests as "Listening" and the bar never jumps.
       if (asking()) setPill("Listening", "off");
+      // On a widen call a tap only hangs up. A hold here would roll the release back; ending changes nothing.
+      else if (state.rolloutTalk) setPill("End call", "tonal", "hangup");
       else setPill("Put on hold", "tonal", "pause");
       break;
     case "readback": setPill(state.rb && state.rb.busy ? "Checking" : "Put on hold", state.rb && state.rb.busy ? "off" : "tonal", state.rb && state.rb.busy ? "" : "pause"); break;
@@ -473,9 +478,17 @@ function endedLabel() {
   switch (state.endKind) {
     case "hold_expired": return "Hold timed out";
     case "unanswered": return "Not answered";
+    // Blocked before any call: nobody was rung, so nothing went unanswered.
+    case "blocked": return state.callStart || state.openedEnded ? "Call ended" : "No call needed";
     case "silence": case "unspoken": case "stopped": case "paused": return "Call ended";
     default: return state.callStart || state.openedEnded ? "Call ended" : "Not answered";
   }
+}
+
+// A package install (shipgate install, the pre-install route) rather than a release.
+function installGate() {
+  const g = state.gate;
+  return !!g && (g.kind === "preinstall" || g.kind === "install");
 }
 
 // Closed by the server's ring timeout: no call length, the same as a fresh load of the same gate.
@@ -526,6 +539,48 @@ function rollPct() {
   return r && typeof r.percent === "number" ? r.percent : null;
 }
 
+/* ---------- talk to widen: a call opened again on the bound session while the rollout is live ----------
+   Widening is only ever spoken. After the go the first call ends, so the done screen offers the call again.
+   Silence on this call changes nothing: the server runs no countdown on a bound session (only a health alert
+   arms one, and that alert has its own screen). Widen still needs every target in the ring on the approved
+   build and the server's re-hash. Saying hold or roll back rolls the release back. */
+function canTalkRollout() {
+  const g = state.gate;
+  const sess = state.session || {};
+  if (state.phase !== "done" || state.rolloutTalk || !g || g.status !== "rolling_out") return false;
+  if ((g.rollout && g.rollout.paused) || sess.alert_reason === "health_spike") return false;
+  const pct = rollPct();
+  return sess.state === "bound" && pct != null && pct < 100;
+}
+
+function rolloutNow() {
+  const pct = rollPct();
+  return pct != null ? `Rollout at ${pct}%.` : "Rollout is live.";
+}
+
+function startRolloutTalk() {
+  state.rolloutTalk = true;
+  state.unlocked = true;
+  state.callStart = performance.now();
+  state.callEnd = 0;
+  holdWake();
+  if (liveWanted()) { startLive(); return; }
+  speakThenListen(`${rolloutNow()} Say widen, or roll back.`);
+  if (Recognition) unlockMic();
+}
+
+// Hang up a widen call. Nothing is sent: the rollout stays where it is.
+function endRolloutTalk() {
+  if (!state.rolloutTalk) return;
+  state.rolloutTalk = false;
+  endLive("end");
+  stopListening();
+  cancelSpeech();
+  setPhase("done");
+  flapFromGate();
+  setGateLine(rolloutNow());
+}
+
 function shortWhy() {
   switch (state.endKind) {
     case "silence": return asking() ? "No reason was spoken." : "Silence held it.";
@@ -535,7 +590,7 @@ function shortWhy() {
     case "stop": return "You stopped it.";
     case "stopped": return "The desk stopped it.";
     case "unspoken": return state.gate && state.gate.status === "stopped" ? "The desk stopped it. No reason was spoken." : "No reason was spoken.";
-    case "blocked": return "Blocked. Nothing installs.";
+    case "blocked": return installGate() ? "Blocked. Nothing installs." : "Blocked. Nothing ships.";
     case "paused": return "The desk paused it.";
     case "rolled_back": return "The rollout was rolled back.";
     case "saved": return "Your reason is saved.";
@@ -567,8 +622,11 @@ function phoneView() {
   if (sandboxRunning(g) && !ENDED.includes(p)) return { step: 3, h: "Sandbox running.", now: "Held. Tests are running.", next: "It rings you when done." };
   switch (p) {
     case "paged": return { step: 4, h: "Needs your voice.", now: "Held. Nothing ships.", next: "Hear why, then answer." };
-    case "connecting": return { step: 4, h: "Connecting.", now: "Opening the call.", next: "The gate says why." };
+    case "connecting":
+      if (state.rolloutTalk) return { step: 6, h: "Connecting.", now: rolloutNow(), next: "Say widen, or roll back." };
+      return { step: 4, h: "Connecting.", now: "Opening the call.", next: "The gate says why." };
     case "speaking":
+      if (state.rolloutTalk) return { step: 6, h: "Widen?", now: rolloutNow(), next: "Say widen, or roll back." };
       if (state.reviewerPassed) return { step: 6, h: "Say go.", now: "Reason passed.", next: goNext };
       if (state.review === "asks" || state.floor === "reviewer") return { step: 5, h: "One more question.", now: "Reason not enough yet.", next: "Answer, then say go." };
       if (!state.listened) return { step: 4, h: "Hear why.", now: "The gate is speaking.", next: "Then you say why." };
@@ -576,6 +634,7 @@ function phoneView() {
     case "listening":
     case "nomic": {
       const mic = p === "nomic" ? "Mic blocked. Type instead." : "Listening to you.";
+      if (state.rolloutTalk) return { step: 6, h: "Say widen.", now: p === "nomic" ? mic : rolloutNow(), next: "Or roll back. Ending the call keeps it." };
       if (state.reviewerPassed) return { step: 6, h: "Say go.", now: p === "nomic" ? mic : "Reason passed.", next: goNext };
       if (state.review === "asks") return { step: 5, h: "One more question.", now: p === "nomic" ? mic : "Reason not enough yet.", next: "Answer, then say go." };
       return { step: 5, h: "Say why.", now: mic, next: "A reviewer checks it." };
@@ -1637,6 +1696,7 @@ async function onReply(r) {
   }
 
   if ((intent === "go" || intent === "widen") && r.accepted) {
+    state.rolloutTalk = false;
     bound();
     await callTool(intent === "go" ? "ship" : "widen");
     return;
@@ -1659,6 +1719,15 @@ async function onReply(r) {
   }
 
   if (intent === "hold" && r.accepted) {
+    if (state.rolloutTalk || r.status === "rolled_back") {
+      state.rolloutTalk = false;
+      state.endKind = "rolled_back";
+      setPhase("held", { resumable: false });
+      flapFromGate();
+      speakThenListen("Rolled back.", { listen: false });
+      mark("t4_ship_or_hold_ns");
+      return;
+    }
     state.endKind = "hold";
     setPhase("held", { resumable: !(r.status && r.status !== "held") });
     speakThenListen(copy("held"), { listen: false });
@@ -1768,13 +1837,24 @@ async function callTool(path) {
     const pct = b.rollout && typeof b.rollout.percent === "number" ? b.rollout.percent : null;
     // A widen moves an existing rollout; a ship starts one.
     const verb = path === "widen" ? "Widened to" : "Rollout started at";
-    const line = pct != null ? `${verb} ${pct}%.` : (path === "widen" ? "Widened." : "Rollout started.");
+    const line = path === "ship" && installGate() && b.status === "clear" ? "Allowed. The install can run."
+      : pct != null ? `${verb} ${pct}%.` : (path === "widen" ? "Widened." : "Rollout started.");
     setSub(line);
     speakThenListen(line, { listen: false, caption: copy("bound") });
     return;
   }
   if (res.status === 0) return refuse("gate unreachable");
-  return refuse(String(b.reason || `status ${res.status}`), b, res.status);
+  const why = String(b.reason || `status ${res.status}`);
+  if (path === "widen" && !/hash|digest|changed|mismatch/i.test(why)) {
+    // A widen that waits (the fleet has not caught up, say) is not a refusal of the release: back to the
+    // rollout screen, where the person can talk again.
+    setPhase("done");
+    flapFromGate();
+    toast(`Not widened: ${why.replace(/\.$/, "")}.`, "amber");
+    speakThenListen(`Not widened. ${why}`, { listen: false });
+    return;
+  }
+  return refuse(why, b, res.status);
 }
 
 /* ---------- digest readback (flag: readback_enabled in /api/v1/health, SHIPGATE_READBACK=1 on the server) ----------
@@ -2320,6 +2400,7 @@ function onLiveMessage(m) {
       break;
     case "closed":
       if (m.reason === "end") break;
+      if (state.rolloutTalk) { endRolloutTalk(); toast("Call ended. Rollout unchanged."); break; }
       if (OPEN_PHASES.includes(state.phase)) {
         if (m.reason === "time cap") fallbackToBrowser("Voice cap reached. Type instead.", true);
         else fallbackToBrowser("Gemini Live closed. Still held.");
@@ -2470,6 +2551,7 @@ function onLiveTool(m) {
       renderSteps();
       return;
     }
+    if (state.rolloutTalk) { toast(`Not widened: ${reason}.`, "amber"); refreshGate(); return; }
     toast(`Refused: ${reason}. Still held.`, "red");
     return;
   }
@@ -2497,9 +2579,11 @@ function onLiveTool(m) {
     callTool("ship");
     return;
   }
-  state.endKind = name === "stop" ? "stop" : "hold";
-  setPhase("held", { resumable: name !== "stop" && name !== "rollback" });
-  setGateLine(name === "rollback" ? "Rolled back." : copy(name === "stop" ? "stopped" : "held"));
+  const rolled = state.rolloutTalk || name === "rollback";
+  state.rolloutTalk = false;
+  state.endKind = name === "stop" ? "stop" : rolled ? "rolled_back" : "hold";
+  setPhase("held", { resumable: !rolled && name !== "stop" });
+  setGateLine(rolled ? "Rolled back." : copy(name === "stop" ? "stopped" : "held"));
   mark("t4_ship_or_hold_ns");
   endLiveAfterTurn();
   refreshGate();
@@ -2588,6 +2672,12 @@ function fallbackToBrowser(line, openTyped = false) {
   toast(line, "amber");
   if (openTyped) { el.typed.hidden = false; renderKbd(); }
   buzz(30);
+  if (state.rolloutTalk && OPEN_PHASES.includes(state.phase)) {
+    // Browser voice keeps the widen call going. The rollout is unchanged.
+    speakThenListen(`${rolloutNow()} Say widen, or roll back.`);
+    if (Recognition) unlockMic();
+    return;
+  }
   if (!OPEN_PHASES.includes(state.phase) || !state.sessionId) return;
   const sess = state.session || {};
   const say = state.reviewerPassed ? copy("passed") : (promptText() || state.gateText);
@@ -2810,6 +2900,9 @@ function syncFinal() {
   // Put on hold from another screen while this one still rings: stop ringing, show the hold.
   if (state.phase === "paged" && personHeld(g)) { showOnHold(); return; }
   const st = g.status || "";
+  // A widen call stays open while the rollout is live; any other status ends it like any call.
+  if (state.rolloutTalk && st === "rolling_out" && !urgent(g)) return;
+  if (state.rolloutTalk) state.rolloutTalk = false;
   if (!SETTLED_STATUS.has(st) || urgent(g) || asking()) return;
   if (isFinal() || state.phase === "checking" || state.toolBusy) return;
   if (state.phase === "readback" && state.rb && state.rb.busy) return;
@@ -2833,7 +2926,7 @@ function syncFinal() {
     setPhase("done");
     flapFromGate();
     const pct = rollPct();
-    setGateLine(pct != null ? `Rollout started at ${pct}%.` : "Rollout started.");
+    setGateLine(installGate() && st === "clear" ? "Allowed. The install can run." : pct != null ? `Rollout started at ${pct}%.` : "Rollout started.");
   } else {
     const sess = g.session || {};
     const unspoken = (st === "stopped" || st === "paused") && sess.state === "closed" && closeKind(sess.prompt) === "unspoken";
@@ -3106,6 +3199,7 @@ async function unlockMic() {
 }
 
 el.primary.addEventListener("click", async () => {
+  if (canTalkRollout()) { startRolloutTalk(); return; }
   if (state.resumable) {
     // Pick the call up again: open the mic. The gate does not repeat why, and nothing ships until a go binds.
     state.unlocked = true;
@@ -3147,6 +3241,7 @@ el.primary.addEventListener("click", async () => {
     case "listening":
     case "nomic":
       if (asking()) break;
+      if (state.rolloutTalk) { endRolloutTalk(); break; }
       if (state.mode === "live" && live.ws) { liveHold(); break; }
       handleUtterance("hold", "tapped");
       break;

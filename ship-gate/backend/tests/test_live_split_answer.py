@@ -389,3 +389,24 @@ def test_an_escalation_sticks_for_the_same_approver(client, monkeypatch):
     assert second["accepted"] is False
     go = engine.speak(sid, "go", None, scripted_intent="go", channel="gemini-live")
     assert go["accepted"] is False
+
+
+def test_a_follow_up_answer_is_reviewed_with_the_reason_it_follows(client, monkeypatch):
+    """Rehearsal 4 Dec 2026 (gate g_d88362e57cc0): the reviewer asked about the earlier-release match, the person
+    answered just that, and the answer was judged alone (no purpose in it) and escalated."""
+    opened = _open(client)
+    sid = opened["session_id"]
+    seen = []
+
+    def judge(text, view):
+        seen.append(text)
+        verdict = "pass" if ("card payments" in text and "same SDK" in text) else "ask_follow_up"
+        return {"verdict": verdict, "scores": {}, "reasons": ["x"], "question": "", "label": "gemini-reviewer", "live_gemini": False}
+
+    monkeypatch.setattr(reviewer, "review_answer", judge)
+    first = _reason(sid, "We are adding card payments to Chai Shop.")["reviewer"]
+    assert first["verdict"] == "ask_follow_up"
+    second = _reason(sid, "It matches earlier runs because we released this same SDK today.")["reviewer"]
+    assert seen[-2] == "It matches earlier runs because we released this same SDK today."
+    assert seen[-1] == "We are adding card payments to Chai Shop. It matches earlier runs because we released this same SDK today."
+    assert second["verdict"] == "pass" and second["followups"] == 1

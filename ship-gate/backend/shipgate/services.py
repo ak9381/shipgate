@@ -63,11 +63,21 @@ def _live_spec(name: str) -> str | None:
     return None
 
 
-def _live_state(name: str, spec: str) -> dict:
+# A developer install (`shipgate install <name>@<version>`) has no service around it: no diff, no CI
+# workflow and no Dockerfile in the change. Only the package facts are read, live, the same way as the
+# spoken "install <name>@<version>" line.
+DEV_INSTALL_CONTEXT = {"ecosystem": "npm", "phase": "install", "diff_text": "", "workflows": [], "dockerfile": ""}
+DEV_INSTALL_SERVICE = "developer install"
+
+
+def _live_state(name: str, spec: str, context: dict | None = None) -> dict:
     from shipgate import registry_live
 
-    base = _load_fixture(FIXTURE, "demo-payments", DEMO_DIGEST)
-    body = {key: base[key] for key in SERVICE_KEYS if key in base}
+    if context is None:
+        base = _load_fixture(FIXTURE, "demo-payments", DEMO_DIGEST)
+        body = {key: base[key] for key in SERVICE_KEYS if key in base}
+    else:
+        body = json.loads(json.dumps(context))
     if spec.rfind("@") > 0:
         # OSV needs only name and version: start it now, the npm reads run meanwhile.
         from shipgate.advisories import prefetch_osv
@@ -195,10 +205,32 @@ def begin_release(text: str) -> dict:
         return {"accepted": False, "intent": "start_release", "reason": str(exc), "live": False, "shipped": False}
     if not body.get("ok"):
         return {"accepted": False, "intent": "start_release", "reason": body.get("reason"), "shipped": False}
-    from shipgate import registry_live
+    return _release_from_body(str(body.get("service") or service), body)
+
+
+def begin_dev_install(name: str, version: str) -> dict:
+    """`shipgate install <name>@<version>` with no package facts sent. The server reads them itself.
+
+    Same lookup and checks as the spoken "install <name>@<version>" line (live npm registry, OSV.dev, the
+    install code in the tarball). Needs SHIPGATE_REGISTRY=live. A failed lookup blocks (fail closed).
+    The gate binds to the package identity (name, version, integrity), so a spoken go or allow is for
+    exactly this package. It always opens a voice session; risk only changes the words.
+    """
+    from shipgate.chain import sha256_hex
+    from shipgate.preinstall import identity_bytes
+
+    spec = f"{name}@{version}"
+    body = _live_state(f"install {spec}", spec, DEV_INSTALL_CONTEXT)
+    artefact = identity_bytes(body)
+    body["image_digest"] = "sha256:" + sha256_hex(artefact)
+    return _release_from_body(DEV_INSTALL_SERVICE, body, gate_kind="preinstall", artefact=artefact)
+
+
+def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", artefact: bytes | None = None) -> dict:
+    """Checks and gate for a pipeline body (fixture or live registry). Shared by releases and installs."""
+    from shipgate import change_kinds, registry_live
     from shipgate.preinstall import evaluate
 
-    service = str(body.get("service") or service)
     live_registry = bool(body.get("registry_live"))
     if live_registry and body.get("registry_failed"):
         # Fail closed: no checks ran, so nothing can be allowed. One blocking finding.
@@ -243,12 +275,13 @@ def begin_release(text: str) -> dict:
         report=report,
         source=source,
         meta=meta,
-        artefact=digest.encode("utf-8"),
+        artefact=artefact if artefact is not None else digest.encode("utf-8"),
         digest=digest,
         ref=str(body.get("version") or ""),
         package=str(body.get("package_name") or service),
         change_kind=kind,
         fleet=body.get("fleet"),
+        gate_kind=gate_kind,
     )
 
 
@@ -335,6 +368,7 @@ def _open_gate(
     package: str,
     change_kind: str,
     fleet: dict | None = None,
+    gate_kind: str = "release",
 ) -> dict:
     """Shared tail: findings from checks, the voice gate, change kind and the fleet record."""
     from shipgate import change_kinds
@@ -358,7 +392,7 @@ def _open_gate(
     sources["registry-lookup"] = source["label"]
     headline = _headline(report["checks"])
     gate = _finish(
-        kind="release",
+        kind=gate_kind,
         repo=service,
         ref=ref,
         artefact=artefact,
@@ -368,7 +402,7 @@ def _open_gate(
         package=package,
         started=0.0,
         marks={"t0": 0.0, "t1": 0.0},
-        codeowners="* @payments-reviewers @security-reviewers",
+        codeowners="" if gate_kind == "preinstall" else "* @payments-reviewers @security-reviewers",
         signals={"headline": headline} if headline else None,
     )
     gate.checks = report["checks"]
@@ -402,6 +436,8 @@ def _open_gate(
         "session_id": gate.session_id,
         "status": gate.status,
         "decision": report["decision"],
+        "reasons": [str(item.get("reason") or "") for item in report["checks"] if item.get("decision") != "allow"],
+        "identity_sha256": gate.identity_sha256,
     }
 
 

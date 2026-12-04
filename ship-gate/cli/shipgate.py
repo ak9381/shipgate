@@ -31,6 +31,7 @@ import hmac
 import io
 import json
 import os
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -56,13 +57,43 @@ TARBALL_SUFFIXES = (".tgz", ".tar.gz", ".tar")
 # ---------------------------------------------------------------- HTTP and signing
 
 
+CERT_HELP = (
+    "this Python has no trusted certificates, so the gate's https certificate could not be checked. "
+    'On macOS run "Install Certificates.command" in your Python folder, or set SSL_CERT_FILE to a CA bundle'
+)
+
+
+def _certifi_context():
+    """An SSL context from certifi's CA bundle when certifi is installed, else None."""
+    try:
+        import certifi  # type: ignore
+    except ImportError:
+        return None
+    return ssl.create_default_context(cafile=certifi.where())
+
+
+def _is_cert_error(exc: BaseException) -> bool:
+    return isinstance(exc, ssl.SSLCertVerificationError) or isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError)
+
+
 def call(method: str, url: str, raw: bytes | None = None, headers: dict | None = None, timeout: float = 20) -> tuple[int, dict]:
-    """One HTTP call. Returns (status, json). Status 0 means it never reached the server."""
+    """One HTTP call. Returns (status, json). Status 0 means it never reached the server.
+
+    A certificate error is retried once with certifi's CA bundle when certifi is installed. Still
+    verified: nothing here turns certificate checks off.
+    """
     head = {"content-type": "application/json", "user-agent": f"shipgate-cli/{__version__}"}
     head.update(headers or {})
     req = urllib.request.Request(url, data=raw, headers=head, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as response:
+        try:
+            response_cm = urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.URLError as exc:
+            context = _certifi_context() if _is_cert_error(exc) else None
+            if context is None:
+                raise
+            response_cm = urllib.request.urlopen(req, timeout=timeout, context=context)
+        with response_cm as response:
             text = response.read().decode()
             return response.status, json.loads(text) if text else {}
     except urllib.error.HTTPError as exc:
@@ -72,6 +103,8 @@ def call(method: str, url: str, raw: bytes | None = None, headers: dict | None =
         except json.JSONDecodeError:
             return exc.code, {"raw": text[:200]}
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        if _is_cert_error(exc):
+            return 0, {"error": "SSLCertVerificationError"}
         return 0, {"error": type(exc).__name__}
 
 
@@ -245,12 +278,18 @@ def verified_ship(gate: dict, digest: str) -> bool:
 
 
 def install_allowed(gate: dict) -> bool:
-    """The phone's allow, bound to this package's identity hash, after the gate opened."""
+    """The phone's allow, bound to this package's identity hash, after the gate opened.
+
+    Either a spoken allow on that hash, or a spoken go on it that the ship tool re-hashed and bound
+    (an install gate binds its go to the package identity: name, version and integrity).
+    """
     if gate.get("status") != "clear" or gate.get("decision") != "allow":
         return False
     identity = gate.get("identity_sha256") or ""
     if not identity:
         return False
+    if gate.get("artefact_sha256") == identity and spoken_go(gate, identity) and verified_ship(gate, identity):
+        return True
     for event in _events_after_open(gate):
         payload = event.get("payload") or {}
         if (
@@ -414,7 +453,10 @@ def wait_install(api: str, gate_id: str, wait_s: float, poll_s: float) -> int:
         if install_allowed(gate):
             return OK
         if install_refused(gate):
-            say(f"fail closed: gate {gate.get('status')}, session {(gate.get('session') or {}).get('state') or 'none'}")
+            if gate.get("status") == "blocked":
+                say("blocked on the phone or by the gate. Not installed.")
+            else:
+                say(f"fail closed: gate {gate.get('status')}, session {(gate.get('session') or {}).get('state') or 'none'}")
             return REFUSED_EXIT
         time.sleep(poll_s)
     say(f"fail closed: timed out after {wait_s:g} s waiting for the phone; last state {last or 'unknown'}")
@@ -436,6 +478,9 @@ def _warm_in_background(api: str) -> None:
 
 def _healthy(api: str) -> bool:
     status, health = call("GET", f"{api}/api/v1/health")
+    if status == 0 and health.get("error") == "SSLCertVerificationError":
+        say(f"fail closed: {CERT_HELP}.")
+        return False
     if status != 200 or not health.get("ok"):
         say(f"fail closed: gate API unhealthy or unreachable (HTTP {status})")
         return False
@@ -585,19 +630,28 @@ def cmd_install(args) -> int:
             "command": f"npm install {name}@{version}",
         }
     )
-    status, report = call("POST", f"{api}/api/v1/preinstall", json.dumps(body).encode(), timeout=60)
+    # The gate reads npm, OSV.dev and the tarball when no facts are sent, and may cold start: allow 120 s.
+    status, report = call("POST", f"{api}/api/v1/preinstall", json.dumps(body).encode(), timeout=120)
     gate_id = report.get("gate_id") if status == 200 else ""
     if not gate_id:
         say(f"fail closed: the gate did not open (HTTP {status})")
         return ERROR
     phone, console = links(api, gate_id)
+    reasons = [str(reason) for reason in (report.get("reasons") or []) if str(reason).strip()]
     say(f"checks for {name}@{version}: {report.get('decision')}")
-    for reason in (report.get("reasons") or [])[:8]:
-        say("  -", str(reason)[:200])
+    for reason in reasons[:8]:
+        say("  -", reason[:200])
     say("gate id", gate_id)
+    if report.get("status") == "blocked" or report.get("decision") == "block":
+        # A blocked gate is final: the server refuses any allow on it, so there is nothing to answer.
+        first = (reasons[0] if reasons else "a check blocked it").rstrip(". ")
+        first = first[: -len("Blocked")].rstrip(". ") if first.endswith("Blocked") else first
+        say("console", console)
+        say(f"blocked: {first}. Not installed.")
+        return REFUSED_EXIT
     say("phone  ", phone)
     say("console", console)
-    say("held. Open the phone link, give a reason, then say allow (or block). Nothing installs without it.")
+    say("held. Open the phone link, give a reason, then say go (or block). Nothing installs without it.")
     code = wait_install(api, gate_id, args.wait, args.poll)
     if code != OK:
         say(f"not installed: {name}@{version}")
