@@ -634,3 +634,16 @@ def test_fixture_flip_hidden_by_default(client):
     opened = client.post("/api/v1/install/check", json=benign()).json()
     response = client.post(f"/api/v1/gates/{opened['gate_id']}/fixture/flip-artefact-bit")
     assert response.status_code == 404
+
+
+def test_re_releasing_an_approved_change_is_not_a_campaign(client, monkeypatch):
+    """4 Dec 2026: Chai Shop re-released the same approved vendored SDK all day; 'matches earlier campaign' made
+    the reviewer demand an explanation for our own approved release. A campaign is a repeat of something not
+    approved, or from another repo."""
+    from shipgate import engine
+    from shipgate.store import store
+
+    first = client.post("/api/v1/install/check", json=suspicious()).json()
+    store.append_event(first["gate_id"], "tool.go", {"artefact_sha256": "x"}, engine._now())
+    second = client.post("/api/v1/install/check", json=suspicious()).json()
+    assert "campaign-memory" not in {item["rule_id"] for item in second["findings"]}

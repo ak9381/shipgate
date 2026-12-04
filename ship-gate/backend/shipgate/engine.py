@@ -25,6 +25,17 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _approved_rerelease(fingerprint: str, gate_id: str, repo: str) -> bool:
+    """True when every earlier gate with these findings is from the same repo and a person already approved one of
+    them (a bound go): a re-release of an approved change, not a campaign (4 Dec 2026, Chai Shop re-releases)."""
+    campaign = store.campaigns.get(fingerprint) or {}
+    earlier = [gid for gid in campaign.get("gates", []) if gid != gate_id]
+    gates = [store.get_gate(gid) for gid in earlier]
+    if not earlier or any(g is None or (g.repo or "") != (repo or "") for g in gates):
+        return False
+    return any(any(e.get("kind") == "tool.go" for e in store.events_for(g.id)) for g in gates)
+
+
 def _gid(prefix: str) -> str:
     return prefix + uuid.uuid4().hex[:12]
 
@@ -458,7 +469,7 @@ def _finish(
     fp = triage.fingerprint(package, [item.rule_id for item in findings])
     prior = store.remember_campaign(fp, gate_id)
     campaign_id = prior or ("c_" + fp[:8])
-    if prior and findings:
+    if prior and findings and not _approved_rerelease(fp, gate_id, repo):
         findings.append(Finding("campaign-memory", "medium", f"matches earlier campaign {prior}", prior))
     header = f"gate {gate_id} kind={kind} package={package or repo}"
     text, nonce, findings = evidence.build_bundle(header, findings, meta)
