@@ -14,7 +14,7 @@ Entry for Build with Google Gemini, problem statement 04, Real-World Voice AI. S
 2. **Open the phone page:** add `/phone` to that link, in Chrome on a phone or the same laptop. Allow the microphone. Gemini Live says why the release is held and asks why you need it. Say a reason. When the reviewer accepts it, say "Go". A "go" with no accepted reason is refused.
 3. **See real pipeline runs:** [Chai Shop's Actions page](https://github.com/ak9381/chai-shop/actions). Chai Shop is a small fictional shop on Cloud Run ([repo](https://github.com/ak9381/chai-shop)). Its release workflow has one Ship Gate step. The runs are public.
 
-The first request can take a few seconds while Cloud Run starts. `/api/v1/health` shows the model and flags the running revision uses. Gates live in memory, so the live panels are empty after a restart. The public runs are the lasting evidence.
+The first request can take a few seconds while Cloud Run starts. `/api/v1/health` shows the model and flags the running revision uses. Gates live in memory, so the live panels are empty after a restart unless the service runs with `SHIPGATE_STATE=firestore`. The public runs are the lasting evidence.
 
 ## How a release flows
 
@@ -128,7 +128,7 @@ From CI, dependencies, vendored packages, config files, pages and workflow files
 
 ## Limits
 
-* **State is in memory, on one instance.** A restart or a redeploy clears open gates and the live panels. Entries already in Cloud Logging stay. A waiting job fails closed.
+* **State is in memory, on one instance.** By default a restart or a redeploy clears open gates and the live panels. With `SHIPGATE_STATE=firestore` gates, sessions and the audit chain are saved to Firestore and come back after a restart. It is still one instance. Entries already in Cloud Logging stay. A waiting job fails closed.
 * **No push notification.** The phone rings only while the app or the phone page is open.
 * **Voice is not identity.** Ship Gate does not recognise speakers. Identity comes from pairing: with `SHIPGATE_DEVICE_AUTH=1` each phone carries a signed token for one approver, every voice route and socket refuses an unpaired caller, and the token's name is checked against CODEOWNERS. Stop and pause stay open, since they only make a release safer.
 * **The demo link has no login unless pairing is on.** Without it, anyone with the link can open a gate and can also answer one. Rate limits and daily caps on paid Gemini calls apply. When a cap is hit the gate holds. Do not point a real pipeline at this link.

@@ -1,8 +1,12 @@
-"""In-memory gates, sessions, replays, and the hash-chained audit log."""
+"""In-memory gates, sessions, replays, and the hash-chained audit log.
+
+With SHIPGATE_STATE=firestore a copy is written through to Firestore and read back at startup
+(state_store.py). Memory stays the source of truth while the process runs."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import os
@@ -115,8 +119,15 @@ class Store:
         self.console_subs: dict[str, list] = defaultdict(list)
         self.voice_subs: dict[str, list] = defaultdict(list)
         self.chain_needs_look = False
+        # Firestore writer (state_store.FirestoreState). None in the default memory mode.
+        self.persist = None
 
     def reset(self) -> None:
+        # Tests use this. It never deletes anything in Firestore. It detaches the writer, so a fresh
+        # chain started after a reset cannot overwrite the saved one.
+        if self.persist is not None:
+            self.persist.stop()
+            self.persist = None
         with self._lock:
             self.gates = {}
             self.order = []
@@ -177,6 +188,12 @@ class Store:
             }
             self.events.append(event)
             self._append_jsonl(event)
+            if self.persist is not None:
+                from shipgate.state_store import dumps
+
+                seq = len(self.events) - 1
+                self.persist.mark("event", f"{seq:012d}", {"seq": seq, "json": dumps(event)})
+                self._persist_gate_locked(gate_id)
         try:
             from shipgate.governance import fanout_audit
 
@@ -231,6 +248,7 @@ class Store:
         with self._lock:
             self.gates[gate.id] = gate
             self.order.append(gate.id)
+            self._persist_gate_locked(gate.id)
 
     def get_gate(self, gate_id: str) -> Gate | None:
         with self._lock:
@@ -243,6 +261,8 @@ class Store:
     def add_session(self, session: Session) -> None:
         with self._lock:
             self.sessions[session.id] = session
+            if self.persist is not None:
+                self.persist.mark("session", session.id)
 
     def get_session(self, session_id: str) -> Session | None:
         with self._lock:
@@ -260,8 +280,10 @@ class Store:
             current = self.campaigns.get(fingerprint)
             if current is None:
                 self.campaigns[fingerprint] = {"id": "c_" + fingerprint[:8], "gates": [gate_id]}
+                self._persist_key("campaign", fingerprint)
                 return None
             current["gates"].append(gate_id)
+            self._persist_key("campaign", fingerprint)
             return current["id"]
 
     def fingerprint_index(self) -> dict[str, dict]:
@@ -274,10 +296,12 @@ class Store:
                 digest,
                 {"gate_id": gate_id, "rule_id": rule_id, "path": path},
             )
+            self._persist_key("fingerprint", digest)
 
     def grant_one_shot(self, artefact_sha: str, gate_id: str) -> None:
         with self._lock:
             self.one_shots[artefact_sha] = {"remaining": 1, "source_gate": gate_id}
+            self._persist_key("one_shot", artefact_sha)
 
     def consume_one_shot(self, artefact_sha: str) -> bool:
         with self._lock:
@@ -285,11 +309,17 @@ class Store:
             if not row or row.get("remaining", 0) < 1:
                 return False
             row["remaining"] -= 1
+            self._persist_key("one_shot", artefact_sha)
             return True
 
     def add_replay(self, replay: dict) -> None:
         with self._lock:
             self.replays.append(replay)
+            if self.persist is not None:
+                from shipgate.state_store import dumps
+
+                seq = len(self.replays) - 1
+                self.persist.mark("replay", f"{seq:012d}", {"seq": seq, "json": dumps(replay)})
 
     def replays_for(self, gate_id: str | None = None) -> list[dict]:
         with self._lock:
@@ -304,9 +334,11 @@ class Store:
         session.deadline = time.monotonic() + silence_seconds()
         session.silence_consumed = False
         session.silence_pending = False
+        self.persist_session(session)
 
     def clear_deadline(self, session: Session) -> None:
         session.deadline = None
+        self.persist_session(session)
 
     def apply_due_silence(self) -> None:
         now = time.monotonic()
@@ -323,6 +355,7 @@ class Store:
         """A sign of life on this call (an utterance, the prompt spoken, a Live session, a re-arm)."""
         if session is not None:
             session.last_activity = time.monotonic()
+            self.persist_session(session)
 
     def apply_due_ring(self) -> None:
         """An idle call stops ringing (QA, 3 Dec 2026: two live gates rang for over an hour).
@@ -367,6 +400,146 @@ class Store:
         from shipgate.engine import silence_transition
 
         return silence_transition(session_id, source)
+
+    # --- Firestore write-through (SHIPGATE_STATE=firestore). All no-ops in memory mode. -------------
+
+    def persist_gate(self, gate_id: str) -> None:
+        """Queue a save of this gate and its sessions. engine._publish_gate calls it after a change."""
+        if self.persist is None:
+            return
+        with self._lock:
+            self._persist_gate_locked(gate_id)
+
+    def persist_session(self, session: Session | None) -> None:
+        if self.persist is not None and session is not None:
+            self.persist.mark("session", session.id)
+
+    def _persist_gate_locked(self, gate_id: str) -> None:
+        if self.persist is None or gate_id not in self.gates:
+            return
+        self.persist.mark("gate", gate_id)
+        for session in self.sessions.values():
+            if session.gate_id == gate_id:
+                self.persist.mark("session", session.id)
+
+    def _persist_key(self, kind: str, key: str) -> None:
+        if self.persist is not None:
+            self.persist.mark(kind, key)
+
+    def snapshot_for_persist(self, kind: str, key: str) -> dict | None:
+        """A copy of one record for the writer thread, taken under the store lock."""
+        from shipgate import state_store
+
+        with self._lock:
+            if kind == "gate":
+                gate = self.gates.get(key)
+                if gate is None:
+                    return None
+                order = self.order.index(key) if key in self.order else len(self.order)
+                return {"gate": state_store.gate_to_doc(gate), "artefact": bytes(gate.artefact or b""), "order": order}
+            if kind == "session":
+                session = self.sessions.get(key)
+                return state_store.session_to_doc(session) if session is not None else None
+            table = {"campaign": self.campaigns, "one_shot": self.one_shots, "fingerprint": self.file_fingerprints}.get(kind)
+            if table is None or key not in table:
+                return None
+            return state_store.loads(state_store.dumps(table[key]))
+
+    def load_state(self) -> dict:
+        """Startup load. Memory mode reads the local audit file as before. Firestore mode rebuilds
+        gates, sessions, events (in chain order), replays and the small tables from Firestore."""
+        from shipgate import state_store
+
+        if self.persist is not None:
+            return {"ok": True, "backend": "firestore", "note": "already attached"}
+        persister = state_store.open_persister()
+        if persister is None:
+            report = self.load_audit()
+            report["backend"] = "memory"
+            return report
+        try:
+            saved = persister.read_all()
+        except Exception as exc:
+            # Fail closed: never write over saved state we could not read.
+            reason = f"Firestore load failed ({type(exc).__name__}); state is in memory only"
+            log.error("%s: %s", reason, exc)
+            state_store.mark_loaded(False, reason)
+            report = self.load_audit()
+            report["backend"] = "memory"
+            return report
+        report = self._rebuild(saved, persister)
+        backfill_from = report.pop("backfill_from")
+        persister.store = self
+        self.persist = persister
+        persister.start()
+        for seq in range(backfill_from, len(self.events)):
+            persister.mark("event", f"{seq:012d}", {"seq": seq, "json": state_store.dumps(self.events[seq])})
+        state_store.mark_loaded(True, None)
+        log.warning(
+            "state_backend=firestore prefix=%s gates=%s sessions=%s events=%s chain_ok=%s",
+            persister.prefix, report["gates"], report["sessions"], report["count"], report["ok"],
+        )
+        report["backend"] = "firestore"
+        return report
+
+    def _rebuild(self, saved: dict, persister) -> dict:
+        from shipgate import state_store
+
+        artefacts = {doc_id: body for doc_id, body in saved["artefacts"]}
+        gates: list[tuple[int, Gate]] = []
+        for doc_id, body in saved["gates"]:
+            try:
+                art = artefacts.get(doc_id) or {}
+                raw = b"" if art.get("skipped") or not art.get("b64") else base64.b64decode(art["b64"])
+                gate = state_store.gate_from_doc(state_store.loads(body["json"]), raw, Gate)
+                gates.append((int(body.get("order", 0)), gate))
+                persister._artefact_sha[gate.id] = str(art.get("sha256") or "")
+            except Exception:
+                log.exception("could not load saved gate %s; skipped", doc_id)
+        gates.sort(key=lambda pair: pair[0])
+        sessions: dict[str, Session] = {}
+        for doc_id, body in saved["sessions"]:
+            try:
+                session = state_store.session_from_doc(state_store.loads(body["json"]), Session)
+                sessions[session.id] = session
+            except Exception:
+                log.exception("could not load saved session %s; skipped", doc_id)
+
+        def in_order(rows: list) -> list:
+            return [state_store.loads(body["json"]) for _id, body in sorted(rows, key=lambda row: int(row[1].get("seq", 0)))]
+
+        def table(rows: list) -> dict:
+            return {body["key"]: state_store.loads(body["json"]) for _id, body in rows if "key" in body}
+
+        saved_events = in_order(saved["events"])
+        # The local audit file may hold events Firestore missed (a failed write). Use it only when it
+        # extends the saved chain and verifies; otherwise Firestore wins and the file is rewritten.
+        events = saved_events
+        local = _read_jsonl(audit_path())
+        if (
+            len(local) > len(saved_events)
+            and [row.get("hash") for row in local[: len(saved_events)]] == [row.get("hash") for row in saved_events]
+            and verify_events(local)["ok"]
+        ):
+            events = local
+        elif local != saved_events:
+            path = audit_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in events), encoding="utf-8")
+        report = verify_events(events)
+        with self._lock:
+            self.gates = {gate.id: gate for _order, gate in gates}
+            self.order = [gate.id for _order, gate in gates]
+            self.sessions = sessions
+            self.events = list(events)
+            self.replays = in_order(saved["replays"])
+            self.campaigns = table(saved["campaigns"])
+            self.one_shots = table(saved["one_shots"])
+            self.file_fingerprints = table(saved["fingerprints"])
+            # A saved chain that does not verify shows "Chain needs a look", as a broken local file does.
+            self.chain_needs_look = not report["ok"]
+        report.update({"gates": len(gates), "sessions": len(sessions), "backfill_from": len(saved_events)})
+        return report
 
     def subscribe(self, channel: str, key: str, queue: asyncio.Queue) -> None:
         with self._lock:

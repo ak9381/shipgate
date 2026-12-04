@@ -18,6 +18,8 @@ gemini = ["google-genai>=1.0.0"]
 adk = ["google-adk>=1.0.0"]
 # Cloud Logging audit sink (Apache 2.0). Only imported when SHIPGATE_AUDIT_SINK=cloud-logging.
 audit = ["google-cloud-logging>=3.10.0"]
+# Firestore state copy (Apache 2.0). Only imported when SHIPGATE_STATE=firestore.
+state = ["google-cloud-firestore>=2.16"]
 
 [build-system]
 requires = ["setuptools>=68"]

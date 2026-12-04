@@ -1,0 +1,164 @@
+"""SHIPGATE_STATE=firestore: write-through to a fake Firestore, then rebuild a fresh store from it."""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from shipgate import state_store
+from shipgate.live_relay import handle_live_tool
+from shipgate.store import Store, store
+
+GOOD = "Because the payments fix stops double charges, and the canary is ready to roll back."
+
+
+@pytest.fixture()
+def fake(monkeypatch):
+    client = state_store.FakeFirestore()
+    monkeypatch.setenv("SHIPGATE_STATE", "firestore")
+    monkeypatch.setenv("SHIPGATE_STATE_PREFIX", "test")
+    state_store.set_client_factory(lambda: client)
+    yield client
+    state_store.set_client_factory(None)
+
+
+def _flush() -> None:
+    assert store.persist is not None
+    assert store.persist.flush(timeout=5.0)
+
+
+def test_round_trip_rebuilds_gates_sessions_and_chain(fake, client):
+    health = client.get("/api/v1/health").json()
+    assert health["state_backend"] == "firestore" and health["state_persisted"] is True
+
+    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    gid, sid = opened["gate_id"], opened["session_id"]
+    handle_live_tool("submit_reason", {}, sid, heard=GOOD)
+    _flush()
+
+    assert set(fake.data) >= {"test_gates", "test_sessions", "test_events", "test_artefacts"}
+    before_gate = store.get_gate(gid)
+    before_session = store.get_session(sid)
+    before_events = list(store.events)
+    assert before_events and store.chain_report()["ok"]
+
+    fresh = Store()
+    report = fresh.load_state()
+    try:
+        assert report["backend"] == "firestore" and report["ok"] is True
+        gate = fresh.get_gate(gid)
+        assert gate is not None
+        assert gate.status == before_gate.status
+        assert gate.artefact == before_gate.artefact
+        assert gate.announced_sha256 == before_gate.announced_sha256
+        assert fresh.order == store.order
+        session = fresh.get_session(sid)
+        assert session is not None and session.gate_id == gid
+        assert session.review == before_session.review
+        assert session.decisions == before_session.decisions
+        assert fresh.events == before_events
+        chain = fresh.chain_report()
+        assert chain["ok"] is True and chain["count"] == len(before_events)
+    finally:
+        fresh.persist.stop()
+
+
+def test_open_session_comes_back_interrupted_and_a_due_deadline_fires(fake, client):
+    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    sid = opened["session_id"]
+    session = store.get_session(sid)
+    session.state = "awaiting_decision"
+    session.deadline = time.monotonic() - 1.0  # passed while "down"
+    store.persist_session(session)
+    _flush()
+
+    fresh = Store()
+    fresh.load_state()
+    try:
+        back = fresh.get_session(sid)
+        assert back.state == "awaiting_decision" and back.interrupted is True
+        assert back.deadline is not None and back.deadline <= time.monotonic()
+    finally:
+        fresh.persist.stop()
+
+
+def test_a_failed_write_does_not_break_the_request(fake, client):
+    fake.fail = RuntimeError("firestore down")
+    response = client.post("/api/v1/talk", json={"text": "ship demo-payments"})
+    assert response.status_code == 200
+    gid = response.json()["gate_id"]
+    assert client.get(f"/api/v1/gates/{gid}").status_code == 200
+    deadline = time.monotonic() + 5
+    while store.persist.counts()["state_failed"] == 0 and time.monotonic() < deadline:
+        time.sleep(0.02)
+    health = client.get("/api/v1/health").json()
+    assert health["state_failed"] >= 1 and "write failed" in (health["state_last_error"] or "")
+    fake.fail = None
+    _flush()
+    assert fake.data.get("test_gates", {}).get(gid)
+
+
+def test_a_failed_load_stays_memory_only_and_writes_nothing(fake):
+    fake.fail = RuntimeError("firestore down")
+    fresh = Store()
+    report = fresh.load_state()
+    assert report["backend"] == "memory" and fresh.persist is None
+    assert state_store.status()["state_backend"] == "memory"
+    assert "load failed" in state_store.status()["state_error"]
+
+
+def test_unknown_value_is_memory_only_and_says_so(monkeypatch):
+    monkeypatch.setenv("SHIPGATE_STATE", "postgres")
+    fresh = Store()
+    assert fresh.load_state()["backend"] == "memory" and fresh.persist is None
+    status = state_store.status()
+    assert status["state_backend"] == "memory" and status["state_persisted"] is False
+    assert "not known" in status["state_error"]
+
+
+def test_reset_detaches_and_never_wipes(fake, client):
+    client.post("/api/v1/talk", json={"text": "ship demo-payments"})
+    _flush()
+    saved = len(fake.data["test_events"])
+    store.reset()
+    assert store.persist is None
+    assert len(fake.data["test_events"]) == saved
+
+
+def test_large_artefact_is_skipped_and_cannot_ship_after_reload(fake, client):
+    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    gid = opened["gate_id"]
+    gate = store.get_gate(gid)
+    gate.artefact = b"x" * (state_store.MAX_DOC_CHARS)  # base64 grows it past the cap
+    store.persist_gate(gid)
+    _flush()
+    assert fake.data["test_artefacts"][gid]["skipped"] is True
+    fresh = Store()
+    fresh.load_state()
+    try:
+        assert fresh.get_gate(gid).artefact == b""
+    finally:
+        fresh.persist.stop()
+
+
+def test_default_mode_never_imports_google_cloud_firestore():
+    backend = Path(__file__).resolve().parents[1]
+    code = (
+        "import sys\n"
+        "from fastapi.testclient import TestClient\n"
+        "from shipgate.main import app\n"
+        "with TestClient(app) as c:\n"
+        "    body = c.get('/api/v1/health').json()\n"
+        "    assert body['state_backend'] == 'memory', body\n"
+        "    c.post('/api/v1/talk', json={'text': 'ship demo-payments'})\n"
+        "assert 'google.cloud.firestore' not in sys.modules\n"
+        "print('ok')\n"
+    )
+    env = {key: value for key, value in os.environ.items() if not key.startswith("SHIPGATE_STATE")}
+    env["PYTHONPATH"] = str(backend)
+    result = subprocess.run([sys.executable, "-c", code], cwd=backend, env=env, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stdout.strip().endswith("ok")

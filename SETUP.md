@@ -131,6 +131,8 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | `SHIPGATE_AUDIT_PATH` | `backend/.shipgate-audit/audit.jsonl` | Where the chain is written. |
 | `SHIPGATE_CI_HMAC_SECRET` | unset | HMAC secret for `POST /api/v1/ci/webhook`. Unset plus non-loopback caller means 401. |
 | `SHIPGATE_AUDIT_SINK` | unset (off) | `cloud-logging` writes every audit chain event to Cloud Logging, log name `shipgate-audit`. Needs the `audit` extra (in the Docker image) and the Logging Log Writer role. Sink failures never block or allow a gate. Any other value writes nothing. |
+| `SHIPGATE_STATE` | `memory` | `firestore` writes gates, sessions, audit events and replays to Firestore in the background and reads them back at startup, so open gates survive a restart or redeploy. Needs the `state` extra (in the Docker image), the Firestore API, a Native mode database and the Cloud Datastore User role. Still one instance. Write failures are logged and shown in `/api/v1/health` (`state_failed`); they never block a request. Any other value, or a Firestore that cannot be read at startup, runs memory-only and health shows `state_backend: memory` with `state_error`. |
+| `SHIPGATE_STATE_PREFIX` | `shipgate` | Prefix for the Firestore collection names (`<prefix>_gates`, `<prefix>_events` and so on), so test and staging data do not mix. `SHIPGATE_STATE_DATABASE` picks the database (default `(default)`); the project comes from `GOOGLE_CLOUD_PROJECT` or the client default. |
 | `SHIPGATE_ALLOW_FIXTURE_MUTATION` | unset | `1` enables the one-bit-flip demo route. Leave off in any shared deploy. |
 
 **Google integrations (all off, all stubbed)**
@@ -191,9 +193,9 @@ gcloud run deploy ship-gate \
 
 This is the command that made the first revision (`ship-gate-00001-7rp`, 2 Dec). It starts the service on the stub model. The service has been redeployed since: as of 3 Dec 2026 it runs at https://ship-gate-387831123481.us-central1.run.app with Gemini switched on (next sections), and serves the console at `/` and the phone page at `/phone`. To redeploy without losing the Gemini, Live and audit sink settings, leave out `--set-env-vars`. Notes:
 
-- For a demo, use `--max-instances=1`. State is in memory (HANDOVER.md, known bug 3).
+- For a demo, use `--max-instances=1`. State is in memory (HANDOVER.md, known bug 3) unless `SHIPGATE_STATE=firestore`, which keeps it across restarts. Either way it is one instance.
 - `--set-env-vars` replaces the whole set. To add one variable later, use `--update-env-vars`.
-- The Dockerfile builds the web console, copies `backend`, `config`, `fixtures` and `eval/results`, installs the backend with the `gemini` and `audit` extras, and runs uvicorn on `${PORT:-8080}`. One URL serves the API, the console at `/` and the phone page at `/phone`. The demo fixture and price file must stay in the image.
+- The Dockerfile builds the web console, copies `backend`, `config`, `fixtures` and `eval/results`, installs the backend with the `gemini`, `audit` and `state` extras, and runs uvicorn on `${PORT:-8080}`. One URL serves the API, the console at `/` and the phone page at `/phone`. The demo fixture and price file must stay in the image.
 - Find the URL: `gcloud run services describe ship-gate --region=us-central1 --format='value(status.url)'`. Call it `<SERVICE_URL>` below.
 - Cloud Run reserves `/healthz` on `run.app` URLs. Use `/api/v1/health`. It is deployed and answered 200 on 3 Dec 2026.
 - Live OpenAPI: `<SERVICE_URL>/openapi.json`. Docs: `<SERVICE_URL>/docs`.
@@ -259,7 +261,7 @@ One-time setup (names only; never paste a value into a file):
    - variable `SHIPGATE_API_URL` = `<SERVICE_URL>` (https, no trailing slash).
    Or with the CLI: `gh secret set SHIPGATE_CI_HMAC_SECRET` (it prompts) and `gh variable set SHIPGATE_API_URL --body <SERVICE_URL>`.
 3. Cloud Run, same value: `gcloud run services update ship-gate --region=us-central1 --max-instances=1 --update-env-vars=SHIPGATE_CI_HMAC_SECRET=<value>`. Better: put it in Secret Manager and use `--update-secrets=SHIPGATE_CI_HMAC_SECRET=<secret-name>:latest` (the service account then needs Secret Manager Secret Accessor).
-4. Keep `--max-instances=1`. Gates live in memory, so a second instance would not know the gate.
+4. Keep `--max-instances=1`. Gates live in memory (with an optional Firestore copy), so a second instance would not know the gate.
 5. The live npm registry flag must be on for this run, so the gate reads `esbuild@0.28.2` from the real registry: `SHIPGATE_REGISTRY=live` (and `SHIPGATE_DEMO_PACKAGE=esbuild@0.28.2`, the default).
 
 Run it: Actions tab, "ship-gate release", Run workflow (optional `wait_seconds`, default 600). Or push to branch `demo/release`. Or `gh workflow run ship-gate-release.yml`. Then answer the phone: say why, then go.
