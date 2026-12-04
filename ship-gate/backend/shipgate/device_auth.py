@@ -85,3 +85,60 @@ def check(headers: Mapping[str, str], query: Mapping[str, str] | None = None) ->
     if not required():
         return {"ok": True, "principal": "", "reason": "device auth off"}
     return verify(token_from(headers, query))
+
+
+# Pairing codes. The Android app's deep links carry no fragment, so a long token cannot reach it by link.
+# The owner proves the key (an HMAC over principal and time) and gets a 6-digit code that lives 10 minutes
+# and works once. The approver types it on the phone; the phone trades it for its token. Codes live in
+# memory, so a restart drops them; mint a new one.
+CODE_TTL_S = 600
+PROOF_SKEW_S = 120
+MAX_FAILURES = 10  # wrong codes per 10 minutes, across all callers, before pairing locks until they age out
+
+_codes: dict[str, tuple[str, float]] = {}
+_failures: list[float] = []
+
+
+def proof(principal: str, ts: int, key: bytes | None = None) -> str:
+    key = _key() if key is None else key
+    return hmac.new(key, f"pair-code.{principal.strip().lstrip('@').lower()}.{int(ts)}".encode(), hashlib.sha256).hexdigest()
+
+
+def issue_code(principal: str, ts: int, given_proof: str, now: float | None = None) -> dict:
+    import secrets
+
+    now = time.time() if now is None else now
+    if len(_key()) < 32:
+        return {"ok": False, "reason": "device key is not set on the server"}
+    if abs(now - int(ts)) > PROOF_SKEW_S:
+        return {"ok": False, "reason": "proof is too old; check the clock and try again"}
+    if not hmac.compare_digest(proof(principal, ts), str(given_proof or "")):
+        return {"ok": False, "reason": "proof is wrong"}
+    name = principal.strip().lstrip("@").lower()
+    if not name:
+        return {"ok": False, "reason": "principal is empty"}
+    for code, (_p, expires) in list(_codes.items()):
+        if expires < now:
+            _codes.pop(code, None)
+    code = f"{secrets.randbelow(10**6):06d}"
+    _codes[code] = (name, now + CODE_TTL_S)
+    return {"ok": True, "code": code, "principal": name, "expires_in_s": CODE_TTL_S}
+
+
+def redeem_code(code: str, now: float | None = None) -> dict:
+    now = time.time() if now is None else now
+    while _failures and _failures[0] < now - CODE_TTL_S:
+        _failures.pop(0)
+    if len(_failures) >= MAX_FAILURES:
+        return {"ok": False, "reason": "too many wrong codes; wait 10 minutes"}
+    entry = _codes.pop(str(code or "").strip(), None)
+    if entry is None or entry[1] < now:
+        _failures.append(now)
+        return {"ok": False, "reason": "code is wrong or expired"}
+    principal = entry[0]
+    return {"ok": True, "principal": principal, "token": mint(principal, now=now)}
+
+
+def reset_codes() -> None:
+    _codes.clear()
+    _failures.clear()

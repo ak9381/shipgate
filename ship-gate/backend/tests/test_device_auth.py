@@ -136,3 +136,40 @@ def test_ci_gate_uses_the_sent_codeowners(client, paired_mode):
 
     assert "release-owner" in allow_list(store.get_gate(gate["id"]))
     assert "mallory" not in allow_list(store.get_gate(gate["id"]))
+
+
+def test_pairing_code_flow(client, paired_mode):
+    import time as _t
+
+    device_auth.reset_codes()
+    ts = int(_t.time())
+    bad = client.post("/api/v1/devices/code", json={"principal": "ak", "ts": ts, "proof": "0" * 64})
+    assert bad.status_code == 403
+    good = client.post("/api/v1/devices/code", json={"principal": "@AK", "ts": ts, "proof": device_auth.proof("ak", ts)})
+    assert good.status_code == 200
+    code = good.json()["code"]
+    assert len(code) == 6 and code.isdigit()
+    paired = client.post("/api/v1/devices/pair", json={"code": code}).json()
+    assert paired["ok"] is True and paired["principal"] == "ak"
+    assert device_auth.verify(paired["token"])["principal"] == "ak"
+    again = client.post("/api/v1/devices/pair", json={"code": code})
+    assert again.status_code == 403  # one use
+
+
+def test_stale_proof_and_lockout(client, paired_mode):
+    device_auth.reset_codes()
+    old = 1000
+    assert client.post("/api/v1/devices/code", json={"principal": "ak", "ts": old, "proof": device_auth.proof("ak", old)}).status_code == 403
+    for _ in range(device_auth.MAX_FAILURES):
+        client.post("/api/v1/devices/pair", json={"code": "000000"})
+    import time as _t
+
+    ts = int(_t.time())
+    code = client.post("/api/v1/devices/code", json={"principal": "ak", "ts": ts, "proof": device_auth.proof("ak", ts)}).json()["code"]
+    locked = client.post("/api/v1/devices/pair", json={"code": code}).json()
+    assert locked["ok"] is False and "too many" in locked["reason"]
+    device_auth.reset_codes()
+
+
+def test_pairing_routes_off_by_default(client):
+    assert client.post("/api/v1/devices/pair", json={"code": "123456"}).status_code == 404

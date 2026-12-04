@@ -74,6 +74,32 @@ def _paired(session_id: str, headers, query) -> dict:
     return result
 
 
+@app.post("/api/v1/devices/code")
+def device_code(body: dict = Body(default_factory=dict)) -> JSONResponse:
+    """Owner only: an HMAC proof over principal and time, made with SHIPGATE_DEVICE_KEY, buys a 6-digit pairing code."""
+    from shipgate import device_auth
+
+    if not device_auth.required():
+        return JSONResponse(status_code=404, content={"ok": False, "reason": "pairing is off"})
+    try:
+        ts = int(body.get("ts") or 0)
+    except (TypeError, ValueError):
+        ts = 0
+    result = device_auth.issue_code(str(body.get("principal") or ""), ts, str(body.get("proof") or ""))
+    return JSONResponse(status_code=200 if result["ok"] else 403, content=result)
+
+
+@app.post("/api/v1/devices/pair")
+def device_pair(body: dict = Body(default_factory=dict)) -> JSONResponse:
+    """The phone trades a pairing code for its signed token. One use, 10 minutes."""
+    from shipgate import device_auth
+
+    if not device_auth.required():
+        return JSONResponse(status_code=404, content={"ok": False, "reason": "pairing is off"})
+    result = device_auth.redeem_code(str(body.get("code") or ""))
+    return JSONResponse(status_code=200 if result["ok"] else 403, content=result)
+
+
 @app.middleware("http")
 async def device_auth_guard(request: Request, call_next):
     """Decision routes need a paired phone when SHIPGATE_DEVICE_AUTH=1. Stop and pause stay open: they only make things safer."""

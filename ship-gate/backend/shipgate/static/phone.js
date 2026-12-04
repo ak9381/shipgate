@@ -250,6 +250,11 @@ async function api(path, opts = {}) {
   });
   let body = null;
   try { body = await res.json(); } catch { body = null; }
+  if (res.status === 401 && body && /pair|token/i.test(body.reason || "")) {
+    try { localStorage.removeItem(DEVICE_KEY); } catch { /* ignore */ }
+    deviceToken = "";
+    showPairing(body.reason || "");
+  }
   return { ok: res.ok, status: res.status, body };
 }
 
@@ -2811,7 +2816,7 @@ function onLiveMessage(m) {
       break;
     case "error":
       if (m.code === "cap") fallbackToBrowser("Voice cap reached. Type instead.", true);
-      else if (m.code === "unpaired") { endLive("fallback"); toast("This phone is not paired. Open the pairing link. Still held.", "amber"); }
+      else if (m.code === "unpaired") { endLive("fallback"); showPairing(m.text || ""); }
       else fallbackToBrowser("Gemini Live failed. Browser voice now.");
       break;
     case "closed":
@@ -3628,10 +3633,41 @@ async function poll() {
   }
 }
 
+/* ---------- pairing: the server asks for a paired phone (health.device_auth) and this one has no token ---------- */
+
+function showPairing(why) {
+  if (document.getElementById("pairCard")) return;
+  const card = document.createElement("section");
+  card.id = "pairCard";
+  card.className = "pair glass";
+  card.setAttribute("aria-labelledby", "pairTitle");
+  card.innerHTML = `<h2 id="pairTitle">Pair this phone</h2>
+    <p>Only a paired code owner can approve. Type the 6-digit code from the release owner.</p>
+    <form novalidate><input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="Pairing code" placeholder="000000"><button type="submit">Pair</button></form>
+    <div class="pair-err" role="status" aria-live="polite"></div>`;
+  const err = card.querySelector(".pair-err");
+  if (why) err.textContent = why;
+  card.querySelector("form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const code = card.querySelector("input").value.replace(/\D/g, "");
+    if (code.length !== 6) { err.textContent = "The code has 6 digits."; return; }
+    err.textContent = "Pairing…";
+    let r;
+    try { r = await api("/api/v1/devices/pair", { method: "POST", body: JSON.stringify({ code }) }); } catch { r = { ok: false, body: null }; }
+    if (!r.ok || !r.body || !r.body.token) { err.textContent = (r.body && r.body.reason) || "Pairing failed. Still held."; return; }
+    deviceToken = r.body.token;
+    try { localStorage.setItem(DEVICE_KEY, deviceToken); } catch { /* storage blocked: paired for this visit only */ }
+    card.remove();
+    toast(`Paired as ${r.body.principal}.`);
+  });
+  document.body.appendChild(card);
+}
+
 async function loadHealth() {
   try {
     const r = await api("/api/v1/health");
     if (r.ok && r.body) {
+      if (r.body.device_auth && !deviceToken) showPairing("");
       state.health = r.body;
       readReviewerLabel(r.body);
       renderVoiceMode();

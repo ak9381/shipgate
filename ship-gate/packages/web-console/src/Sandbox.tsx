@@ -128,6 +128,36 @@ export function SandboxTicker({ view, onOpen }: { view: SandboxView; onOpen: () 
   );
 }
 
+/* Plain list of what failed or needs a look: failed stages first, then warnings, then the denied actions the
+   sandbox saw. Nothing renders when every stage passed. Text comes from the report; nothing is made up here. */
+function WhatWentWrong({ rows, feed }: { rows: SandboxRow[]; feed: SandboxEvent[] }) {
+  const bad = rows.filter((row) => row.key !== "summary" && (row.status === "fail" || row.status === "warn"));
+  const denied = Array.from(new Set(feed.filter((event) => event.denied).map((event) => event.text))).slice(0, 4);
+  if (!bad.length && !denied.length) return null;
+  bad.sort((a, b) => (a.status === b.status ? 0 : a.status === "fail" ? -1 : 1));
+  return (
+    <div className="sandbox-wrong" role="region" aria-label="What went wrong">
+      <h3>What went wrong</h3>
+      <ul>
+        {bad.map((row) => (
+          <li key={row.key} data-status={row.status}>
+            <span className={`tag ${row.status}`}>{row.status === "fail" ? "Fail" : "Warn"}</span>
+            <span>
+              <b>{row.label}.</b> {row.line || row.findings?.[0]?.text || ""}
+            </span>
+          </li>
+        ))}
+        {denied.map((text) => (
+          <li key={text} data-status="denied">
+            <span className="tag fail">Blocked</span>
+            <span className="mono">{text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /* A stage page opens its row and brings it into view. */
 function openRow(el: HTMLLIElement | null) {
   const details = el?.querySelector("details");
@@ -158,6 +188,7 @@ export function SandboxPanel({ view, openKey }: { view: SandboxView; openKey?: s
         </span>
       </div>
       {view.headline ? <p className="sandbox-headline">{view.headline}</p> : null}
+      <WhatWentWrong rows={rows} feed={timeline} />
       <ol className="checks">
         {rows.map((row) => {
           const p = pill(row.key === "summary" && running ? "running" : row.status);
@@ -191,7 +222,16 @@ export function SandboxPanel({ view, openKey }: { view: SandboxView; openKey?: s
           );
         })}
       </ol>
-      <div className="feedcol">
+      <div className="feedcol term" role="group" aria-label="Sandbox terminal">
+        <div className="term-bar">
+          <span className="term-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="term-title">sandbox{view.run_id ? ` · ${view.run_id}` : ""}</span>
+          <span className="term-net">network off</span>
+        </div>
         {feed.length ? (
           <ol className="feed" aria-live="polite" aria-label="Sandbox events, newest last">
             {feed.map((event, index) => (
