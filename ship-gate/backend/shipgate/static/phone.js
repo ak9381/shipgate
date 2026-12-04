@@ -3639,13 +3639,13 @@ function showPairing(why) {
   if (document.getElementById("pairCard")) return;
   const card = document.createElement("section");
   card.id = "pairCard";
-  card.className = "pair glass";
+  card.className = "paircard glass";
   card.setAttribute("aria-labelledby", "pairTitle");
   card.innerHTML = `<h2 id="pairTitle">Pair this phone</h2>
-    <p>Only a paired code owner can approve. Type the 6-digit code from the release owner.</p>
+    <p>Only a paired phone can approve. Enter the 6-digit code from the release owner.</p>
     <form novalidate><input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="Pairing code" placeholder="000000"><button type="submit">Pair</button></form>
-    <div class="pair-err" role="status" aria-live="polite"></div>`;
-  const err = card.querySelector(".pair-err");
+    <div class="paircard-err" role="status" aria-live="polite"></div>`;
+  const err = card.querySelector(".paircard-err");
   if (why) err.textContent = why;
   card.querySelector("form").addEventListener("submit", async (event) => {
     event.preventDefault();
