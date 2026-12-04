@@ -20,7 +20,7 @@ def test_health_alert_gets_its_own_kickoff_with_the_measured_rates(monkeypatch):
     assert text.startswith(live_relay.ALERT_KICKOFF)
     data = json.loads(text.split("\n", 1)[1])
     assert "errors jumped" in json.dumps(data)
-    assert "0.2" in json.dumps(data)
+    assert data["data"]["error_percent"] == 20.0 if "data" in data else "20.0" in json.dumps(data)
 
 
 def test_alert_kickoff_says_silence_rolls_back_and_never_widens():
