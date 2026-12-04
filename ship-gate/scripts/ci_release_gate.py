@@ -613,7 +613,9 @@ def wait_for_go(
         if viewed.get("artefact_sha256") != digest:
             reason = "server digest changed"
             break
-        if current in BOUND and verified_ship(viewed, digest):
+        if shipped and current in BOUND and verified_ship(viewed, digest):
+            # Exit 0 only after this pipeline re-hashed its own bytes and its ship call was accepted. A gate
+            # someone else already moved still goes through the re-hash (and the tamper test) below.
             result, reason = 0, f"BOUND ({current}) to {digest[:12]}"
             break
         if release_state(viewed) == "refused":
@@ -623,7 +625,7 @@ def wait_for_go(
             # Gemini is still checking in the background; the ship tool would refuse. Wait for it.
             time.sleep(poll_seconds)
             continue
-        if not shipped and spoken_go(viewed, digest):
+        if not shipped and (spoken_go(viewed, digest) or (current in BOUND and verified_ship(viewed, digest))):
             shipped = True
             if tamper_pause > 0:
                 print(f"TEST: waiting {tamper_pause:g} s before ship so a presenter can change one bit", flush=True)

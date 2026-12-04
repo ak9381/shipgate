@@ -496,10 +496,22 @@ async def rollout_health(gate_id: str, request: Request) -> dict:
         body = HealthIn.model_validate(raw)
     except ValueError:
         raise HTTPException(status_code=400, detail="fail closed: error_rate and baseline_error_rate are fractions from 0 to 1") from None
-    result = engine.rollout_health(gate_id, body.error_rate, body.baseline_error_rate)
+    result = engine.rollout_health(gate_id, body.error_rate, body.baseline_error_rate, _failed_count(raw))
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")
     return result
+
+
+def _failed_count(raw) -> int | None:
+    """samples.new.failed (or .err) from a probe report: failed requests on the new build. None when absent or odd."""
+    new = ((raw or {}).get("samples") or {}).get("new") if isinstance(raw, dict) else None
+    if not isinstance(new, dict):
+        return None
+    for key in ("failed", "err"):
+        value = new.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return None
 
 
 FLEET_REPORT_MAX_BYTES = 32 * 1024

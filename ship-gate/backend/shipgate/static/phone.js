@@ -491,6 +491,25 @@ function installGate() {
   return !!g && (g.kind === "preinstall" || g.kind === "install");
 }
 
+// A release opened by the signed CI webhook. Its pipeline ships it: the pipeline re-hashes the bytes it is about to
+// deploy and calls the ship tool with that digest. The server refuses a ship call from this page for such a gate.
+function ciGate() {
+  const g = state.gate;
+  return !!g && g.kind === "ci";
+}
+
+const PIPELINE_LINE = "Bound. The pipeline re-checks the bytes, then deploys.";
+
+// After a bound go: an install or a local release asks the ship tool now; a CI release waits for its pipeline,
+// and the screen moves when the gate's status does (syncFinal: rolling out, or rejected on a changed bit).
+function shipOrWait() {
+  if (!ciGate()) return callTool("ship");
+  setGateLine(PIPELINE_LINE);
+  speakThenListen(PIPELINE_LINE, { listen: false });
+  refreshGate();
+  return Promise.resolve();
+}
+
 // Closed by the server's ring timeout: no call length, the same as a fresh load of the same gate.
 const timedOut = () => ["hold_expired", "unanswered"].includes(state.endKind);
 
@@ -1708,7 +1727,7 @@ async function onReply(r) {
   if ((intent === "go" || intent === "widen") && r.accepted) {
     state.rolloutTalk = false;
     bound();
-    await callTool(intent === "go" ? "ship" : "widen");
+    await (intent === "go" ? shipOrWait() : callTool("widen"));
     return;
   }
 
@@ -2065,7 +2084,7 @@ async function finishReadback(result, heard = "") {
   if (result === "not_given") toast(copy("readbackSkip"));
   else setGateLine(copy("readbackMatched"));
   bound();
-  await callTool("ship");
+  await shipOrWait();
 }
 
 function renderReadback() {
@@ -2582,11 +2601,12 @@ function onLiveTool(m) {
   mark("t3_decision_recognised_ns");
   if (name === "say_go") {
     // The model cannot ship. The phone asks the ship tool, which re-hashes the bytes, exactly as in browser mode.
+    // A CI release waits for its pipeline instead (shipOrWait).
     if (!state.reviewerPassed) { state.reviewerPassed = true; state.review = "passed"; }
     if (readbackOn()) { startReadback("live"); return; }
     bound();
     endLiveAfterTurn();
-    callTool("ship");
+    shipOrWait();
     return;
   }
   const rolled = state.rolloutTalk || name === "rollback";

@@ -237,6 +237,19 @@ import threading as _threading
 _GATE_LOCKS: dict = {}
 _GATE_LOCKS_GUARD = _threading.Lock()
 DECISION_INTENTS = {"go", "allow_once", "allow_install", "load_it"}
+# Final states (review 4 Dec 2026, S1, S4, S5). Nothing spoken, no Live tool, no silence and no ship call moves a
+# gate out of one of these back to held, awaiting or rolling out. A new release needs a new gate.
+FINAL_STATES = frozenset({"blocked", "rejected", "stopped", "paused", "rolled_back"})
+FINAL_REASON = "a new release needs a new gate"
+
+
+def _set_status(gate: Gate, new: str) -> bool:
+    """Move the gate to `new` unless it sits in a final state and `new` is not final. Returns True if moved."""
+    if gate.status in FINAL_STATES and new not in FINAL_STATES:
+        log.info("gate %s stays %s; refused move to %s", gate.id, gate.status, new)
+        return False
+    gate.status = new
+    return True
 
 
 def gate_lock(gate_id: str):
@@ -338,6 +351,27 @@ def _investigate_hedged(text: str, draft: str) -> tuple[str, str, str, bool, boo
 _OPEN_STATUSES = {"awaiting", "held"}
 
 
+def _tightened_event(gate_id: str, source: str, before: str, after: str, verdict: str, provider: str, citations_ok: bool,
+                     extra: dict | None = None) -> None:
+    """Audit a route the model made stricter, so a block names its cause: the model's own cited line.
+
+    Called only when `after` is stricter than `before`. Live gate g_48eee6378f01 (4 Dec 2026) went to blocked
+    with no event saying why."""
+    from shipgate.policy_floor import _RANK
+
+    if _RANK.get(after, 2) <= _RANK.get(before, 2):
+        return
+    cited = list(dict.fromkeys(re.findall(r"\[E\d+:\d+\]", verdict or "")))
+    line = next((row.strip() for row in (verdict or "").splitlines() if row.strip()), "")[:300]
+    store.append_event(
+        gate_id,
+        "verdict.tightened",
+        {"source": source, "from": before, "to": after, "provider": provider, "citations": cited,
+         "citations_ok": citations_ok, "line": line, **(extra or {})},
+        _now(),
+    )
+
+
 def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     """The background verdict lands. It can only tighten: block blocks, a failure holds."""
     try:
@@ -361,6 +395,7 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     with llm.background_deadline():
         verdict, provider, label, live, failed = _investigate_hedged(text, draft)
     route = tighten_route(floor, suggested_route(verdict))
+    model_route, model_text = route, verdict
     ok, problems = evidence.validate_citations(text, verdict)
     if not ok:
         verdict = verdict + "\nCitation check failed (" + "; ".join(problems) + "). Fail closed."
@@ -369,6 +404,8 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     if gate is None:
         return
     with gate_lock(gate_id):
+        if not failed:
+            _tightened_event(gate.id, "investigator", floor, model_route, model_text, provider, ok)
         current = gate.verdict_text or ""
         gate.verdict_text = verdict + current[len(draft):] if current.startswith(draft) else verdict + "\n" + current
         gate.provider, gate.provider_label, gate.live_gemini = provider, label, live
@@ -440,6 +477,7 @@ def _finish(
         from shipgate.policy_floor import suggested_route, tighten_route
 
         route = tighten_route(floor, suggested_route(verdict))
+    model_route, model_text = route, verdict
     ok, problems = evidence.validate_citations(text, verdict)
     fail_closed = provider_failed or not ok
     if not ok:
@@ -518,6 +556,8 @@ def _finish(
     ts = gate.created_at
     store.append_event(gate.id, "gate.opened", {"kind": kind, "repo": repo, "decision": decision}, ts)
     store.append_event(gate.id, "scan.completed", {"findings": len(findings), "route": route}, ts)
+    if not one_shot and not pending and not provider_failed:
+        _tightened_event(gate.id, "investigator", floor, model_route, model_text, provider, ok)
     store.append_event(gate.id, "evidence.ready", {"nonce": nonce, "chars": len(text)}, ts)
     if pending:
         store.append_event(gate.id, "verdict.pending", {"provider": provider, "decision": decision}, ts)
@@ -1267,8 +1307,7 @@ def barge_in(session_id: str, text: str = "") -> dict:
             "status": gate.status,
             "shipped": False,
         }
-    if cancelled and "go" in cancelled and gate.status != "rolling_out":
-        gate.status = "held"
+    if cancelled and "go" in cancelled and gate.status != "rolling_out" and _set_status(gate, "held"):
         gate.decision = "hold"
     session.state = "closed"
     session.prompt = "Barge-in took the safe route. The pending release is cancelled." if cancelled else "Nothing was pending."
@@ -1496,10 +1535,17 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
     previous = session.review or {}
     escalated_to = str(previous.get("escalated_to") or "")
     speaker_name = (speaker or "").strip().lstrip("@").lower()
-    if previous.get("verdict") == "escalate" and not continues and (not speaker_name or speaker_name != escalated_to.lower()):
+    # A continuation is the rest of one spoken answer that Live split at a pause. It is joined with the part
+    # before it only once per answer: a chained continuation is a new answer, so it cannot reset the count.
+    # It may clear an escalation only when the count escalated on the first part of this same answer; a
+    # model "escalate" is final for this person (review 4 Dec 2026, S7).
+    can_continue = bool(continues and str(previous.get("transcript") or "").strip() and not previous.get("continued"))
+    if previous.get("verdict") == "escalate" and previous.get("escalated_by") != "count":
+        can_continue = False
+    if previous.get("verdict") == "escalate" and not can_continue and (not speaker_name or speaker_name != escalated_to.lower()):
         # An escalation sticks: a new reason from the same (or an unnamed) person cannot clear it; only the
         # named second approver can answer now (rehearsal 4 Dec 2026, gate g_e6328ca56c28). A continuation of
-        # the very answer that was escalated is still re-reviewed whole below.
+        # the very answer that was escalated by the count is still re-reviewed whole below.
         held = dict(previous)
         held["question"] = f"This was escalated to {escalated_to or 'a second approver'}. Only they can answer now."
         session.review = held
@@ -1517,10 +1563,10 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
     base = int(previous.get("followups") or 0)
     followed_up = (
         str(previous.get("transcript") or "").strip()
-        if not continues and previous.get("verdict") == "ask_follow_up"
+        if not can_continue and previous.get("verdict") == "ask_follow_up"
         else ""
     )
-    if continues and str(previous.get("transcript") or "").strip():
+    if can_continue:
         # One spoken answer that Live split at a pause (4 Dec 2026). Review the whole answer, and count from
         # where the count stood before its first part, so the split does not add a failed answer.
         text = str(previous["transcript"]).strip() + " " + text.strip()
@@ -1544,9 +1590,11 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
     result["followups"] = followups
     result["followups_before"] = base
     result["transcript"] = text
+    result["continued"] = can_continue
     # Two failed answers escalate. A model "escalate" (an evasive or suspicious answer) is honoured at once.
     if result["verdict"] != "pass" and (followups >= 2 or result["verdict"] == "escalate"):
         two = followups >= 2
+        result["escalated_by"] = "model" if result["verdict"] == "escalate" else "count"
         result["verdict"] = "escalate"
         owners = sorted(allow_list(gate))
         speaker_name = (speaker or "").strip().lstrip("@").lower()
@@ -1748,11 +1796,16 @@ def _speak(
         from shipgate.services import begin_release
 
         return begin_release(arg or text)
-    if intent in DECISION_INTENTS and (getattr(gate, "verdict_pending", False) or gate.status == "blocked"):
-        # No decision counts before the Gemini verdict lands, or on a blocked gate: no one-shot grant,
-        # no bound go, no Cloud Deploy approval (review finding, 3 Dec 2026).
+    if intent in DECISION_INTENTS and (getattr(gate, "verdict_pending", False) or gate.status in FINAL_STATES):
+        # No decision counts before the Gemini verdict lands, or on a final gate (blocked, rejected, stopped,
+        # paused, rolled back): no one-shot grant, no bound go, no Cloud Deploy approval (reviews 3 and 4 Dec 2026).
         model = "Gemini" if llm_mode_is_gemini() else "The model"
-        why = "gate is blocked" if gate.status == "blocked" else f"{model} is still checking the evidence; held"
+        if gate.status == "blocked":
+            why = "gate is blocked"
+        elif gate.status in FINAL_STATES:
+            why = f"gate is {gate.status}; {FINAL_REASON}"
+        else:
+            why = f"{model} is still checking the evidence; held"
         store.append_event(gate.id, "voice.refused", {"intent": intent, "reason": why}, _now())
         return {"accepted": False, "intent": intent, "status": gate.status, "reason": why, "shipped": False}
     if intent in DECISION_INTENTS and session.review.get("verdict") != "pass":
@@ -1761,6 +1814,13 @@ def _speak(
         intent = "reason"
     if intent == "reason":
         return _submit_reason(gate, session, text, speaker, continues)
+    if gate.status in FINAL_STATES and intent != "block_install":
+        # A hold, an unrecognised sentence, a widen, a swap or an allow once never reopens a final gate.
+        why = f"gate is {gate.status}; {FINAL_REASON}"
+        session.prompt = f"This gate is {gate.status.replace('_', ' ')}. Nothing changes. A new release needs a new gate."
+        store.append_event(gate.id, "voice.refused", {"intent": intent, "reason": why}, _now())
+        _publish_gate(gate)
+        return {"accepted": False, "intent": intent, "status": gate.status, "reason": why, "shipped": False}
     from shipgate.policy import approver_allows, policy_enabled
 
     if policy_enabled() and intent in {"go", "load_it"}:
@@ -2038,7 +2098,7 @@ def silence_transition(session_id: str, source: str) -> dict | None:
         gate.decision = "hold"
         gate.rollout["percent"] = 0
         effect = "rolled_back"
-    elif gate.status in {"stopped", "paused", "rolled_back", "clear", "allowed_once", "blocked"}:
+    elif gate.status in FINAL_STATES or gate.status in {"clear", "allowed_once"}:
         effect = "unchanged"
     else:
         gate.status = "held"
@@ -2072,6 +2132,8 @@ def _advance_refused(gate: Gate, session: Session | None) -> str | None:
         return f"rollout is {gate.status}"
     if gate.status == "blocked":
         return "gate is blocked"
+    if gate.status in FINAL_STATES:
+        return f"gate is {gate.status}; {FINAL_REASON}"
     if getattr(gate, "verdict_pending", False):
         return "Gemini is still checking the evidence; held"
     sandbox = getattr(gate, "sandbox", None) or {}
@@ -2115,8 +2177,17 @@ def ship(gate_id: str, session_id: str, pipeline_sha256: str | None = None) -> d
         return _ship(gate_id, session_id, gate, pipeline_sha256)
 
 
+PIPELINE_SHIPS = "the pipeline ships this gate: it re-hashes the artefact and sends X-Shipgate-Artefact-Sha256"
+
+
 def _ship(gate_id: str, session_id: str, gate, pipeline_sha256: str | None = None) -> dict:
     session = store.get_session(session_id) if session_id else None
+    if gate is not None and gate.kind == "ci" and not (pipeline_sha256 or "").strip():
+        # A gate opened by the signed CI webhook is shipped by the pipeline only, after its own re-hash (and the
+        # opt-in one-bit tamper test). A header-less call (the phone) changes nothing (review 4 Dec 2026, S2).
+        store.append_event(gate.id, "tool.refused", {"tool": "go", "reason": PIPELINE_SHIPS}, _now())
+        _publish_gate(gate)
+        return {"accepted": False, "status_code": 409, "reason": PIPELINE_SHIPS, "status": gate.status}
     if gate is not None:
         refused = _advance_refused(gate, session)
         from shipgate.config import readback_enabled
@@ -2133,6 +2204,8 @@ def _ship(gate_id: str, session_id: str, gate, pipeline_sha256: str | None = Non
                 # A changed bit in the pipeline's copy. Rejected, like a changed bit in the server's copy.
                 gate.status = "rejected"
                 gate.decision = "hold"
+                session.state = "closed"
+                store.clear_deadline(session)
                 shown = sent[:64] if all(c in "0123456789abcdef" for c in sent) else "(not a sha256 digest)"
                 store.append_event(
                     gate.id,
@@ -2149,6 +2222,13 @@ def _ship(gate_id: str, session_id: str, gate, pipeline_sha256: str | None = Non
                     "bound": gate.announced_sha256,
                     "status": gate.status,
                 }
+        if gate.status in {"rolling_out", "clear"} and refused is None:
+            # Already shipped. A repeat call (a pipeline that re-checks its bytes after another caller shipped)
+            # confirms the digest above and changes nothing: it must not reset a widened rollout to 10 percent.
+            store.append_event(gate.id, "tool.ship_repeat", {"status": gate.status, "checked": pipeline_sha256 is not None}, _now())
+            _publish_gate(gate)
+            return {"accepted": True, "status_code": 200, "status": gate.status, "rollout": gate.rollout,
+                    "artefact_sha256": gate.announced_sha256, "already_shipped": True}
     return _tool(gate_id, session_id, "go", _enter_rollout)
 
 
@@ -2157,6 +2237,9 @@ def _latest(session: Session, intent: str) -> dict | None:
         return None
     for decision in reversed(session.decisions):
         if decision.get("intent") == intent:
+            if decision.get("used"):
+                # A spoken widen moves one ring once. The unsigned route cannot replay it (review 4 Dec 2026, S6).
+                return None
             return decision
     return None
 
@@ -2198,6 +2281,8 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
             "status": gate.status,
         }
     apply(gate)
+    if intent == "widen":
+        decision["used"] = True
     if intent == "go":
         _stamp(gate, "t4_hash_verified_release_ns")
     store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True}, _now())
@@ -2206,7 +2291,7 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
 
 
 def _enter_rollout(gate: Gate) -> None:
-    if gate.status in {"paused", "stopped", "rolled_back"}:
+    if gate.status in FINAL_STATES:
         return
     if gate.kind == "preinstall":
         # An install has no rollout: the bound go clears this exact package for the developer's machine.
@@ -2275,6 +2360,9 @@ def rollback(gate_id: str, session_id: str, text: str = "roll back", channel: st
         session.decisions.append({"intent": "rollback", "text": text, "artefact_sha256": "", "accepted": True, "at": at})
         if session.alert_reason == "health_spike" or effect == "rolled_back":
             session.silence_consumed = True
+        if effect == "rolled_back":
+            # Rolled back is final: this session can bind nothing more (review 4 Dec 2026, S4).
+            session.state = "closed"
         store.clear_deadline(session)
         session.prompt = "Rolled back. The rollout is at 0 percent." if effect == "rolled_back" else "Held. Nothing ships."
         store.append_event(
@@ -2322,14 +2410,27 @@ def pause(gate_id: str) -> dict:
     return {"ok": True, "asked_phone": True, "session_id": session.id, "status": gate.status}
 
 
-def rollout_health(gate_id: str, error_rate: float, baseline: float) -> dict:
+def rollout_health(gate_id: str, error_rate: float, baseline: float, failed: int | None = None) -> dict:
+    """`failed`: failed probe requests on the new build in the report's window, when the probe sends counts.
+    A spike then also needs at least config.health_min_failed() of them, so one flaky request does not page."""
+    from shipgate.config import health_min_failed
+
     gate = store.get_gate(gate_id)
     if gate is None:
         return {"ok": False, "status_code": 404}
     gate.rollout["error_rate"] = error_rate
     gate.rollout["baseline_error_rate"] = baseline
     spike = error_rate >= 0.05 and (baseline <= 0 or error_rate >= baseline * 3)
-    store.append_event(gate.id, "rollout.health", {"error_rate": error_rate, "baseline": baseline, "spike": spike}, _now())
+    need = health_min_failed()
+    if spike and failed is not None and failed < need:
+        spike = False
+    store.append_event(
+        gate.id,
+        "rollout.health",
+        {"error_rate": error_rate, "baseline": baseline, "spike": spike,
+         **({"failed": failed, "min_failed": need} if failed is not None else {})},
+        _now(),
+    )
     session = store.get_session(gate.session_id) if gate.session_id else None
     # A probe reports every few seconds. Page once per alert: a repeat spike must not restart the
     # silence countdown (silence still rolls back) or re-page a person who answered with a go.
@@ -2723,7 +2824,12 @@ def sandbox_report(gate_id: str, report: dict, *, replay: bool = False) -> dict:
         verdict = completed["text"]
         ok, _problems = evidence.validate_citations(gate.evidence_text, verdict)
         if ok:
+            before_model = route
             route = tighten_route(route, suggested_route(verdict))
+            if route != before_model:
+                # The model's re-read of the sandbox evidence is stricter than the sandbox policy. Say so.
+                _tightened_event(gate.id, "sandbox", before_model, route, verdict, str(completed.get("provider") or ""), True,
+                                 {"sandbox_route": pol["route"]})
             gate.verdict_text = gate.verdict_text + "\nSandbox: " + verdict
         else:
             gate.fail_closed = True
@@ -2744,7 +2850,7 @@ def sandbox_report(gate_id: str, report: dict, *, replay: bool = False) -> dict:
     store.append_event(
         gate.id,
         "sandbox.report",
-        {"run_id": norm["run_id"], "overall": norm["overall"], "route": pol["route"], "replay": replay, "statuses": {n: norm["sections"][n]["status"] for n in sandbox_gate.SECTIONS}},
+        {"run_id": norm["run_id"], "overall": norm["overall"], "route": pol["route"], "final_route": route, "replay": replay, "statuses": {n: norm["sections"][n]["status"] for n in sandbox_gate.SECTIONS}},
         _now(),
     )
     _sandbox_rearm(gate, _prompt_for(gate, held_prompt, line, "block" if route == "block" else ("voice" if pol["route"] != "clear" or timed_out else "clear")))

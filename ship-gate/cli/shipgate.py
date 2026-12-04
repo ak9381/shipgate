@@ -398,7 +398,8 @@ def wait_release(
         if gate.get("artefact_sha256") != digest:
             say("fail closed: the gate's digest changed")
             return REFUSED_EXIT
-        if current in BOUND and verified_ship(gate, digest):
+        if shipped and current in BOUND and verified_ship(gate, digest):
+            # OK only after this client re-hashed its own bytes and its ship call was accepted.
             say(f"bound: {current} to {digest}")
             return OK
         if release_state(gate) == "refused":
@@ -407,7 +408,7 @@ def wait_release(
         if gate.get("verdict_pending"):
             time.sleep(poll_s)
             continue
-        if not shipped and spoken_go(gate, digest):
+        if not shipped and (spoken_go(gate, digest) or (current in BOUND and verified_ship(gate, digest))):
             shipped = True
             if tamper_pause > 0:
                 say(f"TEST: waiting {tamper_pause:g} s before ship so a presenter can change one bit")

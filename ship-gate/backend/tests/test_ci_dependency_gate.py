@@ -86,7 +86,7 @@ def test_natural_reason_passes_then_go_ships(client, monkeypatch):
     assert said["reviewer"]["verdict"] == "pass", said
     went = _say(client, sid, "go", sha)
     assert went["accepted"] is True
-    shipped = client.post(f"/api/v1/gates/{gate['id']}/tools/ship", headers={"x-shipgate-voice-session": sid})
+    shipped = client.post(f"/api/v1/gates/{gate['id']}/tools/ship", headers={"x-shipgate-voice-session": sid, "x-shipgate-artefact-sha256": sha})
     assert shipped.status_code == 200, shipped.text
 
 

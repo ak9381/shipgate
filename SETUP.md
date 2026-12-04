@@ -104,12 +104,14 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | `SHIPGATE_LIVE_MAX_SECONDS_DAY` | `1800` | Gemini Live seconds allowed per UTC day across all sessions. When spent, the relay refuses with code cap and the phone falls back to browser speech. |
 | `SHIPGATE_DEMO_KEY` | unset | Owner key for recordings. Requests with header `X-Shipgate-Demo-Key` skip the per address limits (global caps still apply) and may flip the demo fixture. Never logged. Set it from Secret Manager. |
 | `SHIPGATE_RL_*` | see `shipgate/limits.py` | Per address limits: mutate 6 a minute and 60 a day, gate 20 and 300, voice 30 and 600, live 3 per 10 minutes and 20 a day. GET routes are never limited. |
+| `SHIPGATE_RL_LIVE_PER_10MIN`, `SHIPGATE_RL_LIVE_PER_DAY` | `3`, `20` | Live sessions per address. A browser websocket cannot send the demo key, so raise these for a recording day, with `SHIPGATE_LIVE_MAX_SESSIONS` (per process) and `SHIPGATE_LIVE_MAX_SECONDS` (per call). Estimate the spend first and put them back afterwards. |
 
 **Behaviour**
 
 | Name | Default | What it does |
 | --- | --- | --- |
 | `SHIPGATE_SILENCE_SECONDS` | `8` | Silence deadline before the safe route. |
+| `SHIPGATE_HEALTH_MIN_FAILED` | `2` | A rollout health report that carries counts (`samples.new.failed`) pages the phone only when at least this many probe requests on the new build failed in the window. One flaky request (1 of 15 is 6.7 percent against a zero baseline) no longer pages. Reports without counts keep the rate rule. Once paged, silence still rolls back. |
 | `SHIPGATE_SILENCE_START` | `spoken` | `spoken`: the countdown for a new gate starts when the phone sends `prompt_spoken` (or its first `alert_ack`). `open`: at gate open (old behaviour). A health-spike alert always starts at once. |
 | `SHIPGATE_APPROVER_POLICY` | off | `1` means a spoken go or load-it must come from a CODEOWNERS approver. |
 | `SHIPGATE_IDENTITY`, `SHIPGATE_IDENTITY_LIVE` | `off` | `off`, `fake` (tests) or `iap` (header shape only). |
@@ -226,6 +228,7 @@ gcloud run services update ship-gate --region=us-central1 --max-instances=1 \
 - Check `GET /api/v1/health`: `live_enabled` is true; `live_gemini` and `live_provider_label: gemini-live` turn on only after a session got real audio or a transcript back.
 - Spend: the caps limit sessions and seconds, not rupees. Watch Billing. `GET /api/v1/cost` shows Live tokens by modality from `usage_metadata`.
 - Roll back: `--update-env-vars=SHIPGATE_LIVE=off`.
+- How a spoken go is checked in Live (since 4 Dec 2026). The model's `say_go` call must name the first 4 build characters, and the person's own transcript must hold them too. The transcript is lowercased, number words (zero to nine) become digits, letter names (`ay`/`a`, `bee`, `see`, `dee`, `ee`/`e`, `eff`) become letters, and everything else is dropped. The go counts when at least 3 of the first 4 characters appear in that order. One may be missing because real transcripts drop characters: "Go 5.84" was heard for "five B eight four", and "Go eees." for "E E E F". Otherwise the gate answers "say go and the first four characters of the build again". This is a loose check. It stops a model that fills in the prefix on a bare "go" or "haan". It does not prove the person read all four characters. "ship", "karo" and "kar do" are no longer go words, so "just ship it" is not a go. In browser speech and typed mode the page sends the full digest with the go, so there the go is bound to the build the phone shows, not to characters the person said.
 
 ### Cloud Logging audit sink (judge ask 2)
 
@@ -243,7 +246,7 @@ gcloud run services update ship-gate --region=us-central1 \
 
 ### Live release workflow on GitHub Actions (judge ask 1)
 
-`.github/workflows/ship-gate-release.yml` builds `ship-gate/demo-release` (the fictional `demo-payments`, with `esbuild` pinned to `0.28.2` and its lockfile), hashes it, opens a gate through the signed CI webhook (held until the sandbox reports), runs the sandbox (next section), and waits for a spoken go on the phone. When the go is bound to that digest it calls the ship tool, which re-hashes the bytes on the server. Only then does the next step re-check the digest and run `npm ci --ignore-scripts=false`. Refused, held, paused, stopped, rolled back, unreachable or timed out all fail the job. At the end it prints the gate id, the console link (`<SERVICE_URL>/?gate=<id>`) and latency by source from `/api/v1/latency/decisions`.
+`.github/workflows/ship-gate-release.yml` builds `ship-gate/demo-release` (the fictional `demo-payments`, with `esbuild` pinned to `0.28.2` and its lockfile), hashes it, opens a gate through the signed CI webhook (held until the sandbox reports), runs the sandbox (next section), and waits for a spoken go on the phone. When the go is bound to that digest the pipeline re-hashes its own copy of the artefact (and runs the opt-in one-bit tamper test) and calls the ship tool with that digest in `X-Shipgate-Artefact-Sha256`; the server re-hashes its copy too. A gate opened by the CI webhook is shipped by its pipeline only: a ship call without that header is refused with 409, so the phone shows "Bound. The pipeline re-checks the bytes, then deploys." and waits. Only then does the next step re-check the digest and run `npm ci --ignore-scripts=false`. Refused, held, paused, stopped, rolled back, unreachable or timed out all fail the job. At the end it prints the gate id, the console link (`<SERVICE_URL>/?gate=<id>`) and latency by source from `/api/v1/latency/decisions`.
 
 One-time setup (names only; never paste a value into a file):
 

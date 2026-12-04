@@ -222,7 +222,7 @@ def test_spoken_go_rejects_a_different_hash_and_a_flipped_bit(client, monkeypatc
     assert bad["accepted"] is False
     ship = client.post(
         f"/api/v1/gates/{opened['id']}/tools/ship",
-        headers={"X-Shipgate-Voice-Session": opened["session_id"]},
+        headers={"X-Shipgate-Voice-Session": opened["session_id"], "X-Shipgate-Artefact-Sha256": opened["artefact_sha256"]},
     )
     assert ship.status_code == 409
     assert client.get(f"/api/v1/gates/{opened['id']}").json()["status"] != "rolling_out"
@@ -238,7 +238,7 @@ def test_spoken_go_rejects_a_different_hash_and_a_flipped_bit(client, monkeypatc
     assert mutated["recomputed"] != mutated["announced"]
     rejected = client.post(
         f"/api/v1/gates/{fresh['id']}/tools/ship",
-        headers={"X-Shipgate-Voice-Session": fresh["session_id"]},
+        headers={"X-Shipgate-Voice-Session": fresh["session_id"], "X-Shipgate-Artefact-Sha256": fresh["artefact_sha256"]},
     )
     assert rejected.status_code == 409
     assert rejected.json()["accepted"] is False
@@ -254,7 +254,7 @@ def test_matching_go_rolls_out_then_silence_rolls_back(client):
     )
     shipped = client.post(
         f"/api/v1/gates/{opened['id']}/tools/ship",
-        headers={"X-Shipgate-Voice-Session": opened["session_id"]},
+        headers={"X-Shipgate-Voice-Session": opened["session_id"], "X-Shipgate-Artefact-Sha256": opened["artefact_sha256"]},
     )
     assert shipped.status_code == 200
     assert shipped.json()["status"] == "rolling_out"
@@ -281,7 +281,7 @@ def test_widen_is_voice_only_and_hash_bound(client, monkeypatch):
     )
     client.post(
         f"/api/v1/gates/{opened['id']}/tools/ship",
-        headers={"X-Shipgate-Voice-Session": opened["session_id"]},
+        headers={"X-Shipgate-Voice-Session": opened["session_id"], "X-Shipgate-Artefact-Sha256": opened["artefact_sha256"]},
     )
     client.post(
         f"/api/v1/voice/{opened['session_id']}/utterance",
@@ -332,7 +332,7 @@ def test_desktop_pause_asks_why_and_does_not_resume(client):
     )
     shipped = client.post(
         f"/api/v1/gates/{opened['id']}/tools/ship",
-        headers={"X-Shipgate-Voice-Session": opened["session_id"]},
+        headers={"X-Shipgate-Voice-Session": opened["session_id"], "X-Shipgate-Artefact-Sha256": opened["artefact_sha256"]},
     )
     assert shipped.json()["status"] == "rolling_out"
     paused = client.post(f"/api/v1/gates/{opened['id']}/pause").json()
@@ -369,7 +369,7 @@ def test_desktop_pause_asks_why_and_does_not_resume(client):
     )
     client.post(
         f"/api/v1/gates/{other['id']}/tools/ship",
-        headers={"X-Shipgate-Voice-Session": other["session_id"]},
+        headers={"X-Shipgate-Voice-Session": other["session_id"], "X-Shipgate-Artefact-Sha256": other["artefact_sha256"]},
     )
     quiet = client.post(f"/api/v1/gates/{other['id']}/pause").json()
     client.post(f"/api/v1/voice/{quiet['session_id']}/silence")

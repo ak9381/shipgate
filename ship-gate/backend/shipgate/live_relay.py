@@ -30,6 +30,7 @@ import base64
 import json
 import logging
 import os
+import re
 import secrets
 import time
 
@@ -46,7 +47,17 @@ OUT_BYTES_PER_S = 24000 * 2
 ERROR_TEXT = "model failed. Gate stays held."
 PROVIDER = "gemini-live"
 DEFAULT_SILENCE_MS = 1000
-GO_WORDS = ("go", "confirm", "ship", "haan", "kar do", "karo", "chalao", "approve")
+# "ship", "karo" and "kar do" are not go words: they turn up in ordinary reasons ("just ship it"). A Hinglish
+# "go kar do" still counts through "go" (review 4 Dec 2026, S3).
+GO_WORDS = ("go", "confirm", "haan", "chalao", "approve")
+# Spoken build characters. Live transcripts write some as words; map them to the hex character.
+SPOKEN_HEX = {
+    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+    "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+    "a": "a", "ay": "a", "bee": "b", "b": "b", "see": "c", "cee": "c", "c": "c",
+    "dee": "d", "d": "d", "e": "e", "ee": "e", "eff": "f", "ef": "f", "f": "f",
+}
+SAY_THE_BUILD = "say go and the first four characters of the build again"
 
 _STATE: dict = {"started": 0, "succeeded": False, "active": set(), "day": "", "seconds_used": 0.0}
 
@@ -460,6 +471,32 @@ def _said_widen(heard: str) -> bool:
     return " widen " in cleaned or "वाइडन" in cleaned
 
 
+def normalise_spoken_hex(heard: str) -> str:
+    """The hex characters a person said, in order: number words to digits, letter names to letters, then
+    everything that is not 0-9 or a-f dropped (spaces, punctuation, other letters)."""
+    words = re.findall(r"[a-z0-9]+", (heard or "").lower())
+    joined = "".join(SPOKEN_HEX.get(word, word) for word in words)
+    return "".join(ch for ch in joined if ch in "0123456789abcdef")
+
+
+def _in_order(needle: str, hay: str) -> bool:
+    it = iter(hay)
+    return all(ch in it for ch in needle)
+
+
+def heard_build_chars(heard: str, prefix: str) -> bool:
+    """True when at least 3 of the first 4 build characters appear in order in the person's transcript.
+
+    Transcripts drop characters ("Go 5.84" for "five B eight four", "Go eees." for "E E E F", both seen live
+    on 4 Dec 2026), so one of the four may be missing. Two missing, or the wrong order, is refused."""
+    want = (prefix or "").lower()[:4]
+    if len(want) < 4:
+        return False
+    got = normalise_spoken_hex(heard)
+    picks = [want] + [want[:i] + want[i + 1:] for i in range(4)]
+    return any(_in_order(pick, got) for pick in picks)
+
+
 def _said_go(heard: str) -> bool:
     cleaned = " " + " ".join(heard.lower().replace(".", " ").replace(",", " ").split()) + " "
     return any(f" {word} " in cleaned for word in GO_WORDS)
@@ -508,6 +545,11 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
         elif len(prefix) < 4 or not all(ch in "0123456789abcdef" for ch in prefix) or not announced.startswith(prefix):
             store.append_event(gate.id, "tool.refused", {"tool": "say_go", "reason": "hash prefix does not match"}, engine._now())
             result = {"accepted": False, "reason": "hash prefix does not match. Ask for go and the first 4 characters again."}
+        elif not heard_build_chars(heard, announced):
+            # The model's argument is not enough: it was told the prefix. The person's own words must hold the
+            # build characters (at least 3 of the first 4, in order).
+            store.append_event(gate.id, "tool.refused", {"tool": "say_go", "reason": "build characters not in the transcript"}, engine._now())
+            result = {"accepted": False, "reason": SAY_THE_BUILD}
         else:
             outcome = engine.speak(session_id, "go", gate.announced_sha256, scripted_intent="go", channel=PROVIDER)
             result = {

@@ -35,6 +35,17 @@ def silence_seconds() -> float:
     return max(0.05, value)
 
 
+def health_min_failed() -> int:
+    """Failed probe requests a health report must show before a spike pages (SHIPGATE_HEALTH_MIN_FAILED, default 2).
+
+    Only applies when the report carries counts (samples.new.failed). One flaky request in a 15-request window is
+    6.7 percent against a zero baseline, which used to page and, with silence, roll back a clean canary."""
+    try:
+        return max(1, int(os.environ.get("SHIPGATE_HEALTH_MIN_FAILED", "2")))
+    except ValueError:
+        return 2
+
+
 def advisory_mode() -> str:
     return os.environ.get("SHIPGATE_ADVISORY_MODE", "live").strip().lower() or "live"
 

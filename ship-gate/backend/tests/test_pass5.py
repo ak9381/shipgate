@@ -61,6 +61,15 @@ def test_hinglish_go_is_hash_bound(client):
         json={"text": "theek hai, go kar do", "artefact_sha256": "0" * 64},
     ).json()
     assert wrong["accepted"] is False
+    # A go with the wrong hash rejects the gate, and rejected is final (review 4 Dec 2026, S5).
+    again = client.post(
+        f"/api/v1/voice/{opened['session_id']}/utterance",
+        json={"text": "theek hai, go kar do", "artefact_sha256": opened["artefact_sha256"]},
+    ).json()
+    assert again["accepted"] is False
+    assert again["status"] == "rejected"
+    # A new release needs a new gate. There, the Hinglish go binds to the right hash.
+    opened = client.post("/api/v1/install/check", json=_suspicious()).json()
     say_reason(client, opened['session_id'], opened["artefact_sha256"])
     spoken = client.post(
         f"/api/v1/voice/{opened['session_id']}/utterance",
