@@ -308,3 +308,25 @@ def test_typed_answer_is_not_measured(client, live, monkeypatch):
     rows = _latency_run(client, live, turns, lambda ws: ws.send_json({"type": "text", "text": GOOD}))
     assert all(r["latency_ms"] is None for r in rows), rows
     assert client.get("/api/v1/latency/decisions").json()["live_turns"]["n"] == 0
+
+
+def test_spoken_latency_counts_from_the_last_voiced_frame(client, live, monkeypatch):
+    """Gemini's end-of-speech signal comes after its own silence wait, just before it replies, so timing from it
+    gave 0.9 ms on 4 Dec 2026. The wait the person hears starts at the last mic frame with voice in it."""
+    monkeypatch.setenv("SHIPGATE_LIVE_REASON_SETTLE_MS", "20")
+    turns = [
+        [said("This is held."), audio(b"\x01\x02"), done()],
+        [heard(GOOD), call("submit_reason", {"text": "x"}, "t1"), done()],
+        [0.05, said("The reviewer passed."), audio(b"\x03\x04"), done()],
+    ]
+    loud = b"\x00\x40" * 160  # PCM16 samples of 16384: speech-level energy
+
+    def speak(ws):
+        ws.send_bytes(loud)
+        ws.send_bytes(b"\x00\x00" * 160)
+
+    rows = _latency_run(client, live, turns, speak)
+    measured = [r for r in rows if r["latency_ms"] is not None]
+    assert len(measured) == 1, rows
+    assert measured[0]["latency_source"] == "voice_energy"
+    assert measured[0]["latency_ms"] >= 50.0

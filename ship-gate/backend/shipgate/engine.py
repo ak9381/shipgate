@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -2556,7 +2557,11 @@ def sandbox_report(gate_id: str, report: dict, *, replay: bool = False) -> dict:
     if gate.status in {"rolling_out", "clear", "allowed_once", "allow_once_granted"}:
         return {"ok": False, "status_code": 409, "reason": f"gate already {gate.status}; sandbox report too late"}
     sandbox = gate.sandbox or {}
+    digest = hashlib.sha256(json.dumps(report, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if sandbox.get("state") == "done":
+        # A CI retry of the very same report (a slow reply) gets the same answer and changes nothing.
+        if sandbox.get("report_sha256") == digest:
+            return {"ok": True, "status_code": 200, "gate": public_gate(gate), "repeat": True}
         return {"ok": False, "status_code": 409, "reason": "this gate already has a sandbox report"}
     norm = sandbox_gate.validate_report(report)
     if sandbox.get("run_id") and sandbox["run_id"] != norm["run_id"]:
@@ -2571,6 +2576,7 @@ def sandbox_report(gate_id: str, report: dict, *, replay: bool = False) -> dict:
         {
             "state": "done",
             "run_id": norm["run_id"],
+            "report_sha256": digest,
             "headline": line,
             "overall": norm["overall"],
             "route": pol["route"],

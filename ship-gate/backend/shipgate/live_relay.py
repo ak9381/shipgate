@@ -540,6 +540,20 @@ def _add_usage(target: dict, delta: dict) -> None:
 # The relay
 
 
+VOICE_RMS = float(os.environ.get("SHIPGATE_LIVE_VOICE_RMS", "500"))
+
+
+def _voiced(pcm: bytes) -> bool:
+    """True when a 16-bit little-endian mono frame has speech-level energy (RMS over SHIPGATE_LIVE_VOICE_RMS)."""
+    count = len(pcm) // 2
+    if count == 0:
+        return False
+    samples = memoryview(pcm[: count * 2]).cast("h")
+    step = max(1, count // 400)
+    picked = samples[::step]
+    return (sum(x * x for x in picked) / len(picked)) ** 0.5 > VOICE_RMS
+
+
 class _Turn:
     def __init__(self) -> None:
         self.user: list[str] = []
@@ -549,6 +563,7 @@ class _Turn:
         self.speech_end: float | None = None
         self.speech_end_source = ""
         self.last_audio_in: float | None = None
+        self.last_voiced_in: float | None = None
         self.first_audio_out: float | None = None
         self.audio_in_bytes = 0
         self.audio_out_bytes = 0
@@ -745,6 +760,8 @@ class LiveRelay:
         self.turn.audio_in_bytes += len(pcm)
         self.meter.feed(pcm)
         self.turn.last_audio_in = time.monotonic()
+        if _voiced(pcm):
+            self.turn.last_voiced_in = self.turn.last_audio_in
         await self.live.send_realtime_input(audio={"data": pcm, "mime_type": IN_MIME})
 
     async def _from_model(self) -> str:
@@ -949,7 +966,11 @@ class LiveRelay:
         if turn.speech_end_source == "typed":
             self.speech_carry = None
             return None, ""
-        if turn.user:
+        if turn.last_voiced_in is not None:
+            # The wait the person hears starts when their voice stops, not at Gemini's end-of-speech signal,
+            # which arrives after its own silence window, just before it replies (0.9 ms on 4 Dec 2026).
+            end, source = turn.last_voiced_in, "voice_energy"
+        elif turn.user:
             end, source = turn.speech_end, turn.speech_end_source
             if end is None and turn.last_audio_in is not None:
                 end, source = turn.last_audio_in, "last_audio_frame"

@@ -201,6 +201,23 @@ def test_second_report_and_late_report_are_refused(signed):
     assert post(signed, f"/api/v1/gates/{shipped['id']}/sandbox-report", recorded()).status_code == 409
 
 
+def test_a_retried_identical_report_is_accepted_once(signed):
+    """CI retries a report when the reply is slow (Chai Shop run, 4 Dec 2026): the first copy landed, the retry got
+    409 and the pipeline failed closed on a good release. The same bytes again get the same answer, applied once."""
+    gate = demo_gate(signed)
+    path = f"/api/v1/gates/{gate['id']}/sandbox-report"
+    report = clean_report("sbx_retry")
+    assert post(signed, path, report).status_code == 200
+    events_before = len(signed.get(f"/api/v1/gates/{gate['id']}").json()["audit_events"])
+    again = post(signed, path, report)
+    assert again.status_code == 200
+    assert again.json()["sandbox"]["run_id"] == "sbx_retry"
+    assert len(signed.get(f"/api/v1/gates/{gate['id']}").json()["audit_events"]) == events_before
+    changed = copy.deepcopy(report)
+    changed["runner_headline"] = "something else"
+    assert post(signed, path, changed).status_code == 409
+
+
 def test_sandbox_block_refuses_the_ship_tool(signed):
     gate = demo_gate(signed)
     post(signed, f"/api/v1/gates/{gate['id']}/sandbox-report", recorded())
