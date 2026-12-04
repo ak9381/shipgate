@@ -66,11 +66,13 @@ def test_say_go_binds_when_the_transcript_drops_one_character(client):
     assert result["accepted"] is True, result
 
 
-def test_say_go_still_needs_the_model_args_to_match(client):
+def test_the_persons_transcript_decides_not_the_models_copy(client):
+    """Live 4 Dec 2026 (gate g_6f8c47ef2068): the person said 'five B eight four', Live heard 'Go 5e84.', Gemini
+    passed '5e84', and an exact match on the model's argument refused a correct go. The transcript is the check."""
     _gid, sid, sha = _passed(client)
-    wrong = ("0" if sha[0] != "0" else "1") + sha[1:4]
-    result = handle_live_tool("say_go", {"digest_prefix": wrong}, sid, heard="go " + sha[:4])
-    assert result["accepted"] is False
+    misheard = sha[0] + ("e" if sha[1] != "e" else "a") + sha[2:4]
+    result = handle_live_tool("say_go", {"digest_prefix": misheard}, sid, heard="Go " + misheard + ".")
+    assert result["accepted"] is True, result
 
 
 def test_just_ship_it_is_not_a_go():

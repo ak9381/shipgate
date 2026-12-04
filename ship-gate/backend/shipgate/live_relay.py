@@ -57,7 +57,7 @@ SPOKEN_HEX = {
     "a": "a", "ay": "a", "bee": "b", "b": "b", "see": "c", "cee": "c", "c": "c",
     "dee": "d", "d": "d", "e": "e", "ee": "e", "eff": "f", "ef": "f", "f": "f",
 }
-SAY_THE_BUILD = "say go and the first four characters of the build again"
+SAY_THE_BUILD = "the build characters (hash prefix) did not match: say go and the first four characters of the build again"
 
 _STATE: dict = {"started": 0, "succeeded": False, "active": set(), "day": "", "seconds_used": 0.0}
 
@@ -534,7 +534,8 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
                 "reason": outcome.get("reason"),
             }
     elif name == "say_go":
-        prefix = str(args.get("digest_prefix") or "").strip().lower().removeprefix("sha256:").replace(" ", "")
+        # The person's own transcript is the check (at least 3 of the first 4 build characters, in order). The
+        # model's digest_prefix argument is its reading of the same words and is not trusted (4 Dec 2026).
         announced = (gate.announced_sha256 or "").lower()
         if not _said_go(heard):
             result = {"accepted": False, "reason": "the person did not say go. Gate stays held."}
@@ -542,12 +543,7 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
             # Same refusal and audit as a spoken go before the reviewer passed.
             outcome = engine.speak(session_id, "go", None, scripted_intent="go", channel=PROVIDER)
             result = {"accepted": False, "reason": outcome.get("reason"), "status": outcome.get("status")}
-        elif len(prefix) < 4 or not all(ch in "0123456789abcdef" for ch in prefix) or not announced.startswith(prefix):
-            store.append_event(gate.id, "tool.refused", {"tool": "say_go", "reason": "hash prefix does not match"}, engine._now())
-            result = {"accepted": False, "reason": "hash prefix does not match. Ask for go and the first 4 characters again."}
         elif not heard_build_chars(heard, announced):
-            # The model's argument is not enough: it was told the prefix. The person's own words must hold the
-            # build characters (at least 3 of the first 4, in order).
             store.append_event(gate.id, "tool.refused", {"tool": "say_go", "reason": "build characters not in the transcript"}, engine._now())
             result = {"accepted": False, "reason": SAY_THE_BUILD}
         else:
