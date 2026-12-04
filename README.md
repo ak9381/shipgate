@@ -59,6 +59,8 @@ Final states are sticky. A blocked, rejected, stopped, paused or rolled back gat
 
 `[M]` marks a number that will be filled from recorded runs. Until then the endpoints above are the source, each with its own n.
 
+Live numbers reset on restart; the dated snapshot in `ship-gate/evidence/` keeps the recorded run's numbers (`GET /api/v1/evidence/snapshot`, labelled "Recorded snapshot" in the console), re-verifiable with `ship-gate/scripts/verify_snapshot.py`.
+
 On other points from the feedback:
 
 * **OSV.dev and NVD.** Known flaws come from OSV.dev, read live. NVD data reaches Ship Gate only through what OSV aggregates. Ship Gate does not query NVD for each package.

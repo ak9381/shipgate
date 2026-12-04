@@ -34,6 +34,10 @@ async def lifespan(app: FastAPI):
     store.loop = asyncio.get_running_loop()
     store.load_audit()
     store.start_watcher()
+    from shipgate import evidence_snapshot
+
+    snapshot = evidence_snapshot.reload()
+    log.warning("evidence snapshot=%s", snapshot["served_from"] if snapshot else "none")
     log.warning("%s", startup_banner())
     log.warning("advisory_mode=%s tools=%s", advisory_mode(), adk_registration()["mode"])
     import threading
@@ -404,6 +408,17 @@ def latency_decisions() -> dict:
     body = decision_latency(grouped)
     body.update(by_source(store.list_gates(), grouped))
     return body
+
+
+@app.get("/api/v1/evidence/snapshot")
+def evidence_snapshot_route() -> dict:
+    """The newest recorded snapshot bundled in the image (ship-gate/evidence/). 404 when none. Not live numbers."""
+    from shipgate import evidence_snapshot
+
+    snapshot = evidence_snapshot.current()
+    if snapshot is None:
+        raise HTTPException(status_code=404, detail="no recorded snapshot on this server")
+    return snapshot
 
 
 @app.get("/api/v1/cost")

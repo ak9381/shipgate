@@ -1,5 +1,8 @@
 /* "Judges’ asks": the three things the judges asked for on the idea, each with live evidence or "not yet".
-   Every value comes from an API on this server. Nothing here is typed in by hand. */
+   Every value comes from an API on this server. Nothing here is typed in by hand.
+   Live numbers reset when the service restarts. The dated snapshot (/api/v1/evidence/snapshot, exported from a
+   recorded run) fills in only where live n=0, always behind a "Recorded snapshot · date · n" chip. When both exist,
+   live is primary and the snapshot is a second line. */
 
 import { useEffect, useState } from "react";
 import { readJson } from "./api";
@@ -16,6 +19,46 @@ type Sink = { sink?: string; integrated?: boolean; insert_ids?: string[] };
 type Verify = { result?: "ok" | "broken"; chain_count?: number; gate_events?: number; sink?: Sink };
 type Exported = { insertId?: string; sink?: Sink };
 type Status = "shown" | "partly" | "not yet";
+
+type SnapGroup = { n?: number; median_ms?: number | null; p95_ms?: number | null; definition?: string | null };
+type SnapGate = {
+  id?: string;
+  kind?: string;
+  repo?: string;
+  package?: string | null;
+  outcome?: string | null;
+  run_url?: string | null;
+  summary?: string | null;
+  cloud_logging_insert_id?: string | null;
+};
+type Snapshot = {
+  date?: string;
+  captured_at?: string;
+  gates?: SnapGate[];
+  voice_latency?: { reply?: SnapGroup; after_check?: SnapGroup };
+  cost_per_decision?: { n?: number; median_usd?: number | null; total_usd?: number | null; prices_read_on?: string | null };
+  chain_offline?: { ok?: boolean; count?: number };
+};
+
+function measured(group: SnapGroup | undefined): (SnapGroup & { n: number; median_ms: number }) | null {
+  return group && (group.n ?? 0) > 0 && typeof group.median_ms === "number" ? (group as SnapGroup & { n: number; median_ms: number }) : null;
+}
+
+function ms(value: number | null | undefined): string {
+  return typeof value === "number" ? `${Math.round(value)} ms` : "not measured";
+}
+
+function SnapChip({ snap, n }: { snap: Snapshot; n: number }) {
+  return (
+    <span className="tag dash snap" title={`Exported from a recorded run at ${snap.captured_at ?? "unknown time"}. Not live.`}>
+      Recorded snapshot · {snap.date ?? "undated"} · n={n}
+    </span>
+  );
+}
+
+function safeRun(url: string | null | undefined): string | null {
+  return typeof url === "string" && /^https:\/\//.test(url) ? url : null;
+}
 
 /* A gate opened by the CI webhook (GitHub Actions), newest first. */
 function latestCi(gates: Gate[]): Gate | null {
@@ -105,6 +148,22 @@ export function JudgesView({
   const targetPhrase = selected && !ci ? targetWord : `the ${targetWord}`;
   const [verify, setVerify] = useState<Verify | null>(null);
   const [exported, setExported] = useState<Exported | null>(null);
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+
+  /* The recorded snapshot is fixed for the life of the server, so one read is enough. 404 means none. */
+  useEffect(() => {
+    let stop = false;
+    readJson<Snapshot>("/api/v1/evidence/snapshot")
+      .then((body) => {
+        if (!stop) setSnap(body && typeof body === "object" ? body : null);
+      })
+      .catch(() => {
+        if (!stop) setSnap(null);
+      });
+    return () => {
+      stop = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!target?.id) {
@@ -138,18 +197,41 @@ export function JudgesView({
   const held = heldSummary(timeline, gates);
   const main = held.n > 0 && held.median_ms != null ? held : null;
   const link = runLink(ci);
-  const ciStatus: Status = ci && voice ? "shown" : ci || voice ? "partly" : "not yet";
+  const snapReply = measured(snap?.voice_latency?.reply);
+  const snapCheck = measured(snap?.voice_latency?.after_check);
+  const snapVoice = snapReply ?? snapCheck;
+  const snapCi = (snap?.gates ?? []).filter((gate) => gate.kind === "ci");
+  const snapRuns = snapCi.map((gate) => safeRun(gate.run_url)).filter((url): url is string => !!url);
+  const anyCi = !!ci || snapCi.length > 0;
+  const anyVoice = !!voice || !!snapVoice;
+  const ciStatus: Status = anyCi && anyVoice ? "shown" : anyCi || anyVoice ? "partly" : "not yet";
+  const voiceWords = voice
+    ? `Gemini Live voice median ${Math.round(voice.median_ms ?? 0)} ms, n=${voice.n}.`
+    : snapReply
+      ? `Recorded snapshot ${snap?.date ?? ""}: Gemini Live reply median ${Math.round(snapReply.median_ms)} ms, n=${snapReply.n}.`
+      : snapCheck
+        ? `Recorded snapshot ${snap?.date ?? ""}: Gemini Live turn after a check median ${Math.round(snapCheck.median_ms)} ms, n=${snapCheck.n}.`
+        : null;
 
   const sink = verify?.sink ?? exported?.sink;
   const ids = sink?.integrated ? (sink.insert_ids ?? []) : [];
   const sinkOn = sink?.sink === "cloud-logging";
   const chainOk = verify?.result === "ok";
-  const govStatus: Status = chainOk && ids.length > 0 ? "shown" : chainOk || ids.length > 0 || sinkOn ? "partly" : "not yet";
+  const snapChain = snap?.chain_offline;
+  const snapIds = (snap?.gates ?? []).map((gate) => gate.cloud_logging_insert_id).filter((id): id is string => !!id);
+  const govStatus: Status =
+    chainOk && ids.length > 0
+      ? "shown"
+      : chainOk || ids.length > 0 || sinkOn || (snapChain?.ok && snapIds.length > 0)
+        ? "partly"
+        : "not yet";
 
   const cost = meter?.per_decision;
   const priced = typeof cost?.usd === "number" && (cost?.n ?? 0) > 0;
   const modelled = economics?.result?.monthly_total_usd != null;
-  const econStatus: Status = priced ? "shown" : modelled ? "partly" : "not yet";
+  const snapCost = snap?.cost_per_decision;
+  const snapPriced = (snapCost?.n ?? 0) > 0 && typeof snapCost?.median_usd === "number";
+  const econStatus: Status = priced || snapPriced ? "shown" : modelled ? "partly" : "not yet";
 
   return (
     <div className={`judges${compact ? " is-compact" : ""}`}>
@@ -162,45 +244,87 @@ export function JudgesView({
         ask="Live CI/CD run with measured voice latency"
         answer={
           ci
-            ? `A GitHub Actions run opened a gate. ${voice ? `Gemini Live voice median ${Math.round(voice.median_ms ?? 0)} ms, n=${voice.n}.` : "No Gemini Live voice turn measured yet."}`
-            : voice
-              ? `No CI gate yet. Gemini Live voice median ${Math.round(voice.median_ms ?? 0)} ms, n=${voice.n}.`
-              : "No CI gate and no measured Gemini Live voice turn yet."
+            ? `A GitHub Actions run opened a gate. ${voiceWords ?? "No Gemini Live voice turn measured yet."}`
+            : snapCi.length
+              ? `GitHub Actions runs opened gates in the recorded snapshot (${snap?.date ?? "undated"}). ${voiceWords ?? "No Gemini Live voice turn measured."}`
+              : voiceWords
+                ? `No CI gate yet. ${voiceWords}`
+                : "No CI gate and no measured Gemini Live voice turn yet."
         }
         status={ciStatus}
         compact={compact}
       >
-        <Ev label="CI gate" empty={!ci}>
+        <Ev label="CI gate" empty={!anyCi}>
           {ci ? (
             <>
               {ci.repo} · {flapFor(ci).word} · {clock(ci.created_at)}
               <span className="sub">{stateLine(ci)}</span>
             </>
+          ) : snap && snapCi.length ? (
+            <>
+              <SnapChip snap={snap} n={snapCi.length} />
+              {snapCi.slice(0, 3).map((gate) => (
+                <span className="sub" key={gate.id}>
+                  {gate.repo} · {gate.outcome ?? "outcome not recorded"}
+                  {gate.summary ? ` · ${gate.summary}` : ""}
+                </span>
+              ))}
+            </>
           ) : (
             "not yet"
           )}
         </Ev>
-        <Ev label="Run link" empty={!link}>
+        <Ev label="Run link" empty={!link && !snapRuns.length}>
           {link ? (
             <a className="link" href={link} target="_blank" rel="noreferrer">
               {link.replace(/^https:\/\/github\.com\//, "")}
             </a>
-          ) : (
+          ) : snapRuns.length ? null : (
             "not on this gate"
           )}
+          {snap && snapRuns.length && (!ci || snapRuns.some((url) => url !== link)) ? (
+            <span className="sub">
+              {link ? "Recorded snapshot runs: " : <><SnapChip snap={snap} n={snapRuns.length} />{" "}</>}
+              {snapRuns.slice(0, 3).map((url, index) => (
+                <span key={url}>
+                  {index ? ", " : ""}
+                  <a className="link" href={url} target="_blank" rel="noreferrer">
+                    {url.replace(/^https:\/\/github\.com\//, "")}
+                  </a>
+                </span>
+              ))}
+            </span>
+          ) : null}
         </Ev>
-        <Ev label="Voice latency" empty={!voice}>
+        <Ev label="Voice latency" empty={!anyVoice}>
           {voice ? (
             <>
               median {Math.round(voice.median_ms ?? 0)} ms · p95 {voice.p95_ms == null ? "not measured" : `${Math.round(voice.p95_ms)} ms`} · n={voice.n}
-              <span className="sub">Gemini Live turns · end of speech to first audio, server side</span>
+              <span className="sub">Gemini Live turns · end of speech to first audio, server side · live</span>
             </>
-          ) : (
+          ) : snapVoice ? null : (
             <>
               not measured · n={live?.n ?? 0}
               <span className="sub">only real Gemini Live turns count</span>
             </>
           )}
+          {snap && snapVoice ? (
+            <>
+              {voice ? null : <SnapChip snap={snap} n={snapVoice.n} />}
+              {([
+                ["Reply", snapReply],
+                ["After a check", snapCheck],
+              ] as const).map(([word, group]) =>
+                group ? (
+                  <span className="sub" key={word}>
+                    {voice ? `Recorded snapshot ${snap.date ?? ""} · ` : ""}
+                    {word}: median {ms(group.median_ms)} · p95 {ms(group.p95_ms)} · n={group.n}
+                    {group.definition ? ` · ${group.definition}` : ""}
+                  </span>
+                ) : null,
+              )}
+            </>
+          ) : null}
         </Ev>
         <Ev label="Held to verdict" empty={!main}>
           {main ? (
@@ -258,24 +382,49 @@ export function JudgesView({
             </>
           )}
         </Ev>
+        {snap ? (
+          <Ev label="Recorded chain" empty={!snapChain?.ok}>
+            <SnapChip snap={snap} n={snapChain?.count ?? 0} />
+            <span className="sub">
+              chain {snapChain?.ok ? "ok" : "not verified"} · {snapChain?.count ?? 0} events re-walked when this server loaded it
+              {snapIds.length ? ` · ${snapIds.length} Cloud Logging insertIds` : ""} · re-check offline with verify_snapshot.py
+            </span>
+          </Ev>
+        ) : null}
         <Ev label="Note">The Live API is part of Gemini Enterprise Agent Platform.</Ev>
       </Card>
 
       <Card
         ask="Clear unit economics"
-        answer={priced ? `Measured: ${usd(cost?.usd as number)} per decision at list price, n=${cost?.n}.` : "No measured run yet. The modelled cost is an assumption."}
+        answer={
+          priced
+            ? `Measured: ${usd(cost?.usd as number)} per decision at list price, n=${cost?.n}.`
+            : snapPriced
+              ? `Recorded snapshot ${snap?.date ?? ""}: median ${usd(snapCost?.median_usd as number)} per decision at list price, n=${snapCost?.n}.`
+              : "No measured run yet. The modelled cost is an assumption."
+        }
         status={econStatus}
         compact={compact}
       >
-        <Ev label="Per decision" empty={!priced}>
+        <Ev label="Per decision" empty={!priced && !snapPriced}>
           {priced ? (
             <>
               {usd(cost?.usd as number)} · n={cost?.n}
-              <span className="sub">list price read {cost?.read_on ?? "date unknown"} · not a bill</span>
+              <span className="sub">list price read {cost?.read_on ?? "date unknown"} · not a bill · live</span>
             </>
-          ) : (
+          ) : snapPriced ? null : (
             "no measured run yet"
           )}
+          {snap && snapPriced ? (
+            <>
+              {priced ? null : <SnapChip snap={snap} n={snapCost?.n ?? 0} />}
+              <span className="sub">
+                {priced ? `Recorded snapshot ${snap.date ?? ""} · ` : ""}median {usd(snapCost?.median_usd as number)}
+                {typeof snapCost?.total_usd === "number" ? ` · total ${usd(snapCost.total_usd)}` : ""} · n={snapCost?.n} · list price read{" "}
+                {snapCost?.prices_read_on ?? "date unknown"} · not a bill
+              </span>
+            </>
+          ) : null}
         </Ev>
         <Ev label="Modelled" empty={!modelled}>
           {modelled ? (

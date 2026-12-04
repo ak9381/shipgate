@@ -14,6 +14,8 @@ COPY backend /app/backend
 COPY config /app/config
 COPY fixtures /app/fixtures
 COPY eval/results /app/eval/results
+# Dated evidence snapshot from a recorded run (scripts/export_evidence.py). Served at /api/v1/evidence/snapshot.
+COPY evidence /app/evidence
 COPY --from=console /console/dist /app/packages/web-console/dist
 # The gemini extra (google-genai) is needed for the Live relay. It is only used when the flags turn it on.
 # The audit extra (google-cloud-logging) is only used when SHIPGATE_AUDIT_SINK=cloud-logging.
