@@ -317,7 +317,9 @@ def apply_reason_signals(gate, session, text: str, result: dict) -> dict:
     out = dict(result)
     try:
         asked = _asked(gate.id, session.id)
-        prior = int((session.review or {}).get("followups") or 0) + (1 if asked else 0)
+        # followups_before is the count before this answer; for a split answer it is the count before its first part.
+        before = result.get("followups_before", (session.review or {}).get("followups"))
+        prior = int(before or 0) + (1 if asked else 0)
         record = mark_reason(session.id, text)
         cert = reason_certainty(text, record, prior)
         record["certainty"] = {key: cert[key] for key in ("band", "unsure_points", "sure_points", "inputs")}

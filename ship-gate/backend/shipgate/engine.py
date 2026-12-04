@@ -1430,27 +1430,38 @@ def _reviewer_blocks(gate: Gate, session: Session, text: str, intent: str, spoke
     }
 
 
-def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None) -> dict:
+def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None, continues: bool = False) -> dict:
     from shipgate.policy import allow_list
     from shipgate.reviewer import review_answer
+
+    previous = session.review or {}
+    base = int(previous.get("followups") or 0)
+    if continues and str(previous.get("transcript") or "").strip():
+        # One spoken answer that Live split at a pause (4 Dec 2026). Review the whole answer, and count from
+        # where the count stood before its first part, so the split does not add a failed answer.
+        text = str(previous["transcript"]).strip() + " " + text.strip()
+        base = int(previous.get("followups_before", base) or 0)
 
     view = _gate_view(gate)
     if gate.kind == "ci" and gate.repo and gate.repo != view.get("package"):
         # A CI release names the service and the change. A reason may name either one.
         view["service"] = gate.repo
     result = review_answer(text, view)
-    followups = int(session.review.get("followups") or 0)
+    followups = base
     if result["verdict"] != "pass":
         followups += 1
     result["followups"] = followups
+    result["followups_before"] = base
     result["transcript"] = text
-    if result["verdict"] != "pass" and followups >= 2:
+    # Two failed answers escalate. A model "escalate" (an evasive or suspicious answer) is honoured at once.
+    if result["verdict"] != "pass" and (followups >= 2 or result["verdict"] == "escalate"):
+        two = followups >= 2
         result["verdict"] = "escalate"
         owners = sorted(allow_list(gate))
         speaker_name = (speaker or "").strip().lstrip("@").lower()
         others = [name for name in owners if name != speaker_name]
         result["escalated_to"] = others[0] if others else (owners[0] if owners else "second approver")
-        result["question"] = "Two answers were not enough. Escalated to " + result["escalated_to"] + "."
+        result["question"] = ("Two answers were not enough." if two else "The reviewer flagged this answer.") + " Escalated to " + result["escalated_to"] + "."
     # Decision signals can only tighten: a low certainty band on a pass asks one more question, once.
     result = decision_signals.apply_reason_signals(gate, session, text, result)
     session.review = result
@@ -1567,13 +1578,16 @@ def speak(
     scripted_intent: str | None = None,
     channel: str = "http",
     speaker: str | None = None,
+    continues: bool = False,
 ) -> dict:
+    """`continues`: this reason is the rest of the previous one (a spoken answer split at a pause).
+    Only the Live relay sets it. The two parts are reviewed together and count as one answer."""
     session = store.get_session(session_id)
     gate_id = session.gate_id if session is not None else ""
     if not gate_id:
-        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker)
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues)
     with gate_lock(gate_id):
-        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker)
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues)
 
 
 def _speak(
@@ -1583,6 +1597,7 @@ def _speak(
     scripted_intent: str | None = None,
     channel: str = "http",
     speaker: str | None = None,
+    continues: bool = False,
 ) -> dict:
     session = store.get_session(session_id)
     store.touch(session)
@@ -1654,7 +1669,7 @@ def _speak(
     if intent == "unknown" and not scripted_intent and _awaiting_reason(gate, session) and text.strip():
         intent = "reason"
     if intent == "reason":
-        return _submit_reason(gate, session, text, speaker)
+        return _submit_reason(gate, session, text, speaker, continues)
     from shipgate.policy import approver_allows, policy_enabled
 
     if policy_enabled() and intent in {"go", "load_it"}:

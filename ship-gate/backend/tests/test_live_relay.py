@@ -219,9 +219,9 @@ def test_config_matches_the_sdk_shapes(monkeypatch):
         if "parameters" in item:
             assert item["parameters"]["type"] == "OBJECT"
             assert set(item["parameters"]["required"]) <= set(item["parameters"]["properties"])
-    # 3 Dec 2026: end of speech is tuned (500 ms silence, 300 ms prefix) instead of the server's ~800 ms
-    # default; see test_live_latency.py. SHIPGATE_LIVE_VAD=default restores the server's own.
-    assert config["realtime_input_config"] == {"automatic_activity_detection": {"silence_duration_ms": 500, "prefix_padding_ms": 300}}
+    # End of speech is tuned (1000 ms silence, 300 ms prefix). 500 ms split a real spoken reason on 4 Dec 2026
+    # (see test_live_latency.py). SHIPGATE_LIVE_VAD=default restores the server's own.
+    assert config["realtime_input_config"] == {"automatic_activity_detection": {"silence_duration_ms": 1000, "prefix_padding_ms": 300}}
     monkeypatch.setenv("SHIPGATE_LIVE_VOICE", "Sulafat")
     monkeypatch.setenv("SHIPGATE_LIVE_LANGUAGE", "none")
     config = live_relay.live_config()

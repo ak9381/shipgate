@@ -1,7 +1,7 @@
 """Gemini Live latency changes (3 Dec 2026), from voice-agent practice and the Vertex Live docs.
 
-1. End of speech: 500 ms silence and 300 ms prefix padding instead of the server's ~800 ms default
-   (AI Studio Live docs; OpenAI Realtime and Twilio use ~500 ms). Tunable, or off with SHIPGATE_LIVE_VAD=default.
+1. End of speech: tuned silence and 300 ms prefix padding. 500 ms on 3 Dec; on 4 Dec 2026 500 ms split a real
+   spoken reason at a short pause, so the default is now 1000 ms. Tunable, or off with SHIPGATE_LIVE_VAD=default.
 2. The first message carries the hold reasons (fenced gate data), so the model speaks without first
    calling get_hold_reasons, one tool round trip less before the first audio.
 3. Tools run off the event loop. handle_live_tool is synchronous and submit_reason calls Gemini; called
@@ -26,7 +26,7 @@ from shipgate import live_relay
 def test_vad_defaults_and_overrides(monkeypatch):
     for name in ("SHIPGATE_LIVE_VAD", "SHIPGATE_LIVE_SILENCE_MS", "SHIPGATE_LIVE_PREFIX_MS"):
         monkeypatch.delenv(name, raising=False)
-    assert live_relay.vad_config() == {"silence_duration_ms": 500, "prefix_padding_ms": 300}
+    assert live_relay.vad_config() == {"silence_duration_ms": 1000, "prefix_padding_ms": 300}
     monkeypatch.setenv("SHIPGATE_LIVE_SILENCE_MS", "700")
     assert live_relay.vad_config()["silence_duration_ms"] == 700
     monkeypatch.setenv("SHIPGATE_LIVE_VAD", "default")
@@ -40,7 +40,7 @@ def test_config_is_accepted_by_the_real_sdk_types(monkeypatch):
     monkeypatch.delenv("SHIPGATE_LIVE_ASYNC_REASON", raising=False)
     built = types.LiveConnectConfig(**live_relay.live_config())
     vad = built.realtime_input_config.automatic_activity_detection
-    assert vad.silence_duration_ms == 500 and vad.prefix_padding_ms == 300
+    assert vad.silence_duration_ms == 1000 and vad.prefix_padding_ms == 300
     behaviors = {d.name: d.behavior for d in built.tools[0].function_declarations}
     assert set(behaviors) == {"get_hold_reasons", "submit_reason", "say_go", "hold", "stop", "widen", "rollback"}
     assert str(behaviors["submit_reason"]).endswith("NON_BLOCKING")

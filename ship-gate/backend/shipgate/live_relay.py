@@ -45,6 +45,7 @@ IN_BYTES_PER_S = 16000 * 2
 OUT_BYTES_PER_S = 24000 * 2
 ERROR_TEXT = "model failed. Gate stays held."
 PROVIDER = "gemini-live"
+DEFAULT_SILENCE_MS = 1000
 GO_WORDS = ("go", "confirm", "ship", "haan", "kar do", "karo", "chalao", "approve")
 
 _STATE: dict = {"started": 0, "succeeded": False, "active": set(), "day": "", "seconds_used": 0.0}
@@ -270,15 +271,35 @@ def live_config() -> dict:
 
 
 def vad_config() -> dict:
-    """End-of-speech tuning. The server waits about 800 ms of silence by default (AI Studio Live docs);
-    OpenAI's Realtime example and Twilio's guidance use about 500 ms. Shorter means a faster reply but a
-    pause mid-reason can end the turn. SHIPGATE_LIVE_SILENCE_MS and SHIPGATE_LIVE_PREFIX_MS tune it;
+    """End-of-speech tuning. The server waits about 800 ms of silence by default (AI Studio Live docs).
+    On 3 Dec 2026 this was set to 500 ms for a faster reply. In the first real spoken session (4 Dec 2026)
+    500 ms split one spoken reason at a short pause, so the reviewer saw only the first half. The default
+    is now 1000 ms. SHIPGATE_LIVE_SILENCE_MS and SHIPGATE_LIVE_PREFIX_MS tune it;
     SHIPGATE_LIVE_VAD=default sends nothing and keeps the server's own defaults."""
     if os.environ.get("SHIPGATE_LIVE_VAD", "").strip().lower() == "default":
         return {}
-    silence = int(_number("SHIPGATE_LIVE_SILENCE_MS", 500))
+    silence = int(_number("SHIPGATE_LIVE_SILENCE_MS", DEFAULT_SILENCE_MS))
     prefix = int(_number("SHIPGATE_LIVE_PREFIX_MS", 300))
     return {"silence_duration_ms": max(100, silence), "prefix_padding_ms": max(20, prefix)}
+
+
+def reason_settle_s() -> float:
+    """How long the reviewer waits after the person's last transcript before it scores a reason.
+
+    On 4 Dec 2026 the last clause of a spoken reason ("I read install.js.") arrived just after the model
+    called submit_reason, so the reviewer never saw it. The wait starts from the last transcript, not from
+    the tool call, and the review prefetch has usually started already, so it adds little. Each new
+    fragment restarts it, up to REASON_SETTLE_CAP_S in all. SHIPGATE_LIVE_REASON_SETTLE_MS (700)."""
+    return _number("SHIPGATE_LIVE_REASON_SETTLE_MS", 700) / 1000.0
+
+
+REASON_SETTLE_CAP_S = 3.0
+
+
+def continue_window_s() -> float:
+    """A second submit_reason within this many seconds of the first, with no gate speech in between, is the
+    rest of the same answer (SHIPGATE_LIVE_CONTINUE_S, default 6)."""
+    return _number("SHIPGATE_LIVE_CONTINUE_S", 6)
 
 
 def _client_factory():
@@ -369,8 +390,11 @@ def _said_go(heard: str) -> bool:
     return any(f" {word} " in cleaned for word in GO_WORDS)
 
 
-def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str = "") -> dict:
-    """Run one model tool call through the engine. `heard` is the person's own transcript since the last reason or go."""
+def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str = "", continues: bool = False) -> dict:
+    """Run one model tool call through the engine. `heard` is the person's own transcript since the last reason or go.
+
+    `continues` (submit_reason only): `heard` is the rest of the previous reason, split by end of speech at a
+    pause. The engine reviews both parts together and counts them as one answer."""
     from shipgate import engine
     from shipgate.store import store
 
@@ -387,7 +411,7 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
             result = {"accepted": False, "reason": "nothing heard from the person yet. Ask them to say the reason."}
         else:
             # The reviewer scores the person's transcript, not the model's paraphrase.
-            outcome = engine.speak(session_id, spoken, None, scripted_intent="reason", channel=PROVIDER)
+            outcome = engine.speak(session_id, spoken, None, scripted_intent="reason", channel=PROVIDER, continues=continues)
             review = outcome.get("reviewer") or {}
             result = {
                 "accepted": bool(outcome.get("accepted")),
@@ -540,6 +564,11 @@ class LiveRelay:
         self.nonce = secrets.token_hex(4)
         self.turn = _Turn()
         self.heard: list[str] = []
+        self.heard_at: list[float] = []  # arrival time of each fragment in self.heard
+        self.last_heard_at: float | None = None
+        self.reason_sent_at: float | None = None  # when the last submit_reason result went to the model
+        self.gate_spoke_at: float | None = None  # last gate audio or speech text
+        self.speech_carry: tuple[float, str] | None = None  # end of speech still waiting for gate audio
         self.send_lock = asyncio.Lock()
         self.tool_lock = asyncio.Lock()
         self.tool_tasks: set = set()
@@ -701,7 +730,7 @@ class LiveRelay:
                 text = str(body.get("text") or "").strip()
                 if text:
                     self.turn.user.append(text)
-                    self.heard.append(text)
+                    self._hear(text)
                     self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "typed"
                     self._prefetch_review()  # a typed answer is final at once
                     await self.live.send_realtime_input(text=text)
@@ -759,7 +788,7 @@ class LiveRelay:
         if heard is not None and getattr(heard, "text", None):
             text = str(heard.text)
             self.turn.user.append(text)
-            self.heard.append(text)
+            self._hear(text)
             if getattr(heard, "finished", False) and self.turn.speech_end is None:
                 self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "transcript_final"
             if getattr(heard, "finished", False):
@@ -769,6 +798,7 @@ class LiveRelay:
         said = getattr(content, "output_transcription", None)
         if said is not None and getattr(said, "text", None):
             self.turn.gate.append(str(said.text))
+            self.gate_spoke_at = time.monotonic()
             self._mark_success()
             await self.send_json({"type": "transcript", "who": "gate", "text": str(said.text), "final": bool(getattr(said, "finished", False))})
         turn = getattr(content, "model_turn", None)
@@ -779,8 +809,9 @@ class LiveRelay:
                 continue
             if isinstance(data, str):
                 data = base64.b64decode(data)
+            self.gate_spoke_at = time.monotonic()
             if self.turn.first_audio_out is None:
-                self.turn.first_audio_out = time.monotonic()
+                self.turn.first_audio_out = self.gate_spoke_at
             self.turn.audio_out_bytes += len(data)
             self._mark_success()
             await self.send_bytes(bytes(data))
@@ -809,6 +840,34 @@ class LiveRelay:
         if model is not None and not model.done():
             model.cancel()
 
+    def _hear(self, text: str) -> None:
+        now = time.monotonic()
+        self.heard.append(text)
+        self.heard_at.append(now)
+        self.last_heard_at = now
+
+    async def _settle(self) -> None:
+        """Wait until no new transcript has arrived for reason_settle_s(), at most REASON_SETTLE_CAP_S."""
+        settle = reason_settle_s()
+        deadline = time.monotonic() + REASON_SETTLE_CAP_S
+        while True:
+            now = time.monotonic()
+            wait = (self.last_heard_at or 0.0) + settle - now
+            if wait <= 0 or now >= deadline:
+                return
+            await asyncio.sleep(min(wait, deadline - now))
+
+    def _continues(self) -> bool:
+        """True when this reason is the rest of the previous one: the person started it within the window
+        after the previous result (or before it), and the gate did not speak in between."""
+        if self.reason_sent_at is None or not self.heard_at:
+            return False
+        started = self.heard_at[0]
+        if started - self.reason_sent_at > continue_window_s():
+            return False
+        spoke = self.gate_spoke_at
+        return not (spoke is not None and self.reason_sent_at <= spoke <= started)
+
     def _prefetch_review(self) -> None:
         """Start the reviewer on the person's final transcript (see reviewer.prefetch_review). Never raises."""
         text = " ".join(self.heard).strip()
@@ -830,9 +889,14 @@ class LiveRelay:
 
     async def _tools_locked(self, calls) -> None:
         responses = []
+        names = [str(getattr(call, "name", "") or "") for call in calls]
+        if "submit_reason" in names and self.heard:
+            # Take the trailing clause of the same answer too (4 Dec 2026).
+            await self._settle()
         # Words heard while the reviewer runs belong to the next turn; only this prefix is consumed.
         consumed = len(self.heard)
         heard = " ".join(self.heard)
+        continues = "submit_reason" in names and self._continues()
         for call in calls:
             name = str(getattr(call, "name", "") or "")
             args = dict(getattr(call, "args", None) or {})
@@ -845,9 +909,13 @@ class LiveRelay:
                 await self.send_json({"type": "tool_started", "name": name})
             # handle_live_tool is synchronous and submit_reason calls Gemini (1.5-2.3 s measured 3 Dec 2026).
             # Called inline it froze the whole event loop: phone audio, console sockets, everything.
-            result = await asyncio.to_thread(handle_live_tool, name, args, self.session_id, heard)
+            extra = {"continues": True} if name == "submit_reason" and continues else {}
+            result = await asyncio.to_thread(handle_live_tool, name, args, self.session_id, heard, **extra)
+            if name == "submit_reason" and continues:
+                self._audit("live.reason_continued", {"session_id": self.session_id, "text": heard})
             if name in {"submit_reason", "say_go"}:
                 self.heard = self.heard[consumed:]
+                self.heard_at = self.heard_at[consumed:]
                 consumed = 0
                 self.meter = type(self.meter)()
             self.turn.tools.append(name)
@@ -857,6 +925,10 @@ class LiveRelay:
             responses.append(response)
             await self.send_json({"type": "tool", "name": name, "accepted": bool(result.get("accepted")), "reason": result.get("reason")})
         await self.live.send_tool_response(function_responses=responses)
+        if "submit_reason" in names:
+            self.reason_sent_at = time.monotonic()
+        elif "say_go" in names:
+            self.reason_sent_at = None
 
     def _usage(self, meta) -> None:
         delta = usage_from(meta)
@@ -865,19 +937,37 @@ class LiveRelay:
         if gate is not None:
             _add_usage(gate.live.setdefault("usage", {}), delta)
 
+    def _turn_latency(self, turn: _Turn) -> tuple[float | None, str]:
+        """End of the person's speech to the first gate audio after it, in ms, or (None, "").
+
+        The speech often ends in a turn with no audio (transcript and a submit_reason call), and the gate's
+        first audio comes in a later turn after the tool response (first spoken session, 4 Dec 2026). So the
+        end-of-speech mark is carried across turns until gate audio arrives. The value then includes the
+        reviewer and the tool round trip: the wait the person hears. Typed answers are never measured."""
+        end: float | None = None
+        source = ""
+        if turn.speech_end_source == "typed":
+            self.speech_carry = None
+            return None, ""
+        if turn.user:
+            end, source = turn.speech_end, turn.speech_end_source
+            if end is None and turn.last_audio_in is not None:
+                end, source = turn.last_audio_in, "last_audio_frame"
+        if end is None and self.speech_carry is not None:
+            end, source = self.speech_carry
+        if end is None:
+            return None, ""
+        if turn.first_audio_out is not None and turn.first_audio_out >= end:
+            self.speech_carry = None
+            return round((turn.first_audio_out - end) * 1000.0, 1), source
+        self.speech_carry = (end, source)
+        return None, ""
+
     def _finish_turn(self) -> None:
         turn = self.turn
         self.turn = _Turn()
         self.meter.mark_prompt_end()
-        latency_ms = None
-        source = ""
-        if turn.first_audio_out is not None and turn.user:
-            end = turn.speech_end
-            source = turn.speech_end_source
-            if end is None and turn.last_audio_in is not None:
-                end, source = turn.last_audio_in, "last_audio_frame"
-            if end is not None and turn.first_audio_out >= end:
-                latency_ms = round((turn.first_audio_out - end) * 1000.0, 1)
+        latency_ms, source = self._turn_latency(turn)
         audio_in_s = round(turn.audio_in_bytes / IN_BYTES_PER_S, 3)
         audio_out_s = round(turn.audio_out_bytes / OUT_BYTES_PER_S, 3)
         gate = self._gate()

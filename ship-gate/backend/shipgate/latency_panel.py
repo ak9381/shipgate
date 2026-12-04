@@ -37,7 +37,8 @@ def _percentile(values: list[float], fraction: float) -> float | None:
 
 
 def live_turn_latency(events_by_gate: dict[str, list[dict]]) -> dict:
-    """Per-turn Gemini Live latency: end of the person's speech to the first model audio byte, server side.
+    """Per-answer Gemini Live latency: end of the person's speech to the first gate audio byte after it, server side.
+    That audio may come in a later turn (after a submit_reason result), so it includes the reviewer's time.
 
     Only turns from a real google-genai session count. Turns from injected fakes are never shown.
     """
@@ -61,7 +62,9 @@ def live_turn_latency(events_by_gate: dict[str, list[dict]]) -> dict:
         "p95_ms": _percentile(samples, 0.95),
         "end_of_speech_from": sources,
         "note": (
-            "Measured on the server per Live turn: end of speech (Gemini VAD end, final transcript, or last audio frame) to first model audio byte."
+            "Measured on the server per spoken answer: end of speech (Gemini VAD end, final transcript, or last audio frame) "
+            "to the first gate audio byte after it, which may come in a later turn after a tool call, so it includes "
+            "the reviewer's time. Typed answers are not counted."
             if samples
             else "No real Gemini Live turn measured. n = 0."
         ),

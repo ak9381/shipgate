@@ -243,6 +243,9 @@ def generate_config(kind: str = "investigator") -> dict:
             "thinking_config": {"thinking_level": _level("SHIPGATE_REVIEW_THINKING", "low")},
             # Thinking tokens can count toward the cap; a tight cap could leave no room for the word.
             "max_output_tokens": 1024,
+            # One spoken reason got different verdicts on 4 Dec 2026 (fail in the Live call, pass over HTTP).
+            # Temperature 0 makes the one-word verdict as repeatable as the model allows.
+            "temperature": 0,
         }
     return {
         "thinking_config": {"thinking_level": _level("SHIPGATE_GEMINI_THINKING", "low")},
