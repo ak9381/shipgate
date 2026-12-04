@@ -497,6 +497,9 @@ export function runMode(gate: Gate | null, replica: boolean): { mode: RunMode; n
   const data = gate.package_source?.kind;
   if (data === "fixture") return { mode: "REPLAY", note: "fictional data" };
   if (liveRan(gate)) return { mode: "REAL RUN", note: data === "live" ? "live npm" : "" };
+  // A real pipeline run is real even when it never reached a call (blocked before any call, 4 Dec 2026).
+  const realPipeline = gate.kind === "ci" && !(gate.sandbox && gate.sandbox.replay);
+  if (realPipeline) return { mode: "REAL RUN", note: "real pipeline · no call" };
   return { mode: "TEST RUN", note: data === "live" ? "live npm · no Gemini Live" : "no Gemini Live" };
 }
 

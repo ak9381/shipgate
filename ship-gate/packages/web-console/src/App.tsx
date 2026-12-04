@@ -121,7 +121,7 @@ function Honesty({ gate, health, anyRun }: { gate: Gate | null; health: Health |
     const run = runMode(gate, false);
     if (run.mode === "REAL RUN") {
       mode = "REAL RUN";
-      text = `Gemini Live · turn ${gate.live?.turns ?? 0}`;
+      text = gate.live?.turns ? `Gemini Live · turn ${gate.live.turns}` : `${modelTruth(gate, health).text.replace(/ · not Live$/, "")} · no call`;
     } else if (run.mode === "REPLAY") {
       mode = "REPLAY";
       text = gate.sandbox?.replay ? "recorded case" : "fictional data";
