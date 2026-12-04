@@ -43,6 +43,8 @@ def live_turn_latency(events_by_gate: dict[str, list[dict]]) -> dict:
     Only turns from a real google-genai session count. Turns from injected fakes are never shown.
     """
     samples: list[float] = []
+    reply: list[float] = []
+    checked: list[float] = []
     sources: dict[str, int] = {}
     for events in events_by_gate.values():
         for event in events:
@@ -53,6 +55,7 @@ def live_turn_latency(events_by_gate: dict[str, list[dict]]) -> dict:
             if not isinstance(value, (int, float)):
                 continue
             samples.append(float(value))
+            (checked if payload.get("tools") else reply).append(float(value))
             key = str(payload.get("latency_source") or "unknown")
             sources[key] = sources.get(key, 0) + 1
     return {
@@ -61,8 +64,13 @@ def live_turn_latency(events_by_gate: dict[str, list[dict]]) -> dict:
         "median_ms": _percentile(samples, 0.5),
         "p95_ms": _percentile(samples, 0.95),
         "end_of_speech_from": sources,
+        # Two honest groups (4 Dec 2026): a plain reply, and a turn that waited for the reviewer or another gate tool.
+        "reply": {"label": "Gemini's reply: end of your voice to its first audio", "n": len(reply),
+                  "median_ms": _percentile(reply, 0.5), "p95_ms": _percentile(reply, 0.95)},
+        "after_check": {"label": "After a check: includes the Gemini reviewer or a gate tool", "n": len(checked),
+                        "median_ms": _percentile(checked, 0.5), "p95_ms": _percentile(checked, 0.95)},
         "note": (
-            "Measured on the server per spoken answer: end of speech (Gemini VAD end, final transcript, or last audio frame) "
+            "Measured on the server per spoken answer: end of speech (the last mic frame with voice in it, else Gemini's end-of-speech signal) "
             "to the first gate audio byte after it, which may come in a later turn after a tool call, so it includes "
             "the reviewer's time. Typed answers are not counted."
             if samples

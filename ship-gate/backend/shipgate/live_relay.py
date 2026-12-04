@@ -1157,6 +1157,8 @@ class LiveRelay:
             live["audio_out_s"] = round(float(live.get("audio_out_s") or 0) + audio_out_s, 3)
             if latency_ms is not None and self.real:
                 live.setdefault("turn_latency_ms", []).append(latency_ms)
+                # Plain replies apart from turns that waited for the reviewer or a gate tool (4 Dec 2026).
+                live.setdefault("checked_latency_ms" if turn.tools else "reply_latency_ms", []).append(latency_ms)
         self._audit(
             "live.turn",
             {

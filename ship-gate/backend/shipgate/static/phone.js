@@ -956,9 +956,19 @@ function renderEvidence(kind, reason = "") {
   if (kind !== "bound") rows.push(evRow("Why", reason || "not given"));
   rows.push(evRow("Cloud Logging entry", state.outcome.log || "not measured"));
   if (kind === "bound") {
-    const l = latencies();
-    const m = median(l);
-    rows.push(evRow("Voice turn, median", m != null ? `${Math.round(m)} ms · n ${l.length}` : "not measured"));
+    // Two honest groups: Gemini's plain reply, and a turn that waited for the reviewer or a gate tool (4 Dec 2026).
+    const live = (state.gate && state.gate.live) || {};
+    const reply = Array.isArray(live.reply_latency_ms) ? live.reply_latency_ms : [];
+    const checked = Array.isArray(live.checked_latency_ms) ? live.checked_latency_ms : [];
+    if (reply.length || checked.length) {
+      const mr = median(reply), mc = median(checked);
+      rows.push(evRow("Gemini reply, median", mr != null ? `${Math.round(mr)} ms · n ${reply.length}` : "not measured"));
+      rows.push(evRow("After a check, median", mc != null ? `${Math.round(mc)} ms · n ${checked.length}` : "not measured"));
+    } else {
+      const l = latencies();
+      const m = median(l);
+      rows.push(evRow("Voice turn, median", m != null ? `${Math.round(m)} ms · n ${l.length}` : "not measured"));
+    }
     rows.push(evRow("Cost of this decision", state.outcome.cost || "not measured"));
   } else rows.push(evRow("Shipped", "nothing"));
   el.ev.replaceChildren(...rows.flat());
