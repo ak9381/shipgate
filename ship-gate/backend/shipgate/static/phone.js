@@ -79,7 +79,7 @@ const LANGS = {
 // Lines the phone itself authors. Backend prompts are spoken as they arrive.
 const COPY = {
   en: {
-    passed: "Reason passed. Say go.",
+    passed: "To approve, say: Go.", // the server line says the reason passed; this one is the ask, shown once
     notUnderstood: "Not understood. Say why, go, or hold.",
     held: "Held. Nothing ships.",
     onHold: "On hold. Nothing ships. Say go to continue.",
