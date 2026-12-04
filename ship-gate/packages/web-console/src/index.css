@@ -1557,14 +1557,15 @@ button:disabled {
 }
 .feed li {
   display: grid;
-  grid-template-columns: 70px 62px minmax(0, 1fr);
-  align-items: center;
+  /* The stage column fits "vulnerabilities"; it overlapped the text at 62 px (4 Dec 2026). */
+  grid-template-columns: 70px 118px minmax(0, 1fr);
+  align-items: start;
+  padding-block: 7px;
   min-height: 32px;
   font-family: var(--mono);
   font-size: 12.5px;
   letter-spacing: 0;
   color: var(--ink-2);
-  white-space: nowrap;
   animation: row-in 200ms var(--ease) both;
 }
 .feed time,
@@ -1573,10 +1574,13 @@ button:disabled {
 }
 .feed .t {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 7px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  /* Wrap, never cut: the lines that matter ("network attempt 127.0.0.1:8099", "read env key PAYMENT_SECRET")
+     were ellipsized at the card edge. */
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .feed .is-new {
   color: var(--ink);
