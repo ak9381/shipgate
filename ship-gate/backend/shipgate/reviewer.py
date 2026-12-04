@@ -297,8 +297,9 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
         except Exception as exc:
             if client is not None:
                 llm.drop_client(client)
-            if attempt == 1 and llm.is_transient(exc):
-                llm._retry_sleep(1.5)
+            # Two retries on a transient error (a Vertex ServerError hit a live take on 4 Dec 2026), then fail closed.
+            if attempt <= 2 and llm.is_transient(exc):
+                llm._retry_sleep(1.5 * attempt)
                 continue
             return _reviewer_failed(f"model failed ({type(exc).__name__}). Fail closed.")
     verdict = parse_verdict(getattr(response, "text", "") or "")

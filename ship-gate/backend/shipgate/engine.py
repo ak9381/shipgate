@@ -1602,7 +1602,9 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         if together["verdict"] == "pass":
             result, text = together, joined
     followups = base
-    if result["verdict"] != "pass":
+    # A reviewer model failure is not the person's failed answer: it holds, asks again, and never counts toward
+    # escalation (live 4 Dec 2026, g_8d369910d2d4: a Vertex ServerError plus one more answer "escalated").
+    if result["verdict"] != "pass" and not result.get("model_failed"):
         followups += 1
     result["followups"] = followups
     result["followups_before"] = base
@@ -1616,7 +1618,9 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         owners = sorted(allow_list(gate))
         speaker_name = (speaker or "").strip().lstrip("@").lower()
         others = [name for name in owners if name != speaker_name]
-        result["escalated_to"] = others[0] if others else (owners[0] if owners else "second approver")
+        # Never hand the release back to the person who just failed to justify it. With no other owner listed,
+        # it waits for "a second approver" and stays held.
+        result["escalated_to"] = others[0] if others else "a second approver"
         result["question"] = ("Two answers were not enough." if two else "The reviewer flagged this answer.") + " Escalated to " + result["escalated_to"] + "."
     # Decision signals can only tighten: a low certainty band on a pass asks one more question, once.
     result = decision_signals.apply_reason_signals(gate, session, text, result)
