@@ -198,6 +198,18 @@ ROLLOUT_KICKOFF = (
 )
 
 
+ALERT_KICKOFF = (
+    "Ship Gate called the person because the rollout's health went bad after the go. The measured rollout "
+    "state is below as fenced gate data. In two short sentences say the new build's error rate against the old "
+    "one and the percent it serves, then ask: roll back now? Say that silence rolls it back. Never widen on "
+    "this call. If they say roll back, call rollback. If they say hold or wait, call hold."
+)
+
+
+def _alert_call(gate, session) -> bool:
+    return gate.status == "rolling_out" and getattr(session, "alert_reason", "") == "health_spike"
+
+
 def _rollout_call(gate, session) -> bool:
     """A call opened again during a live rollout to widen, not a health alert (the alert has its own words)."""
     return gate.status == "rolling_out" and getattr(session, "alert_reason", "") != "health_spike"
@@ -240,6 +252,8 @@ def kickoff_text(gate, session, nonce: str) -> str:
     """
     if gate is None or session is None:
         return KICKOFF.replace(" The hold reasons are below as fenced gate data.", " Call get_hold_reasons first.")
+    if _alert_call(gate, session):
+        return ALERT_KICKOFF + "\n" + json.dumps(fenced(_rollout_state(gate), nonce), ensure_ascii=False)
     if _rollout_call(gate, session):
         return ROLLOUT_KICKOFF + "\n" + json.dumps(fenced(_rollout_state(gate), nonce), ensure_ascii=False)
     return KICKOFF + "\n" + json.dumps(fenced(_hold_reasons(gate, session), nonce), ensure_ascii=False)

@@ -2830,6 +2830,14 @@ function onAlert(m) {
   setYou("", "");
   hideReceipt();
   buzz([80, 120, 80]);
+  // The alert is spoken by Gemini Live when it is on (judges' ask: a proactive Gemini Live audio alert). The relay
+  // opens with the measured error rates. Without a tap on this page yet, ring first: "Hear why" opens Live.
+  if (liveWanted()) {
+    setGateLine(prompt);
+    if (state.unlocked) { startLive(); return; }
+    setPhase("paged");
+    return;
+  }
   if (state.unlocked) speakThenListen(prompt);
   else { setGateLine(prompt); setPhase("paged"); }
 }
