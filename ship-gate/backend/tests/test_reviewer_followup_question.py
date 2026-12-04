@@ -28,3 +28,8 @@ def test_followup_uses_plain_words_not_rule_ids():
     assert "preinstall-6" not in q and "campaign-memory" not in q and "c_284707a4" not in q
     assert "comes from a file in the repo" in q
     assert "earlier release" in q
+
+
+def test_acronyms_keep_their_case():
+    q = reviewer.followup_question({"findings": [{"rule_id": "11", "detail": "", "summary": "OSV lists 2 known vulnerabilities"}]})
+    assert "OSV lists" in q and "oSV" not in q

@@ -221,7 +221,11 @@ def _spoken_risk(item: dict) -> str:
     if ";" in summary:
         summary = summary.split(";", 1)[1].strip()
     summary = re.sub(r"\bc_[0-9a-f]{6,}\b", "", summary).strip()
-    return ("that " + summary[0].lower() + summary[1:]) if summary else "the flagged check"
+    if not summary:
+        return "the flagged check"
+    # Lower the first letter of a sentence, never of an acronym ("OSV lists ...").
+    first = summary[0].lower() if len(summary) < 2 or not summary[1].isupper() else summary[0]
+    return "that " + first + summary[1:]
 
 
 def followup_question(gate_like: dict) -> str:
