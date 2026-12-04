@@ -438,3 +438,11 @@ def test_live_latency_counts_only_real_turns():
     assert report["n"] == 1 and report["median_ms"] == 400.0
     assert report["end_of_speech_from"] == {"vad_end": 1}
     assert live_turn_latency({})["n"] == 0
+
+
+def test_gemini_never_names_the_person_and_ignores_background_talk():
+    """Rehearsal 4 Dec 2026: with a real phone call nearby, Gemini opened with 'Hello Nitin.'"""
+    from shipgate.live_relay import SYSTEM_INSTRUCTION
+
+    assert "Never call them by a name" in SYSTEM_INSTRUCTION
+    assert "Ignore background talk" in SYSTEM_INSTRUCTION
