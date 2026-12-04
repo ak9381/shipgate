@@ -79,7 +79,7 @@ const LANGS = {
 // Lines the phone itself authors. Backend prompts are spoken as they arrive.
 const COPY = {
   en: {
-    passed: "Reason passed. Say go.",
+    passed: "To approve, say: Go.", // the server line says the reason passed; this one is the ask, shown once
     notUnderstood: "Not understood. Say why, go, or hold.",
     held: "Held. Nothing ships.",
     onHold: "On hold. Nothing ships. Say go to continue.",
@@ -265,6 +265,7 @@ function setIcon(svg, name) {
 /* ---------- state word: one word in ink, the dot and rail carry the state colour ---------- */
 
 let flapWord = "";
+let sbWasRunning = false; // renderSandbox: repaint the call controls when a sandbox run starts or reports
 let flapDoneAt = 0; // performance.now when the word swap finishes, for the receipt that follows it
 const WORD_MS = 320; // opacity and a 6 px blur clear over 320 ms; the REFUSED rule then draws in 240 ms
 function setFlap(word, tone, struck = false) {
@@ -281,6 +282,7 @@ function setFlap(word, tone, struck = false) {
     if (old) old.replaceWith(span); else el.flap.appendChild(span);
     flapDoneAt = performance.now() + (animate ? WORD_MS : 0);
   }
+  if (word.length > 8) el.flap.dataset.long = ""; else delete el.flap.dataset.long;
   el.flap.style.setProperty("--strike-delay", `${animate ? WORD_MS : 0}ms`);
   el.board.dataset.struck = struck ? "true" : "false";
   flapWord = word;
@@ -295,9 +297,9 @@ function flapFromGate() {
   if (state.phase === "bound") return setFlap("BOUND", "green");
   if (state.phase === "held" || state.phase === "closed") {
     const st = (state.gate && state.gate.status) || "";
-    if (st === "stopped") return setFlap("STOPPED", "red");
+    if (st === "stopped") return setFlap("STOPPED", "amber");
     if (st === "paused") return setFlap("PAUSED", "amber");
-    if (st === "rolled_back") return setFlap("ROLLED BACK", "amber");
+    if (st === "rolled_back") return setFlap("ROLLED BACK", "red");
     if (st === "blocked") return setFlap("BLOCKED", "red");
     return setFlap("HELD", "amber");
   }
@@ -305,7 +307,7 @@ function flapFromGate() {
   if (!g) return setFlap("IDLE", "idle");
   const status = g.status || "";
   const sess = (state.session && state.session.state) || "";
-  if (status === "stopped") return setFlap("STOPPED", "red");
+  if (status === "stopped") return setFlap("STOPPED", "amber");
   if (status === "paused") return setFlap("PAUSED", "amber");
   if (status === "rejected") return setFlap("REFUSED", "red", true);
   if (state.session && alertLive(state.gate, state.session)) return setFlap("ALERT", "amber");
@@ -328,7 +330,7 @@ function setPhase(phase, { resumable } = {}) {
   const keep = resumable === undefined && phase === was && state.resumable;
   state.resumable = phase === "held" && Boolean(resumable === undefined ? keep : resumable);
   if (SETTLED.includes(phase) && !SETTLED.includes(was)) state.settledAt = performance.now();
-  if (ENDED.includes(phase) && !ENDED.includes(was)) { state.tx.open = null; state.tx.checking = false; }
+  if (ENDED.includes(phase) && !ENDED.includes(was)) { state.tx.open = null; state.tx.checking = false; if (!HARNESS && !el.typedInput.value) el.typed.hidden = true; }
   if (ENDED.includes(phase) && !ENDED.includes(was) && state.callStart && !state.callEnd) state.callEnd = performance.now();
   // Back on the call after a hold (typed or spoken): the timer runs again from the first answer.
   if (!ENDED.includes(phase) && phase !== "idle" && ENDED.includes(was)) state.callEnd = 0;
@@ -376,7 +378,10 @@ function renderPrimary() {
   if (state.resumable) { setPill("Continue", "tonal", "mic"); renderKbd(); return; }
   switch (state.phase) {
     case "idle": setPill(state.notFound ? "Not found" : "Waiting", "off"); break;
-    case "paged": setPill(asking() ? "Answer" : "Hear why", "filled", "play", true); break;
+    case "paged":
+      if (sandboxRunning()) setPill("Waiting", "off");
+      else setPill(asking() ? "Answer" : "Hear why", "filled", "play", true);
+      break;
     case "connecting": setPill("Connecting", "off"); break;
     case "speaking": setPill("Interrupt", "filled", "stop"); break;
     case "listening":
@@ -418,7 +423,9 @@ function turnSub(extra = "") {
 function floorView() {
   const reviewer = state.floor === "reviewer";
   switch (state.phase) {
-    case "paged": return { orb: "ringing", label: "Ringing", sub: "one tap, then only your voice", wave: "off" };
+    case "paged":
+      if (sandboxRunning()) return { orb: "thinking", label: "Sandbox running", sub: "rings when done", wave: "off" };
+      return { orb: "ringing", label: "Ringing", sub: "tap to answer", wave: "off" };
     case "connecting": return { orb: "thinking", label: "Connecting", sub: "opening the call", wave: "off" };
     case "checking": return { orb: "thinking", label: "Checking", sub: expectingReason() ? "reviewer is checking" : "the gate is checking", wave: "off" };
     case "speaking": return {
@@ -486,7 +493,8 @@ function renderCountdown() {
     if (left != null) { text = `skips in ${mmss(Math.ceil(left))}`; warn = left < 3; }
   } else {
     const left = silenceLeft();
-    if (left != null && OPEN_PHASES.includes(state.phase)) { text = `silence holds in ${mmss(Math.ceil(left))}`; warn = left < 5; }
+    const alerting = state.session && alertLive(state.gate, state.session);
+    if (left != null && OPEN_PHASES.includes(state.phase)) { text = `silence ${alerting ? "rolls back" : "holds"} in ${mmss(Math.ceil(left))}`; warn = left < 5; }
   }
   if (el.countdown.textContent !== text) el.countdown.textContent = text;
   if (warn) el.countdown.dataset.tone = "amber"; else delete el.countdown.dataset.tone;
@@ -579,7 +587,9 @@ function renderReq() {
     text = shortenHashes(text);
     if (/^[A-Z][a-z]/.test(text)) text = text.charAt(0).toLowerCase() + text.slice(1);
   }
-  el.req.hidden = !show || !text;
+  const said = String(state.gateText || "").toLowerCase();
+  const dup = Boolean(text) && said.includes(text.toLowerCase());
+  el.req.hidden = !show || !text || dup;
   if (el.reqText.textContent !== text) el.reqText.textContent = text;
 }
 
@@ -663,7 +673,7 @@ function phoneView() {
   if (state.notFound) return { step: 0, h: "This release was not found.", now: "Nothing ships from this page.", next: "Open the link from the console again." };
   if (!g || p === "idle") return { step: 0, h: "Nothing is waiting.", now: "Nothing to do.", next: "It rings when one is held." };
   if (state.session && alertLive(state.gate, state.session) && !ENDED.includes(p)) {
-    return { step: 0, h: "Errors jumped.", now: "The rollout is watched.", next: "Silence rolls it back." };
+    return { step: 0, h: "Errors jumped.", now: "Say go to keep it.", next: "Silence rolls it back." };
   }
   if (asking() && !ENDED.includes(p)) {
     const paused = g.status === "paused";
@@ -672,7 +682,7 @@ function phoneView() {
   if (state.waitVerdict && state.reviewerPassed && ["speaking", "listening", "nomic"].includes(p)) {
     return { step: 6, h: "Still checking.", now: "The evidence check is still running.", next: "Then say go again." };
   }
-  if (sandboxRunning(g) && !ENDED.includes(p)) return { step: 3, h: "Sandbox running.", now: "Held. Tests are running.", next: "It rings you when done." };
+  if (sandboxRunning(g) && !ENDED.includes(p)) return { step: 3, h: "Sandbox running.", now: "Held. Nothing ships.", next: "It rings you when done." };
   switch (p) {
     case "paged": return { step: 4, h: "Needs your voice.", now: "Held. Nothing ships.", next: "Hear why, then answer." };
     case "connecting":
@@ -699,7 +709,7 @@ function phoneView() {
     case "bound": return { step: 6, h: "Approved for this build.", now: "Hashing the build again.", next: "Same bytes: rollout starts." };
     case "done": {
       const pct = rollPct();
-      return { step: 6, end: true, h: "Same bytes.", now: pct != null ? `Rollout started at ${pct}%.` : "Rollout started.", next: "Wider only by your voice." };
+      return { step: 6, end: true, h: "Same bytes.", now: pct ? `Rollout started at ${pct}%.` : "Rollout starting.", next: "Wider only by your voice." };
     }
     case "refused": return { step: 6, end: true, bad: true, h: "Nothing shipped.", now: state.refusedNow || "The build changed after your yes.", next: "The desk starts a new one." };
     case "held":
@@ -710,7 +720,8 @@ function phoneView() {
       if (state.resumable) {
         return { step: state.stepMax || 4, end: true, h: "On hold.", now: "Nothing ships.", next: state.reviewerPassed ? "Say go to continue." : "Say why, then go, to continue." };
       }
-      return { step: state.stepMax || 4, end: true, h: state.endKind === "saved" ? "Reason saved." : "Nothing ships.", now: shortWhy(), next: "The desk can start again." };
+      const back = g.status === "rolled_back";
+      return { step: state.stepMax || 4, end: true, h: state.endKind === "saved" ? "Reason saved." : back ? "Back on the last good build." : "Nothing ships.", now: shortWhy(), next: "The desk can start again." };
     default: return { step: 0, h: "", now: "", next: "" };
   }
 }
@@ -879,6 +890,7 @@ function setGateLine(text, who = "gate") {
   if (t) enter(el.gateLine);
   renderHeroes();
   renderWho();
+  renderReq();
   if (who === "gate") txLocal("gate", t);
 }
 
@@ -925,9 +937,10 @@ function setYou(final, interim = "", tag = "") {
 function renderHeroes() {
   const you = state.floor === "you";
   el.youLine.hidden = !you;
-  el.gateLine.hidden = you || !state.gateText;
+  el.gateLine.hidden = you || !state.gateText || (state.phase === "paged" && sandboxRunning());
   // Captions are bottom anchored: the newest line stays in view when the list is taller than the room.
-  el.captions.scrollTop = el.captions.scrollHeight;
+  // After the call the summary leads instead (renderSummary scrolls to its top).
+  if (el.app.dataset.sum !== "on") el.captions.scrollTop = el.captions.scrollHeight;
 }
 
 function gateVoice() {
@@ -955,11 +968,11 @@ function renderWho() {
   const quiet = ["idle", "connecting", ...ENDED].includes(state.phase);
   const f = state.floor;
   const hasText = f === "you" ? Boolean(state.youText) : Boolean(state.gateText);
-  el.who.hidden = quiet || !hasText;
+  el.who.hidden = quiet || !hasText || (state.phase === "paged" && sandboxRunning());
   if (el.who.hidden) return;
   let name = "Gate";
   let chip = gateVoice();
-  if (state.phase === "paged") { name = "What the gate will say"; chip = ""; }
+  if (state.phase === "paged") { name = asking() ? "The gate will say" : "Why it rang"; chip = ""; }
   if (f === "reviewer") { name = "Reviewer"; chip = reviewerChip(); }
   if (f === "you") { name = "You"; chip = state.youTag; }
   el.whoName.textContent = name;
@@ -1120,9 +1133,11 @@ function renderSummary() {
   const sum = state.tx.summary;
   // An interrupted call is not over, even if silence held it meanwhile: no end-of-call summary until it ends.
   const on = Boolean(sum && sum.ended && state.gate && sum.gate_id === state.gate.id) && ENDED.includes(state.phase) && !state.interrupted;
+  const was = el.app.dataset.sum === "on";
   el.summary.hidden = !on;
   el.app.dataset.sum = on ? "on" : "off";
   if (!on) return;
+  if (!was) requestAnimationFrame(() => { el.captions.scrollTop = 0; });
   el.summary.dataset.tone = SUM_TONE[sum.outcome] || "ochre";
   setText(el.sumTag, sum.outcome_word || sum.outcome);
   setText(el.sumLine, sum.line || "");
@@ -1131,7 +1146,8 @@ function renderSummary() {
   const links = sum.links || {};
   const rows = [];
   const who = (sum.approver && sum.approver.name) || "approver";
-  rows.push(sumRow(sum.outcome === "bound" ? "Approved by" : "Approver", sum.approver && sum.approver.known ? who : [who, muted(" · identity not verified")]));
+  // A check blocked it: no person decided, so no approver row.
+  if (sum.outcome !== "blocked") rows.push(sumRow(sum.outcome === "bound" ? "Approved by" : "Approver", sum.approver && sum.approver.known ? who : [who, muted(" · identity not verified")]));
   const { name, version } = packageFacts(state.gate);
   const spec = name ? `${name}${version ? `@${version}` : ""}` : w.change;
   const whatParts = [w.service, spec, w.build ? `build ${w.build}` : ""].filter(Boolean).map((t) => {
@@ -1217,6 +1233,8 @@ function median(list) {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 }
 
+const turnsWord = (n) => `${n} ${n === 1 ? "turn" : "turns"}`;
+
 function readbackRow() {
   if (!readbackOn()) return "off";
   const rb = state.rb;
@@ -1228,9 +1246,10 @@ function readbackRow() {
 }
 
 function renderEvidence(kind, reason = "") {
-  const rows = [evRow("Readback", readbackRow())];
+  // Readback is an opt-in flag: its row shows only when the flag is on.
+  const rows = readbackOn() ? [evRow("Readback", readbackRow())] : [];
   if (kind !== "bound") rows.push(evRow("Why", reason || "not given"));
-  rows.push(evRow("Cloud Logging entry", state.outcome.log || "not measured"));
+  rows.push(evRow("Cloud Logging", state.outcome.log || "not measured"));
   if (kind === "bound") {
     // Two honest groups: Gemini's plain reply, and a turn that waited for the reviewer or a gate tool (4 Dec 2026).
     const live = (state.gate && state.gate.live) || {};
@@ -1238,14 +1257,14 @@ function renderEvidence(kind, reason = "") {
     const checked = Array.isArray(live.checked_latency_ms) ? live.checked_latency_ms : [];
     if (reply.length || checked.length) {
       const mr = median(reply), mc = median(checked);
-      rows.push(evRow("Gemini reply, median", mr != null ? `${Math.round(mr)} ms · n ${reply.length}` : "not measured"));
-      rows.push(evRow("After a check, median", mc != null ? `${Math.round(mc)} ms · n ${checked.length}` : "not measured"));
+      rows.push(evRow("Gemini reply", mr != null ? `${Math.round(mr)} ms median · ${turnsWord(reply.length)}` : "not measured"));
+      rows.push(evRow("After a check", mc != null ? `${Math.round(mc)} ms median · ${turnsWord(checked.length)}` : "not measured"));
     } else {
       const l = latencies();
       const m = median(l);
-      rows.push(evRow("Voice turn, median", m != null ? `${Math.round(m)} ms · n ${l.length}` : "not measured"));
+      rows.push(evRow("Voice turn", m != null ? `${Math.round(m)} ms median · ${turnsWord(l.length)}` : "not measured"));
     }
-    rows.push(evRow("Cost of this decision", state.outcome.cost || "not measured"));
+    rows.push(evRow("Cost", state.outcome.cost || "not measured"));
   } else rows.push(evRow("Shipped", "nothing"));
   el.ev.replaceChildren(...rows.flat());
 }
@@ -1315,6 +1334,16 @@ function sandboxRows(box) {
 }
 
 function renderSandbox() {
+  const running = sandboxRunning();
+  if (running !== sbWasRunning) {
+    sbWasRunning = running;
+    renderPrimary();
+    renderFloor();
+    if (!running && state.phase === "paged" && state.gate && !asking()) setGateLine(plainLine() || promptText() || "A release is held for you.");
+    renderHeroes();
+    renderWho();
+    renderReq();
+  }
   const box = state.gate && state.gate.sandbox;
   const on = Boolean(box && box.state);
   const events = on && Array.isArray(box.timeline) ? box.timeline.slice(-3) : [];
@@ -1327,7 +1356,7 @@ function renderSandbox() {
       else if (i === events.length - 1) li.className = "new";
       const t = document.createElement("time");
       const at = e.ts ? new Date(e.ts) : null;
-      t.textContent = at && !Number.isNaN(at.getTime()) ? at.toTimeString().slice(3, 8) : "";
+      t.textContent = at && !Number.isNaN(at.getTime()) ? at.toTimeString().slice(0, 5) : "";
       const x = document.createElement("span");
       x.className = "t";
       x.textContent = e.text || "";
@@ -3512,7 +3541,7 @@ function goIdle() {
   clearCaptions();
   state.goMiss = false;
   txReset();
-  setSub("Ship Gate calls this phone when a release needs your voice.");
+  setSub(""); // the status card already says it rings when one is held
   el.typed.hidden = true;
   setPhase("idle");
   renderHeader();
@@ -3639,13 +3668,13 @@ function showPairing(why) {
   if (document.getElementById("pairCard")) return;
   const card = document.createElement("section");
   card.id = "pairCard";
-  card.className = "pairing glass";
+  card.className = "paircard glass";
   card.setAttribute("aria-labelledby", "pairTitle");
   card.innerHTML = `<h2 id="pairTitle">Pair this phone</h2>
-    <p>Only a paired code owner can approve. Type the 6-digit code from the release owner.</p>
+    <p>Only a paired phone can approve. Enter the 6-digit code from the release owner.</p>
     <form novalidate><input id="pairCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="Pairing code" placeholder="000000"><button type="submit">Pair</button></form>
-    <div class="pair-err" role="status" aria-live="polite"></div>`;
-  const err = card.querySelector(".pair-err");
+    <div class="paircard-err" role="status" aria-live="polite"></div>`;
+  const err = card.querySelector(".paircard-err");
   if (why) err.textContent = why;
   card.querySelector("form").addEventListener("submit", async (event) => {
     event.preventDefault();

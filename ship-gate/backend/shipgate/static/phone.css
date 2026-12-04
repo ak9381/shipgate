@@ -317,6 +317,8 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   outline-offset: 4px;
 }
 .board[data-tone="idle"] .word { color: var(--ink-2); }
+/* Two-word states (ROLLED BACK, NOT FOUND) stay on one line at 412 px. */
+.word[data-long] { font-size: 44px; line-height: 44px; letter-spacing: -0.04em; }
 .word > span { position: relative; display: inline-block; }
 .word > span.swap-in { animation: word-in 320ms var(--ease) both; }
 @keyframes word-in { from { opacity: 0; filter: blur(6px); } }
@@ -453,7 +455,8 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 @keyframes receipt-in { from { opacity: 0; transform: translateY(10px); } }
 @keyframes block-in { from { opacity: 0; } }
 .rreason { border-top: 1px solid var(--rule); padding: 8px 0; font-size: 0.9375rem; line-height: 1.35; color: var(--ink); }
-.ev { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; }
+.ev { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0; }
+.ev dd { padding-left: 12px; }
 .ev dt, .ev dd { min-height: 32px; display: flex; align-items: center; border-top: 1px solid var(--rule); }
 .ev dt { font-size: 0.8125rem; color: var(--muted); }
 .ev dd {
@@ -1253,7 +1256,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 
 /* ---------- pairing (SHIPGATE_DEVICE_AUTH=1): one card until this phone holds a token ---------- */
 
-.pairing {
+.paircard {
   position: fixed;
   inset: auto 12px calc(12px + env(safe-area-inset-bottom, 0px)) 12px;
   z-index: 40;
@@ -1262,10 +1265,10 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   display: grid;
   gap: 10px;
 }
-.pairing h2 { margin: 0; font-size: 1.0625rem; font-weight: 650; color: var(--ink); }
-.pairing p { margin: 0; font-size: 0.9375rem; color: var(--muted); line-height: 1.45; }
-.pairing form { display: flex; gap: 8px; }
-.pairing input {
+.paircard h2 { margin: 0; font-size: 1.0625rem; font-weight: 650; color: var(--ink); }
+.paircard p { margin: 0; font-size: 0.9375rem; color: var(--muted); line-height: 1.45; }
+.paircard form { display: flex; gap: 8px; }
+.paircard input {
   flex: 1;
   min-width: 0;
   min-height: 48px;
@@ -1277,7 +1280,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   font: 600 1.25rem/1 ui-monospace, "SF Mono", Menlo, monospace;
   letter-spacing: 0.3em;
 }
-.pairing button {
+.paircard button {
   min-height: 48px;
   padding: 0 18px;
   border: 0;
@@ -1287,5 +1290,5 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   font-weight: 600;
   font-size: 0.9375rem;
 }
-.pairing button:active { background: var(--solid-press); }
-.pairing .pair-err { color: var(--clay); font-size: 0.875rem; min-height: 1.2em; }
+.paircard button:active { background: var(--solid-press); }
+.paircard .paircard-err { color: var(--clay); font-size: 0.875rem; min-height: 1.2em; }

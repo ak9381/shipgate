@@ -255,7 +255,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
                   ["Change kind", gate.change_kind || gate.kind || "release"],
                   ["Digest", <Hash key="d" hex={gate.artefact_sha256} none="none" groups={4} />],
                   ["Opened", clock(gate.created_at)],
-                  ["CI run", ci ? <a key="ci" className="link" href={ci} target="_blank" rel="noreferrer">{ci.replace(/^https:\/\/github\.com\//, "")}</a> : "not from CI"],
+                  ["CI run", ci ? <a key="ci" className="link" href={ci} target="_blank" rel="noreferrer">{ci.replace(/^https:\/\/github\.com\//, "")}</a> : gate.kind === "ci" ? "no run link" : "not from CI"],
                 ]}
               />
             ) : (
@@ -343,7 +343,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
               ) : null}
             </>
           }
-          next={box.route === "block" ? "The sandbox blocked it. Nothing was sent and no call was made." : "When it reports, the phone rings with what it found."}
+          next={box.route === "block" ? "Blocked. Nothing was sent and no call was made." : box.state === "running" ? "When it reports, the phone rings." : "The phone rings with what it found."}
           nextLink={nextFor(box.route === "block" ? "blocked" : "call")}
         />
       );
@@ -362,8 +362,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
                 rows={[
                   ["Paged at", alerted ? clock(alerted.ts) : "not paged"],
                   ["Answered at", answered ? clock(answered.ts) : "ringing"],
-                  ["Why it rang", plainWhy(gate) || "not recorded"],
-                  ["First line said", String(gate.session?.prompt_short || gate.session?.prompt || "none")],
+                  ["Last line said", String(gate.session?.prompt_short || gate.session?.prompt || "none")],
                   ["Voice", liveRan(gate) ? "Gemini Live" : "browser voice on the phone, not Gemini Live"],
                   ["Turns", liveRan(gate) ? String(gate.live?.turns ?? 0) : "not counted outside Gemini Live"],
                 ]}

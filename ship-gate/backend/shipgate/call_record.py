@@ -298,7 +298,8 @@ def summary_for(gate, events: list[dict]) -> dict:
     elif outcome == "open":
         line = f"In progress: {service}. Nothing ships until a go is bound."
     else:
-        tail = {"rejected": "Nothing shipped.", "rolled_back": "The rollout is rolled back.", "blocked": "Nothing installs.", "held": "Nothing ships."}[outcome]
+        install = getattr(gate, "kind", "") in ("preinstall", "install")
+        tail = {"rejected": "Nothing shipped.", "rolled_back": "Back on the last good build.", "blocked": "Nothing installs." if install else "Nothing ships.", "held": "Nothing ships."}[outcome]
         line = f"{OUTCOME_WORD[outcome]} at {_hhmm(at)}: {service}. {tail}"
         if outcome == "rejected":
             refusal = _sentence(((deciding or {}).get("payload") or {}).get("reason"))

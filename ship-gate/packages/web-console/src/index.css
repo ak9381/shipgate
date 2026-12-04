@@ -1563,7 +1563,8 @@ button:disabled {
 .feed li {
   display: grid;
   /* The stage column fits "vulnerabilities"; it overlapped the text at 62 px (4 Dec 2026). */
-  grid-template-columns: 70px 118px minmax(0, 1fr);
+  grid-template-columns: 64px 118px minmax(0, 1fr);
+  column-gap: 12px;
   align-items: start;
   padding-block: 7px;
   min-height: 32px;
