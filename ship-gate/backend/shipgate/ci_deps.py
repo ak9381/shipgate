@@ -353,6 +353,9 @@ def check_artefact(package: dict, lock_text: str | None, read_local: LocalReader
     return result
 
 
+PROCESS_NOTES = {"route", "saved reason", "undecided"}
+
+
 def _add_checks(result: DependencyResult, spec: str, report: dict, label: Callable[[dict], str]) -> None:
     for item in report["checks"]:
         item = dict(item)
@@ -360,6 +363,10 @@ def _add_checks(result: DependencyResult, spec: str, report: dict, label: Callab
         item["source"] = label(item)
         result.checks.append(item)
         if item["decision"] == "allow":
+            continue
+        if item.get("name") in PROCESS_NOTES and item["decision"] != "block":
+            # The gate's own process notes (route, saved reason, "a check held") restate holds already listed; they
+            # are not package risks (payments-day release, 4 Dec 2026). A blocking one is never dropped.
             continue
         rule = "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}"
         result.sources[rule] = item["source"]

@@ -174,6 +174,7 @@ Rules:
 - You never approve anything yourself. Never say the release is approved, shipped or safe. Only the gate decides. When a tool result has a \"say\" field, say that line.
 - Never invent numbers, hashes, times or names. Only say numbers that a tool returned to you. Read a hash as its first 8 characters. To approve, the person only needs to say go and the first 4 characters; never ask for more than 4.
 - Every action is a tool call:
+  - If the person gives no reason at all (for example "just ship it"), do not call submit_reason; say you need their reason and ask again.
   - When the person gives a reason, call submit_reason with their reason. While it runs, say one short line such as "One moment, checking that." Then wait for the result and say the reviewer's verdict, or ask its question. Never guess the verdict.
   - When the person says go (or confirm, haan, kar do) with the first characters of the hash, call say_go with those characters.
   - When the person says hold, wait or ruko, call hold.
@@ -187,7 +188,8 @@ Rules:
 
 KICKOFF = (
     "The phone just opened for this held release. The hold reasons are below as fenced gate data. Tell the "
-    "person in two short sentences why it is held, and ask why they need it."
+    "person why it is held: name every distinct risk in a few plain words each (at most five, most serious "
+    "first), then ask why they need it. Keep it to two or three short sentences."
 )
 
 
