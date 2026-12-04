@@ -65,6 +65,31 @@ _STATE: dict = {"started": 0, "succeeded": False, "active": set(), "day": "", "s
 # Switches
 
 
+def spoken_build_required() -> bool:
+    """Stricter mode: the person must also say the first build characters (3 of 4, in order). Off by default:
+    approving is just "go", bound server-side to the announced digest (owner decision 4 Dec 2026)."""
+    return os.environ.get("SHIPGATE_SPOKEN_BUILD", "").strip() == "1"
+
+
+def go_prompt(digest: str) -> str:
+    """'To approve, say: Go.' or, in strict mode, 'To approve, say: Go, five, B, eight, four.'"""
+    from shipgate.call_record import spoken_prefix
+
+    if spoken_build_required() and digest:
+        return "To approve, say: Go, " + spoken_prefix(digest) + "."
+    return "To approve, say: Go."
+
+
+def approve_line(digest: str) -> str:
+    return "Your reasoning was sound. " + go_prompt(digest)
+
+
+def spoken_prefix(digest: str) -> str:
+    from shipgate.call_record import spoken_prefix as spell
+
+    return spell(digest)
+
+
 def live_enabled() -> bool:
     return (
         os.environ.get("SHIPGATE_LIVE", "").strip().lower() == "gemini"
@@ -183,11 +208,12 @@ Rules:
 - Short turns. One or two sentences, then stop and listen.
 - The first message gives you the hold reasons as fenced data. Explain the hold from them right away. Call get_hold_reasons only if you need them again later.
 - You never approve anything yourself. Never say the release is approved, shipped or safe. Only the gate decides. When a tool result has a \"say\" field, say that line.
-- Never invent numbers, hashes, times or names. Only say numbers that a tool returned to you. Read a hash as its first 8 characters. To approve, the person only needs to say go and the first 4 characters; never ask for more than 4.
+- Never invent numbers, hashes, times or names. Only say numbers that a tool returned to you. Read a hash as its first 8 characters.
+- To approve, the person says go. After the reviewer passes, say the tool's "say" line word for word. Never ask for hash characters unless a tool result asks for them.
 - Every action is a tool call:
   - If the person gives no reason at all (for example "just ship it"), do not call submit_reason; say you need their reason and ask again.
   - When the person gives a reason, call submit_reason with their reason. While it runs, say one short line such as "One moment, checking that." Then wait for the result and say the reviewer's verdict, or ask its question. Never guess the verdict.
-  - When the person says go (or confirm, haan, kar do) with the first characters of the hash, call say_go with those characters.
+  - When the person says go (or confirm, haan, kar do), call say_go. If they also read out build characters, pass them as digest_prefix.
   - When the person says hold, wait or ruko, call hold.
   - When the person says stop, call stop.
   - When the person says widen (or widen kar do) during a rollout, call widen. The gate widens only if the rollout is live and every target in the current ring runs the approved build. If it refuses, say the reason it gave.
@@ -305,9 +331,9 @@ def tool_declarations() -> list[dict]:
         ),
         _declaration(
             "say_go",
-            "The person said go. Bind their go to the hash they read out. Refused unless the reviewer passed. This does not ship; the ship tool re-checks the bytes later.",
-            {"digest_prefix": {"type": "STRING", "description": "The first characters of the hash the person said, hex only."}},
-            ["digest_prefix"],
+            "The person said go. Bind their go to this release's build hash. Refused unless the reviewer passed. This does not ship; the ship tool re-checks the bytes later.",
+            {"digest_prefix": {"type": "STRING", "description": "Optional. Build characters the person read out, hex only. The gate checks the person's own words, not this."}},
+            [],
         ),
         _declaration("hold", "The person said hold or wait. Keep the release held."),
         _declaration("stop", "The person said stop. Stop this release. It stays stopped."),
@@ -533,19 +559,25 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
                 "status": outcome.get("status"),
                 "reason": outcome.get("reason"),
             }
+            if result["accepted"]:
+                # Our own line from the gate's digest, never model output. The model says it word for word.
+                result["say"] = approve_line(gate.announced_sha256 or "")
     elif name == "say_go":
         # The person's own transcript is the check (at least 3 of the first 4 build characters, in order). The
         # model's digest_prefix argument is its reading of the same words and is not trusted (4 Dec 2026).
         announced = (gate.announced_sha256 or "").lower()
         if not _said_go(heard):
             result = {"accepted": False, "reason": "the person did not say go. Gate stays held."}
+            if (session.review or {}).get("verdict") == "pass":
+                result["say"] = "I didn't catch a go. " + go_prompt(announced)
         elif (session.review or {}).get("verdict") != "pass":
             # Same refusal and audit as a spoken go before the reviewer passed.
             outcome = engine.speak(session_id, "go", None, scripted_intent="go", channel=PROVIDER)
             result = {"accepted": False, "reason": outcome.get("reason"), "status": outcome.get("status")}
-        elif not heard_build_chars(heard, announced):
+        elif spoken_build_required() and not heard_build_chars(heard, announced):
+            # Stricter mode only (SHIPGATE_SPOKEN_BUILD=1). By default the go binds to the announced digest.
             store.append_event(gate.id, "tool.refused", {"tool": "say_go", "reason": "build characters not in the transcript"}, engine._now())
-            result = {"accepted": False, "reason": SAY_THE_BUILD}
+            result = {"accepted": False, "reason": SAY_THE_BUILD, "say": "I didn't catch the build. Say: Go, " + spoken_prefix(announced) + "."}
         else:
             outcome = engine.speak(session_id, "go", gate.announced_sha256, scripted_intent="go", channel=PROVIDER)
             result = {

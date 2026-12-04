@@ -35,6 +35,9 @@ const el = {
   signalsNote: $("signalsNote"),
   sbFeed: $("sbFeed"), sbWho: $("sbWho"), sbTag: $("sbTag"),
   scrim: $("scrim"), sheet: $("sheet"), sigList: $("sigList"), sheetClose: $("sheetClose"),
+  tx: $("tx"), txToggle: $("txToggle"), txList: $("txList"), txCount: $("txCount"),
+  summary: $("summary"), sumTag: $("sumTag"), sumLine: $("sumLine"), sumKv: $("sumKv"),
+  sayGo: $("sayGo"), sgTop: $("sgTop"), sgGo: $("sgGo"), sgBind: $("sgBind"),
 };
 
 const params = new URLSearchParams(location.search);
@@ -189,6 +192,10 @@ const state = {
   notFound: false, // /phone?gate=<id> names a gate the server does not know
   notFoundAt: 0, // last lookup of an unknown pinned id: re-checked slowly, so the console is not full of 404s
   openedEnded: false, // this page opened on a call that had already ended elsewhere: no "Not answered"
+  goMiss: false, // after a pass, the last go attempt was not caught: the say-go card turns ochre
+  // Transcript and summary. The server's audit events are the record (GET /gates/{id}/summary); the lines this
+  // phone is speaking or hearing right now sit at the end until the server has them.
+  tx: { server: [], summary: null, count: -1, busy: false, local: [], open: null, checking: false, gateId: "" },
 };
 
 /* ---------- small helpers ---------- */
@@ -297,6 +304,7 @@ function setPhase(phase, { resumable } = {}) {
   const keep = resumable === undefined && phase === was && state.resumable;
   state.resumable = phase === "held" && Boolean(resumable === undefined ? keep : resumable);
   if (SETTLED.includes(phase) && !SETTLED.includes(was)) state.settledAt = performance.now();
+  if (ENDED.includes(phase) && !ENDED.includes(was)) { state.tx.open = null; state.tx.checking = false; }
   if (ENDED.includes(phase) && !ENDED.includes(was) && state.callStart && !state.callEnd) state.callEnd = performance.now();
   // Back on the call after a hold (typed or spoken): the timer runs again from the first answer.
   if (!ENDED.includes(phase) && phase !== "idle" && ENDED.includes(was)) state.callEnd = 0;
@@ -314,6 +322,8 @@ function setPhase(phase, { resumable } = {}) {
   renderReq();
   renderReadback();
   renderSandbox();
+  renderTx();
+  renderSummary();
 }
 
 /* ---------- primary pill ---------- */
@@ -725,6 +735,38 @@ function renderSteps() {
   const word = flapWord ? capFirst(flapWord.toLowerCase()) : "";
   el.flap.setAttribute("aria-label", step ? `Step ${step} of 6, ${STEP_NAMES[step - 1]}. ${word}.` : `Gate state ${flapWord}`);
   renderCert();
+  renderSayGo();
+}
+
+/* ---------- after a pass: one plain instruction, like a bank's confirm screen ---------- */
+
+function sayGoOn() {
+  const g = state.gate;
+  const p = state.phase;
+  if (!g || !state.reviewerPassed || state.rolloutTalk || state.waitVerdict || asking()) return false;
+  if (["idle", "paged", "connecting", "readback", ...ENDED].includes(p)) return false;
+  if (state.session && state.session.state === "bound") return false;
+  return !["rolling_out", "clear", "rejected", "blocked", "rolled_back", "stopped", "paused"].includes(g.status || "");
+}
+
+function renderSayGo() {
+  const on = sayGoOn();
+  el.sayGo.hidden = !on;
+  if (on) el.board.dataset.say = state.goMiss ? "miss" : "go"; else delete el.board.dataset.say;
+  if (!on) return;
+  const g = state.gate;
+  const sha = String(state.boundSha || g.artefact_sha256 || "");
+  const strict = Boolean(state.health && state.health.spoken_build === true);
+  const { name, version } = packageFacts(g);
+  const spec = name ? `${name}${version ? `@${version}` : ""}` : "";
+  setText(el.sgTop, state.goMiss ? (strict ? "Didn't catch the build." : "Didn't catch that.") : "Your reason was accepted.");
+  setText(el.sgGo, strict && sha ? `Go ${sha.slice(0, 4)}` : "Go");
+  const parts = [sha ? `binds to build ${sha.slice(0, 4)} ${sha.slice(4, 8)}` : "binds to this build", spec].filter(Boolean).map((t) => {
+    const span = document.createElement("span");
+    span.textContent = t;
+    return span;
+  });
+  el.sgBind.replaceChildren(...parts.flatMap((span, i) => (i ? [" · ", span] : [span])));
 }
 
 // A bare go is not a new screen: the current segment pulses once, a red snackbar says why.
@@ -810,6 +852,7 @@ function setGateLine(text, who = "gate") {
   if (t) enter(el.gateLine);
   renderHeroes();
   renderWho();
+  if (who === "gate") txLocal("gate", t);
 }
 
 // Browser mode karaoke: words already spoken are ink, words to come are faint.
@@ -827,6 +870,7 @@ function unmarkSpoken() {
 }
 
 function setYou(final, interim = "", tag = "") {
+  txLocal("you", capFirst(final || ""), interim || "");
   if (!final && !interim) {
     if (state.floor === "you") {
       state.youText = "";
@@ -902,6 +946,191 @@ function setSub(text) {
   el.sub.hidden = !text;
   el.sub.textContent = text || "";
 }
+
+/* ---------- transcript and decision summary ---------- */
+
+// Lines this phone authored or heard on this call, newest last. Mirrored only while a call is on, so the
+// ringing preview and the end-of-call lines (the summary covers those) never enter the record.
+function txLocal(who, text, interim = "") {
+  const tx = state.tx;
+  if (!state.callStart || state.callEnd || ENDED.includes(state.phase)) return;
+  const last = tx.local[tx.local.length - 1];
+  if (!text && !interim) {
+    if (last && last.who === who && !last.final) tx.local.pop();
+    renderTx();
+    return;
+  }
+  // The same speaker still talking (Live streams a turn in pieces; a spoken answer grows): update the line.
+  if (last && last.who === who && !last.final) { last.text = text; last.interim = interim; }
+  else {
+    if (last) last.final = true;
+    tx.local.push({ who, text, interim, final: false, at: performance.now() });
+  }
+  renderTx();
+}
+
+const txNorm = (t) => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+// A local line the server already recorded (same speaker, same words) is dropped: the server copy wins.
+function txCovered(item, server) {
+  const mine = txNorm(item.text + item.interim);
+  if (mine.length < 2) return false;
+  return server.some((s) => s.kind === "line" && s.who === item.who && (txNorm(s.text).includes(mine) || (mine.includes(txNorm(s.text)) && txNorm(s.text).length > 8)));
+}
+
+function txReset(gateId = "") {
+  state.tx = { server: [], summary: null, count: -1, busy: false, local: [], open: null, checking: false, gateId };
+  renderTx();
+  renderSummary();
+}
+
+// Read the record again when this gate's audit trail grew. The poll already carries the events.
+async function syncRecord(force = false) {
+  const tx = state.tx;
+  const g = state.gate;
+  if (!g || !state.gateId || g.id !== state.gateId) return;
+  if (tx.gateId !== g.id) txReset(g.id);
+  const n = Array.isArray(g.audit_events) ? g.audit_events.length : 0;
+  if ((n === state.tx.count && !force) || state.tx.busy) return;
+  const t = state.tx;
+  t.busy = true;
+  try {
+    const r = await api(`/api/v1/gates/${encodeURIComponent(g.id)}/summary`);
+    if (r.ok && r.body && r.body.gate_id === state.gateId && state.tx === t) {
+      t.count = n;
+      t.summary = r.body;
+      t.server = Array.isArray(r.body.transcript) ? r.body.transcript : [];
+      t.local = t.local.filter((item) => !txCovered(item, t.server));
+      renderTx();
+      renderSummary();
+    }
+  } catch { /* the next poll tries again */ } finally {
+    t.busy = false;
+  }
+}
+
+function txItems() {
+  const tx = state.tx;
+  const items = tx.server.map((s) => ({ ...s, interim: "" }));
+  const onLive = state.mode === "live" && Boolean(live.ready);
+  tx.local.forEach((l) => items.push({ kind: "line", who: l.who, label: l.who === "you" ? "You" : onLive ? "Gemini" : "Gate", text: l.text, interim: l.interim, local: true }));
+  if ((tx.checking || (state.phase === "checking" && !state.reviewerPassed)) && !ENDED.includes(state.phase)) {
+    items.push({ kind: "chip", text: "Reviewer: checking…", tone: "neutral", local: true });
+  }
+  return items;
+}
+
+function txOpen() {
+  const tx = state.tx;
+  if (tx.open !== null) return tx.open;
+  return !ENDED.includes(state.phase);
+}
+
+function renderTx() {
+  const items = txItems();
+  const phase = state.phase;
+  const on = Boolean(state.gate) && items.length > 0 && !["idle", "paged", "connecting", "readback"].includes(phase);
+  el.tx.hidden = !on;
+  el.app.dataset.tx = on ? "on" : "off";
+  if (!on) return;
+  const open = txOpen();
+  el.tx.dataset.open = open ? "true" : "false";
+  el.txToggle.setAttribute("aria-expanded", open ? "true" : "false");
+  el.txToggle.setAttribute("aria-label", open ? "Collapse transcript" : "Expand transcript");
+  setText(el.txCount, String(items.length));
+  const list = el.txList;
+  const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+  const rows = items.map((item) => {
+    const li = document.createElement("li");
+    if (item.kind === "chip") {
+      li.className = "tx-chip";
+      li.dataset.tone = item.tone || "neutral";
+      const span = document.createElement("span");
+      span.textContent = item.text;
+      li.appendChild(span);
+      return li;
+    }
+    li.className = "tx-line";
+    li.dataset.who = item.who === "you" ? "you" : "gate";
+    const who = document.createElement("b");
+    who.textContent = item.label || (item.who === "you" ? "You" : "Gate");
+    const text = document.createElement("span");
+    text.className = "tx-text";
+    text.textContent = item.text;
+    if (item.interim) {
+      const next = document.createElement("span");
+      next.className = "tx-interim";
+      next.textContent = (item.text ? " " : "") + item.interim;
+      text.appendChild(next);
+    }
+    li.append(who, text);
+    return li;
+  });
+  list.replaceChildren(...rows);
+  if (nearEnd || !open || items.length !== state.tx.shown) list.scrollTop = list.scrollHeight;
+  state.tx.shown = items.length;
+}
+
+function sumRow(label, value, cls = "") {
+  const dt = document.createElement("dt");
+  dt.textContent = label;
+  const dd = document.createElement("dd");
+  if (cls) dd.className = cls;
+  if (Array.isArray(value)) dd.append(...value); else dd.textContent = value;
+  return [dt, dd];
+}
+
+function muted(text) {
+  const s = document.createElement("span");
+  s.className = "q";
+  s.textContent = text;
+  return s;
+}
+
+const SUM_TONE = { bound: "sage", held: "ochre", escalated: "clay", blocked: "clay", rejected: "clay", rolled_back: "clay" };
+
+function renderSummary() {
+  const sum = state.tx.summary;
+  const on = Boolean(sum && sum.ended && state.gate && sum.gate_id === state.gate.id) && ENDED.includes(state.phase);
+  el.summary.hidden = !on;
+  el.app.dataset.sum = on ? "on" : "off";
+  if (!on) return;
+  el.summary.dataset.tone = SUM_TONE[sum.outcome] || "ochre";
+  setText(el.sumTag, sum.outcome_word || sum.outcome);
+  setText(el.sumLine, sum.line || "");
+  const w = sum.what || {};
+  const rv = sum.reviewer || {};
+  const links = sum.links || {};
+  const rows = [];
+  const who = (sum.approver && sum.approver.name) || "approver";
+  rows.push(sumRow(sum.outcome === "bound" ? "Approved by" : "Approver", sum.approver && sum.approver.known ? who : [who, muted(" · identity not verified")]));
+  const { name, version } = packageFacts(state.gate);
+  const spec = name ? `${name}${version ? `@${version}` : ""}` : w.change;
+  const whatParts = [w.service, spec, w.build ? `build ${w.build}` : ""].filter(Boolean).map((t) => {
+    const span = document.createElement("span");
+    span.className = "nw";
+    span.textContent = t;
+    return span;
+  });
+  rows.push(sumRow("What", whatParts.flatMap((span, i) => (i ? [" · ", span] : [span])), "mono"));
+  if (sum.reason) rows.push(sumRow("Reason", `“${sum.reason}”`, "said"));
+  if (rv.verdict) {
+    const word = rv.verdict === "pass" ? "Passed" : rv.verdict === "escalate" ? "Escalated" : "Asked again";
+    rows.push(sumRow("Reviewer", [word, muted(` · ${rv.label || "label missing"}`)]));
+  }
+  (rv.followups || []).slice(-2).forEach((q, i) => rows.push(sumRow(i ? "" : "It asked", q)));
+  const record = [`chain ${sum.chain_verified ? "verified" : "not verified"}`];
+  record.push(links.cloud_logging_insert_id ? `Cloud Logging ${String(links.cloud_logging_insert_id).slice(0, 12)}` : "Cloud Logging: not written");
+  if (links.audit_event) record.push(`event ${String(links.audit_event).slice(0, 8)}`);
+  rows.push(sumRow("Record", record.join(" · "), "mono"));
+  el.sumKv.replaceChildren(...rows.flat());
+}
+
+el.txToggle.addEventListener("click", () => {
+  state.tx.open = !txOpen();
+  renderTx();
+  if (state.tx.open) el.txList.scrollTop = el.txList.scrollHeight;
+});
 
 /* ---------- snackbar ---------- */
 
@@ -1218,6 +1447,19 @@ function renderHeader() {
   renderRunbar();
   renderTimer();
   renderSandbox();
+  adoptReviewerPass(g);
+  syncRecord();
+}
+
+// The reviewer passed on another path (the console's typed panel, a Live tool result read late): show the
+// say-go card. Only a pass on this gate's open session is adopted, and only ever towards "passed".
+function adoptReviewerPass(g) {
+  if (!g || state.reviewerPassed || !g.session || g.session.state === "closed") return;
+  if (g.reviewer && g.reviewer.verdict === "pass") {
+    state.reviewerPassed = true;
+    state.review = "passed";
+    renderSteps();
+  }
 }
 
 // One plain sentence for why it is held: the check's headline, else the tier reason,
@@ -1778,6 +2020,7 @@ async function onReply(r) {
   }
 
   if (intent === "unknown" || !intent) {
+    if (state.reviewerPassed) { state.goMiss = true; renderSayGo(); }
     speakThenListen(copy("notUnderstood"));
     return;
   }
@@ -1812,6 +2055,7 @@ function checkVerdictDone() {
 
 // Go accepted: the flap flips to BOUND and the receipt follows it.
 function bound() {
+  state.goMiss = false;
   stopListening();
   setPhase("bound");
   flapFromGate();
@@ -2415,7 +2659,7 @@ function onLiveMessage(m) {
       break;
     case "tool_started":
       // The reviewer is working (about 2 s). Say so now instead of leaving the line silent.
-      if (m.name === "submit_reason") toast("Checking your reason with the reviewer…");
+      if (m.name === "submit_reason") { toast("Checking your reason with the reviewer…"); state.tx.checking = true; renderTx(); }
       break;
     case "tool":
       onLiveTool(m);
@@ -2565,6 +2809,8 @@ async function readLiveVerdict() {
 
 function onLiveTool(m) {
   const name = String(m.name || "");
+  if (name === "submit_reason") { state.tx.checking = false; renderTx(); }
+  syncRecord(true);
   if (name === "get_hold_reasons" && m.accepted) return;
   if (!m.accepted) {
     const reason = String(m.reason || "refused").replace(/\.\s.*$/, "").replace(/\.$/, "");
@@ -2581,6 +2827,7 @@ function onLiveTool(m) {
       return;
     }
     if (state.rolloutTalk) { toast(`Not widened: ${reason}.`, "amber"); refreshGate(); return; }
+    if (name === "say_go" && state.reviewerPassed) { state.goMiss = true; renderSayGo(); toast("Didn't catch that. Still held.", "amber"); return; }
     toast(`Refused: ${reason}. Still held.`, "red");
     return;
   }
@@ -3039,6 +3286,8 @@ function lockOn(g) {
   state.refusedNow = "";
   state.rb = null;
   state.waitVerdict = false;
+  state.goMiss = false;
+  txReset(g.id);
   state.notFound = false;
   state.openedEnded = Boolean((g.session && g.session.state === "closed") || (SETTLED_STATUS.has(g.status) && !urgent(g)));
   state.outcome = { readback: "", log: "", cost: "" };
@@ -3100,6 +3349,8 @@ function goIdle() {
   setRemaining(null);
   hideReceipt();
   clearCaptions();
+  state.goMiss = false;
+  txReset();
   setSub("Ship Gate calls this phone when a release needs your voice.");
   el.typed.hidden = true;
   setPhase("idle");

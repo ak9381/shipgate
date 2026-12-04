@@ -365,10 +365,12 @@ def test_a_finished_gate_turn_gives_the_person_a_full_window(client, live, monke
     assert "live_gate_turn" in seen
 
 
-def test_the_gate_asks_for_four_characters():
+def test_the_gate_asks_for_go_only():
+    """Owner decision 4 Dec 2026: approving is just "go". Build characters only in SHIPGATE_SPOKEN_BUILD=1."""
     from shipgate.live_relay import SYSTEM_INSTRUCTION
 
-    assert "first 4 characters" in SYSTEM_INSTRUCTION
+    assert "the person says go" in SYSTEM_INSTRUCTION
+    assert "first 4 characters" not in SYSTEM_INSTRUCTION
 
 
 def test_an_escalation_sticks_for_the_same_approver(client, monkeypatch):

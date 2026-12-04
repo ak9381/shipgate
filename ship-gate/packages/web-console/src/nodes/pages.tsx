@@ -6,6 +6,7 @@ import { auditLabel, clock, conversation, sinkLine, usd, events, firstEvent, goB
 import { cardChecks, DOES, flipTiming, liveTurns, readTime, reasonRows, shortSha, STAGE_KEY, type Journey, type NodeId, type NState, type NView } from "../flow";
 import { receiptOf, short } from "../digest";
 import { CompareMark, Hash } from "../Receipt";
+import { CallRecord } from "../CallRecord";
 import type { Economics, Meter, SinkStatus, Timeline, Verify } from "../types";
 import { NodePage, Rows, type FactRow, type PathItem } from "./NodePage";
 import { TITLES, type PageId } from "./meta";
@@ -356,6 +357,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
           does="Holds the release and rings the approver. The gate says why first."
           found={
             gate ? (
+              <>
               <Kv
                 rows={[
                   ["Paged at", alerted ? clock(alerted.ts) : "not paged"],
@@ -366,6 +368,8 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
                   ["Turns", liveRan(gate) ? String(gate.live?.turns ?? 0) : "not counted outside Gemini Live"],
                 ]}
               />
+              <CallRecord gate={gate} />
+              </>
             ) : (
               noGate
             )
@@ -391,7 +395,19 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
         <NodePage
           {...base}
           does="The approver says why, and a reviewer checks the reason. A go only counts after a pass."
-          found={gate ? <Rows rows={rows} empty="No words yet." /> : noGate}
+          found={
+            gate ? (
+              <>
+                <CallRecord gate={gate} />
+                <details className="pg-more">
+                  <summary>Every voice event</summary>
+                  <Rows rows={rows} empty="No words yet." />
+                </details>
+              </>
+            ) : (
+              noGate
+            )
+          }
           why={
             verdicts.length ? (
               <>

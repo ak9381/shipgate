@@ -320,7 +320,8 @@ def test_go_before_a_reviewer_pass_is_refused_by_the_tool(client):
     assert "voice.decision" in [event["kind"] for event in gate["audit_events"]]
 
 
-def test_go_needs_the_person_to_say_go_and_the_right_prefix(client):
+def test_go_needs_the_person_to_say_go_and_the_right_prefix_in_strict_mode(client, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_SPOKEN_BUILD", "1")
     opened = _open(client)
     sid, sha = opened["session_id"], opened["gate"]["artefact_sha256"]
     handle_live_tool("submit_reason", {"text": "x"}, sid, heard=GOOD)

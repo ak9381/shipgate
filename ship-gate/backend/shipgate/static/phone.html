@@ -46,6 +46,12 @@
         <dt>Now</dt><dd id="nowLine"></dd>
         <dt>Next</dt><dd id="nextLine"></dd>
       </dl>
+      <div class="saygo" id="sayGo" hidden>
+        <p class="sg-top" id="sgTop">Your reason was accepted.</p>
+        <p class="sg-ask">To approve, say:</p>
+        <p class="sg-go" id="sgGo">Go</p>
+        <p class="sg-bind" id="sgBind"></p>
+      </div>
       <button type="button" class="cert" id="certChip" hidden aria-haspopup="dialog"><span class="pips" aria-hidden="true"><i></i><i></i><i></i></span><span id="certText"></span></button>
     </section>
 
@@ -92,6 +98,18 @@
     </section>
 
     <main class="captions" id="captions" data-floor="gate">
+      <section class="tx glass" id="tx" data-open="true" hidden aria-label="Call transcript">
+        <button type="button" class="tx-head" id="txToggle" aria-expanded="true" aria-controls="txList">
+          <span>Transcript</span><span class="tx-n" id="txCount"></span>
+          <svg class="tx-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <ol class="tx-list" id="txList" aria-live="polite"></ol>
+      </section>
+      <section class="sum glass" id="summary" hidden aria-label="Decision summary">
+        <p class="sum-tag" id="sumTag"></p>
+        <p class="sum-line" id="sumLine"></p>
+        <dl class="sum-kv" id="sumKv"></dl>
+      </section>
       <div class="lines" id="lines">
         <p class="prev" id="prev0" hidden></p>
         <p class="prev" id="prev1" hidden></p>

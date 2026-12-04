@@ -142,6 +142,7 @@ def healthz() -> dict:
     return {
         "fixture_mutation_enabled": fixture_mutation_allowed(),
         "readback_enabled": readback_enabled(),
+        "spoken_build": live.spoken_build_required(),
         "reviewer_label": reviewer_label(),
         "ok": True,
         "llm": mode,
@@ -817,6 +818,17 @@ def gate_audit_verify(gate_id: str) -> dict:
     body = audit_sink.verify_gate(gate_id)
     body["sink"] = audit_sink.gate_status(gate_id, [str(event.get("hash") or "") for event in store.events_for(gate_id)])
     return body
+
+
+@app.get("/api/v1/gates/{gate_id}/summary")
+def gate_summary(gate_id: str) -> dict:
+    """The call transcript and the end-of-call decision summary, from the audit trail only. No model call."""
+    from shipgate.call_record import summary_for
+
+    gate = store.get_gate(gate_id)
+    if gate is None:
+        raise HTTPException(status_code=404, detail="unknown gate")
+    return summary_for(gate, store.events_for(gate_id))
 
 
 @app.get("/api/v1/gates/{gate_id}/review-comment")

@@ -1624,6 +1624,7 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
             "live_gemini": False,
             "speaker": speaker or "",
             "transcript": text,
+            **({"escalated_to": result["escalated_to"]} if result.get("escalated_to") else {}),
         },
         _now(),
     )
@@ -2002,7 +2003,8 @@ def prompt_spoken(session_id: str) -> dict:
     session.deadline = time.monotonic() + silence_seconds()
     gate = store.get_gate(session.gate_id)
     if gate is not None:
-        store.append_event(gate.id, "voice.prompt_spoken", {"session_id": session.id, "silence_s": silence_seconds()}, _now())
+        # The prompt is the gate's own line (server text), so a reopened phone can show what was asked.
+        store.append_event(gate.id, "voice.prompt_spoken", {"session_id": session.id, "silence_s": silence_seconds(), "prompt": str(session.prompt or "")[:600]}, _now())
         _publish_gate(gate)
     return {"ok": True, "armed": True, "silence_remaining_s": _public_session(session)["silence_remaining_s"]}
 
@@ -2285,7 +2287,8 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
         decision["used"] = True
     if intent == "go":
         _stamp(gate, "t4_hash_verified_release_ns")
-    store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True}, _now())
+    moved = {"percent": int(gate.rollout.get("percent") or 0)} if gate.status in {"rolling_out", "paused"} else {}
+    store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True, **moved}, _now())
     _publish_gate(gate)
     return {"accepted": True, "status_code": 200, "status": gate.status, "rollout": gate.rollout, "artefact_sha256": recomputed}
 

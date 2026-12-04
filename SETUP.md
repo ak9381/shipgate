@@ -110,6 +110,7 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 
 | Name | Default | What it does |
 | --- | --- | --- |
+| `SHIPGATE_SPOKEN_BUILD` | unset (off) | Stricter mode. By default approving is just "go": the go binds server-side to the gate's announced build digest, and the ship tool re-hashes the bytes before anything moves. `1` also makes the person say the first build characters on a Gemini Live call (at least 3 of the first 4, in order, from their own transcript); the pass line then says "To approve, say: Go, five, B, eight, four." |
 | `SHIPGATE_SILENCE_SECONDS` | `8` | Silence deadline before the safe route. |
 | `SHIPGATE_HEALTH_MIN_FAILED` | `2` | A rollout health report that carries counts (`samples.new.failed`) pages the phone only when at least this many probe requests on the new build failed in the window. One flaky request (1 of 15 is 6.7 percent against a zero baseline) no longer pages. Reports without counts keep the rate rule. Once paged, silence still rolls back. |
 | `SHIPGATE_SILENCE_START` | `spoken` | `spoken`: the countdown for a new gate starts when the phone sends `prompt_spoken` (or its first `alert_ack`). `open`: at gate open (old behaviour). A health-spike alert always starts at once. |
