@@ -277,7 +277,7 @@ function flapFromGate() {
   if (status === "stopped") return setFlap("STOPPED", "red");
   if (status === "paused") return setFlap("PAUSED", "amber");
   if (status === "rejected") return setFlap("REFUSED", "red", true);
-  if (state.session && state.session.alert_reason === "health_spike" && sess !== "closed") return setFlap("ALERT", "amber");
+  if (state.session && alertLive(state.gate, state.session)) return setFlap("ALERT", "amber");
   if (status === "rolling_out" || status === "clear") return setFlap("RELEASED", "green");
   if (sess === "bound" && state.phase !== "readback") return setFlap("BOUND", "green");
   if (sandboxRunning(g)) return setFlap("RUNNING", "run");
@@ -609,7 +609,7 @@ function phoneView() {
   const goNext = rbOn ? "Then say the last four." : `Then it binds to ${build}.`;
   if (state.notFound) return { step: 0, h: "This release was not found.", now: "Nothing ships from this page.", next: "Open the link from the console again." };
   if (!g || p === "idle") return { step: 0, h: "Nothing is waiting.", now: "Nothing to do.", next: "It rings when one is held." };
-  if (state.session && state.session.alert_reason === "health_spike" && !ENDED.includes(p)) {
+  if (state.session && alertLive(state.gate, state.session) && !ENDED.includes(p)) {
     return { step: 0, h: "Errors jumped.", now: "The rollout is watched.", next: "Silence rolls it back." };
   }
   if (asking() && !ENDED.includes(p)) {
@@ -2859,10 +2859,18 @@ function onAskWhy(m) {
   else { setGateLine(prompt); setPhase("paged"); }
 }
 
+// A rollout alert is live only while the rollout is moving and its call is open. A rolled-back or closed gate
+// keeps alert_reason in its session, but it must not ring again or jump the queue (rehearsal 4 Dec 2026).
+function alertLive(g, sess) {
+  const se = sess || (g && g.session) || {};
+  const status = g ? g.status : (state.gate && state.gate.status);
+  return se.alert_reason === "health_spike" && se.state !== "closed" && (!status || status === "rolling_out");
+}
+
 /* ---------- gate polling ---------- */
 
 // A stop, pause or rollout alert is newer news than an older held gate, so it goes first.
-const urgent = (g) => (g.session && (g.session.state === "asking_why" || g.session.alert_reason === "health_spike") ? 1 : 0);
+const urgent = (g) => (g.session && (g.session.state === "asking_why" || alertLive(g)) ? 1 : 0);
 const SETTLED_STATUS = new Set(["rejected", "rolling_out", "clear", "blocked", "rolled_back", "stopped", "paused"]);
 
 // Held because the person said hold, not because a check or the model held it. The engine keeps that session
