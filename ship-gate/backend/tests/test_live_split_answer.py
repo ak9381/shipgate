@@ -349,3 +349,22 @@ def test_live_speech_and_tool_results_keep_the_call_alive(client, live, monkeypa
     _latency_run(client, live, turns, lambda ws: ws.send_bytes(b"\x00\x00" * 160))
     assert "live_speech" in seen
     assert "live_tool" in seen
+
+
+def test_a_finished_gate_turn_gives_the_person_a_full_window(client, live, monkeypatch):
+    """Rehearsal 4 Dec 2026 (gate g_63e256ca7f08): after the gate asked again, the window ran from the person's
+    earlier words and closed 25 s later. A finished gate turn now pushes it out too."""
+    from shipgate import engine
+
+    seen = []
+    real = engine.activity
+    monkeypatch.setattr(engine, "activity", lambda sid, kind: (seen.append(kind), real(sid, kind))[1])
+    turns = [[said("This is held. Why do you need it?"), audio(b"\x01\x02"), done()], [said("Still here."), audio(b"\x03"), done()]]
+    _latency_run(client, live, turns, lambda ws: ws.send_bytes(b"\x00\x00" * 160))
+    assert "live_gate_turn" in seen
+
+
+def test_the_gate_asks_for_four_characters():
+    from shipgate.live_relay import SYSTEM_INSTRUCTION
+
+    assert "first 4 characters" in SYSTEM_INSTRUCTION

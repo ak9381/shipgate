@@ -172,7 +172,7 @@ Rules:
 - Short turns. One or two sentences, then stop and listen.
 - The first message gives you the hold reasons as fenced data. Explain the hold from them right away. Call get_hold_reasons only if you need them again later.
 - You never approve anything yourself. Never say the release is approved, shipped or safe. Only the gate decides.
-- Never invent numbers, hashes, times or names. Only say numbers that a tool returned to you. Read a hash as its first 8 characters.
+- Never invent numbers, hashes, times or names. Only say numbers that a tool returned to you. Read a hash as its first 8 characters. To approve, the person only needs to say go and the first 4 characters; never ask for more than 4.
 - Every action is a tool call:
   - When the person gives a reason, call submit_reason with their reason. While it runs, say one short line such as "One moment, checking that." Then wait for the result and say the reviewer's verdict, or ask its question. Never guess the verdict.
   - When the person says go (or confirm, haan, kar do) with the first characters of the hash, call say_go with those characters.
@@ -446,7 +446,7 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
             result = {"accepted": False, "reason": outcome.get("reason"), "status": outcome.get("status")}
         elif len(prefix) < 4 or not all(ch in "0123456789abcdef" for ch in prefix) or not announced.startswith(prefix):
             store.append_event(gate.id, "tool.refused", {"tool": "say_go", "reason": "hash prefix does not match"}, engine._now())
-            result = {"accepted": False, "reason": "hash prefix does not match. Ask for the first 8 characters again."}
+            result = {"accepted": False, "reason": "hash prefix does not match. Ask for go and the first 4 characters again."}
         else:
             outcome = engine.speak(session_id, "go", gate.announced_sha256, scripted_intent="go", channel=PROVIDER)
             result = {
@@ -1081,6 +1081,8 @@ class LiveRelay:
             # The gate finished a spoken turn: what the person said before it is answered. A turn the person
             # cut off (barge-in) answers nothing, so their words stay.
             self.answered_at = time.monotonic()
+            # A finished gate turn hands the floor back: the person gets a full silence window to answer.
+            self._alive("live_gate_turn")
         self.meter.mark_prompt_end()
         latency_ms, source = self._turn_latency(turn)
         audio_in_s = round(turn.audio_in_bytes / IN_BYTES_PER_S, 3)
