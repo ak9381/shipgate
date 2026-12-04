@@ -26,3 +26,11 @@ def test_health_alert_gets_its_own_kickoff_with_the_measured_rates(monkeypatch):
 def test_alert_kickoff_says_silence_rolls_back_and_never_widens():
     assert "roll" in live_relay.ALERT_KICKOFF.lower() and "silence" in live_relay.ALERT_KICKOFF.lower()
     assert "never widen" in live_relay.ALERT_KICKOFF.lower()
+
+
+def test_rates_are_given_as_whole_percents(monkeypatch):
+    """Gemini read error_rate 0.2 as 'zero point two percent' (rehearsal 4 Dec 2026); it is 20 percent."""
+    monkeypatch.setattr("shipgate.fleet.widen_refusal", lambda gate: "")
+    state = live_relay._rollout_state(_gate(rate=0.2, base=0.0))
+    assert state["error_percent"] == 20 and state["baseline_error_percent"] == 0
+    assert "error_rate" not in state and "baseline_error_rate" not in state

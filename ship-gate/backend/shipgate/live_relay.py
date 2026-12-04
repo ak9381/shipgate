@@ -236,8 +236,9 @@ def _rollout_state(gate) -> dict:
         "percent": percent,
         "next_percent": min(100, percent + 40),
         "health": health,
-        "error_rate": rate,
-        "baseline_error_rate": rollout.get("baseline_error_rate"),
+        # Whole percents: a raw 0.2 was spoken as "zero point two percent" (4 Dec 2026). It is 20 percent.
+        "error_percent": None if rate is None else round(float(rate) * 100, 1),
+        "baseline_error_percent": None if rollout.get("baseline_error_rate") is None else round(float(rollout.get("baseline_error_rate")) * 100, 1),
         "widen_waits_for": refusal or "",
         "hash_prefix": (gate.announced_sha256 or "")[:8],
     }
