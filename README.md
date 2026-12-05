@@ -45,6 +45,52 @@ flowchart TD
 | The alert | The pipeline probes the canary and sends signed health reports. If errors rise, Ship Gate calls the phone and Gemini Live states the rates. "Roll it back" or silence puts traffic back on the previous revision. | `live_relay.py`, `main.py` |
 | The record | Every step lands in a hash-chained audit log and in Cloud Logging. The phone and the console show the live transcript and a decision summary built from that log. | `chain.py`, `audit_sink.py`, `call_record.py` |
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph CI["Your pipeline (GitHub Actions)"]
+        STEP["Ship Gate step<br/>signed webhook, waits"]
+        SBX["Sandbox on the runner<br/>network cut, strace"]
+        DEP["Deploy job<br/>re-hash, canary, health probe"]
+    end
+    subgraph SG["Ship Gate (FastAPI on Cloud Run)"]
+        CHK["Checks<br/>npm registry, OSV.dev, change type"]
+        ENG["Gate engine<br/>state machine, go bound to SHA-256"]
+        REL["Gemini Live relay<br/>audio both ways, 7 tools, no ship tool"]
+        AUD["Audit chain<br/>hash-chained events"]
+    end
+    subgraph G["Google Cloud"]
+        LIVE["Gemini Live API<br/>gemini-3.8-live, Vertex AI"]
+        REV["Gemini reviewer<br/>gemini-3.8-flash, Vertex AI"]
+        FS[("Firestore<br/>gate state")]
+        LOG[("Cloud Logging + Cloud Audit Logs")]
+        RUN["Cloud Run service<br/>10% canary, widen, roll back"]
+    end
+    PHONE["Android phone<br/>paired, rings, you speak"]
+    CON["Web console<br/>watch only"]
+
+    STEP --> CHK
+    SBX --> CHK
+    CHK --> ENG
+    ENG <--> REL
+    REL <-->|"audio + tool calls"| LIVE
+    PHONE <-->|"WebSocket audio"| REL
+    ENG -->|"spoken reason"| REV
+    ENG --> AUD
+    AUD --> LOG
+    ENG --> FS
+    ENG -->|"go, digest"| DEP
+    DEP --> RUN
+    DEP -->|"signed health reports"| ENG
+    CON -.->|"read"| ENG
+```
+
+- **Who decides:** the gate engine, in plain code. Gemini explains, asks and judges the reason; it has no tool that ships, and its route can only tighten the rules' route.
+- **What binds the yes:** the go is stored with the artefact's SHA-256. The deploy job hashes the bytes again and sends that digest; any change gets HTTP 409.
+- **Who can speak:** only a paired phone (HMAC device token from a one-time pairing code) can answer or approve, and for a release only a CODEOWNERS approver of that service can say go. Stop and Pause stay open to anyone, so the gate can always be made safer.
+- **What is kept:** gate state in Firestore (survives a redeploy); every event in a hash chain, mirrored to Cloud Logging; Google's own Cloud Audit Logs record each Gemini call.
+
 Gemini Live has seven tools: `get_hold_reasons`, `submit_reason`, `say_go`, `hold`, `stop`, `widen`, `rollback`. There is no ship tool. The model cannot release anything, and it can only tighten a route. `widen` is refused unless the rollout is live and every reported target serves the approved digest.
 
 Final states are sticky. A blocked, rejected, stopped, paused or rolled back gate does not reopen. A new release needs a new gate. Silence, an unknown answer, a timeout or an unreachable service holds. None of them releases.
