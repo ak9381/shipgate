@@ -32,6 +32,7 @@ import hmac
 import io
 import json
 import os
+import re
 import ssl
 import subprocess
 import sys
@@ -708,6 +709,41 @@ def cmd_warm(args) -> int:
     return OK if status == 200 else ERROR
 
 
+REPO_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}")
+
+
+def cmd_ping(args) -> int:
+    """The CI connection test: send one signed hello so setup can see the pipeline reach the gate."""
+    api, problem = _api(args)
+    if problem:
+        say(f"fail closed: {problem}")
+        return ERROR
+    repo = (args.repo or os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    if not REPO_RE.fullmatch(repo) or repo.split("/", 1)[1] in {".", ".."}:
+        say("fail closed: --repo must look like owner/name")
+        return ERROR
+    team, secret = credentials()
+    if not secret:
+        say("fail closed: no signing secret (set SHIPGATE_CI_HMAC_SECRET, or SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY)")
+        return ERROR
+    raw = json.dumps({"repo": repo}).encode()
+    headers = {"x-shipgate-signature": sign(secret, raw)}
+    if team:
+        headers["x-shipgate-team"] = team
+    status, _body = call("POST", f"{api}/api/v1/setup/ci-ping", raw, headers, timeout=60)
+    if status == 200:
+        say(f"Ship Gate heard this pipeline ({repo}).")
+        return OK
+    reasons = {
+        401: "the signing secret does not match the server",
+        429: "rate limited, try again in a minute",
+        400: "the server did not accept the repo name",
+        0: "the gate is unreachable",
+    }
+    say(f"fail closed: {reasons.get(status, f'ping refused (HTTP {status})')}")
+    return ERROR
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shipgate", description="Ship Gate: a spoken, digest-bound go for releases and installs.")
     parser.add_argument("--version", action="version", version=f"shipgate {__version__}")
@@ -749,6 +785,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     warm = sub.add_parser("warm", help="wake the gate before a release")
     warm.set_defaults(func=cmd_warm)
+
+    ping = sub.add_parser("ping", help="CI connection test: send one signed hello to the gate")
+    ping.add_argument("--repo", default="", help="owner/name (default: GITHUB_REPOSITORY)")
+    ping.set_defaults(func=cmd_ping)
 
     # Listed for --help only; main() hands `connect ...` to ship-gate/scripts/shipgate_connect.py.
     sub.add_parser("connect", help="connect a GitHub repo: workflow PR, Actions variable and secret, phone pairing")

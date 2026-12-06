@@ -376,3 +376,59 @@ def test_install_hides_the_gates_process_notes(cli, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "CVE-2022-24785" in out
     assert "local route" not in out
+
+
+def test_ping_signs_and_posts(cli, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    seen = []
+
+    def fake_call(method, url, raw=None, headers=None, timeout=20):
+        seen.append((method, url, raw, dict(headers or {})))
+        return 200, {"ok": True}
+
+    monkeypatch.setattr(cli, "call", fake_call)
+    assert cli.main(["ping", "--repo", "ak9381/chai-shop"]) == 0
+    method, url, raw, headers = seen[0]
+    assert method == "POST" and url.endswith("/api/v1/setup/ci-ping")
+    assert json.loads(raw) == {"repo": "ak9381/chai-shop"}
+    expected = "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
+    assert headers["x-shipgate-signature"] == expected
+    out = capsys.readouterr().out
+    assert "Ship Gate heard this pipeline (ak9381/chai-shop)." in out
+    assert SECRET not in out
+
+
+def test_ping_repo_defaults_from_env(cli, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "ak9381/chai-shop")
+    seen = []
+    monkeypatch.setattr(cli, "call", lambda m, u, raw=None, headers=None, timeout=20: seen.append(raw) or (200, {"ok": True}))
+    assert cli.main(["ping"]) == 0
+    assert json.loads(seen[0]) == {"repo": "ak9381/chai-shop"}
+
+
+@pytest.mark.parametrize("repo", ["", "nope", "a/b/c", "-x/y", "a b/c", "../x/y"])
+def test_ping_bad_repo_exits_1(cli, monkeypatch, capsys, repo):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
+    monkeypatch.setattr(cli, "call", lambda *a, **k: pytest.fail("must not call the server"))
+    assert cli.main(["ping", "--repo", repo]) == 1
+    assert "fail closed:" in capsys.readouterr().out
+
+
+def test_ping_without_secret_exits_1(cli, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "call", lambda *a, **k: pytest.fail("must not call the server"))
+    assert cli.main(["ping", "--repo", "ak9381/chai-shop"]) == 1
+    assert "fail closed:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "status,words",
+    [(401, "the signing secret does not match the server"), (429, "rate limited, try again in a minute"), (500, "HTTP 500"), (0, "unreachable")],
+)
+def test_ping_maps_failures(cli, monkeypatch, capsys, status, words):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    monkeypatch.setattr(cli, "call", lambda *a, **k: (status, {}))
+    assert cli.main(["ping", "--repo", "ak9381/chai-shop"]) == 1
+    out = capsys.readouterr().out
+    assert "fail closed:" in out and words in out
