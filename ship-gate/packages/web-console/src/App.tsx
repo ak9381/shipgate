@@ -23,6 +23,7 @@ import { Icon } from "./icons";
 import { JudgesView } from "./Judges";
 import { CardPage } from "./nodes/pages";
 import { isPageId, TITLES, type PageId } from "./nodes/meta";
+import { PairPanel } from "./PairPanel";
 import { PhonePanel, type BeforeRelease, type PanelHandle } from "./PhonePanel";
 import { Digest, Hash } from "./Receipt";
 import { SandboxPanel } from "./Sandbox";
@@ -372,6 +373,12 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now());
   const [focusMode] = useState(() => flagFromUrl("focus"));
   const [panelOpen, setPanelOpen] = useState(() => flagFromUrl("tour"));
+  const [pairOpen, setPairOpen] = useState(false);
+  const pairButton = useRef<HTMLButtonElement>(null);
+  const closePair = useCallback(() => {
+    setPairOpen(false);
+    window.setTimeout(() => pairButton.current?.focus(), 0);
+  }, []);
   const [qrOpen, setQrOpen] = useState(false);
   const [follow, setFollow] = useState(false);
   const [cam, setCam] = useState<Cam>({ x: 32, y: 120, z: 0.45 });
@@ -1103,6 +1110,10 @@ export default function App() {
               </button>
             </>
           )}
+          <button type="button" ref={pairButton} className="pillbtn glass sm pair-open" aria-haspopup="dialog" aria-expanded={pairOpen} onClick={() => setPairOpen(true)}>
+            <Icon name="phone" />
+            Pair a phone
+          </button>
           <a className="pillbtn glass sm" href="#/node/judges">
             <Icon name="scale" />
             Judges’ evidence
@@ -1188,6 +1199,8 @@ export default function App() {
           ) : null}
         </div>
       </section>
+
+      <PairPanel open={pairOpen} onClose={closePair} />
 
       <PhonePanel open={panelOpen && !onPage} gate={shown} qrOpen={qrOpen} onClose={closePanel} beforeRelease={beforeRelease} handle={panel} />
 
