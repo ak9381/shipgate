@@ -32,6 +32,13 @@ def approver_allows(gate, speaker: str | None, intent: str) -> tuple[bool, str]:
         return True, "not an approval"
     name = (speaker or "").strip().lstrip("@").lower()
     if not name:
+        # Pairing on: the guard lets an unpaired laptop answer a demo gate only (services.is_demo_gate).
+        # That answer has no principal, so the demo is the one case a missing speaker may decide.
+        # CI, Cloud Deploy, installs and unknown gates still refuse a missing speaker.
+        from shipgate.services import is_demo_gate
+
+        if os.environ.get("SHIPGATE_DEVICE_AUTH") == "1" and is_demo_gate(gate):
+            return True, "demo release: unpaired laptop answer, no approver"
         return False, "speaker missing"
     names = allow_list(gate)
     # An install (shipgate install) has no CODEOWNERS: any paired approver may decide it. A release always needs a

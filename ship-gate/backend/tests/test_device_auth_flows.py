@@ -60,7 +60,13 @@ def test_pause_stays_open_and_unpaired_widen_is_refused(client, paired_mode):
     opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
     gid, sid = opened["gate_id"], opened["session_id"]
     assert client.post(f"/api/v1/gates/{gid}/pause").status_code == 200
-    assert client.post(f"/api/v1/gates/{gid}/tools/widen", headers={"x-shipgate-voice-session": sid}).status_code == 401
+    # A demo gate (talk) may be answered unpaired, but a paused gate still refuses widen and nothing moves.
+    refused = client.post(f"/api/v1/gates/{gid}/tools/widen", headers={"x-shipgate-voice-session": sid})
+    assert refused.status_code == 409
+    assert client.get(f"/api/v1/gates/{gid}").json()["status"] == "paused"
+    # A CI gate still needs the paired phone for widen.
+    ci = client.post("/api/v1/ci/webhook", json={"repo": "demo-payments", "files": {"README.md": "x"}}).json()
+    assert client.post(f"/api/v1/gates/{ci['id']}/tools/widen", headers={"x-shipgate-voice-session": ci["session_id"]}).status_code == 401
 
 
 def test_lockout_is_per_client(client, paired_mode):

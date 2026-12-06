@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
@@ -475,6 +476,35 @@ PUSH_LINES = {
     ("config", "bot-features-steady"): ("config-bot-features", "steady.json"),
     ("content", "sensor-rules"): ("content-sensor-rules", None),
 }
+
+
+@lru_cache(maxsize=1)
+def _demo_services() -> frozenset[str]:
+    """Service names of the built-in demo lines: the release fixtures and the push manifests."""
+    names = {line[0] for line in SERVICE_LINES.values()}
+    for folder, _override in PUSH_LINES.values():
+        try:
+            manifest = json.loads((FIXTURES / folder / "push.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(manifest, dict) and manifest.get("service"):
+            names.add(str(manifest["service"]))
+    return frozenset(names)
+
+
+def is_demo_gate(gate) -> bool:
+    """True only for a gate the built-in demo line opened (POST /api/v1/talk or a spoken "ship <line>").
+
+    Signal: kind "release" plus a demo fixture service. Only services.py makes kind "release" gates
+    (_open_gate's default and _auto_allow), and only for a known fixture line: an unknown line fails closed
+    before a gate exists. The signed CI webhook makes kind "ci", Cloud Deploy "cloud_deploy", installs
+    "preinstall" or "install", so a CI gate that borrows a demo service name is still not a demo.
+    A demo gate ships nothing real: its rollout is in-memory state on a fixture digest.
+    Anything else, or no gate at all, is not a demo (fail closed).
+    """
+    if gate is None or getattr(gate, "kind", "") != "release":
+        return False
+    return str(getattr(gate, "repo", "") or "") in _demo_services()
 
 
 def _read(folder: Path, name: object) -> str | None:

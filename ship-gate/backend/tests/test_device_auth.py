@@ -55,7 +55,9 @@ def test_flag_off_changes_nothing(client):
 
 
 def test_unpaired_voice_route_is_refused(client, paired_mode):
-    _gid, sid = _open(client)
+    # A CI gate. Demo gates from /api/v1/talk take an unpaired laptop answer (test_demo_unpaired_voice.py).
+    opened = client.post("/api/v1/ci/webhook", json={"repo": "demo-payments", "files": {"README.md": "x"}}).json()
+    sid = opened["session_id"]
     response = client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "go"})
     assert response.status_code == 401
     assert "not paired" in response.json()["reason"]

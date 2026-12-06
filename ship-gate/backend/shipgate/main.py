@@ -106,6 +106,33 @@ def device_pair(request: Request, body: dict = Body(default_factory=dict)) -> JS
     return JSONResponse(status_code=200 if result["ok"] else 403, content=result)
 
 
+def _unpaired_demo(sid: str, parts: list[str], voice: bool) -> bool:
+    """An unpaired caller may answer a demo gate only (services.is_demo_gate). Unknown session or gate: no.
+
+    For widen, the gate in the path and the session in the header must be the same demo gate.
+    An answer (utterance, widen) is written to the audit as voice.unpaired_demo, with no principal.
+    """
+    from shipgate.services import is_demo_gate
+
+    session = store.get_session(sid) if sid else None
+    if session is None or session.principal:
+        return False
+    gate = store.get_gate(session.gate_id)
+    if not is_demo_gate(gate):
+        return False
+    if not voice and parts[3] != gate.id:
+        return False
+    route = parts[4] if voice else "widen"
+    if route in {"utterance", "widen"}:
+        store.append_event(
+            gate.id,
+            "voice.unpaired_demo",
+            {"route": route, "session_id": session.id, "device": "unpaired", "principal": ""},
+            engine._now(),
+        )
+    return True
+
+
 @app.middleware("http")
 async def device_auth_guard(request: Request, call_next):
     """Decision routes need a paired phone when SHIPGATE_DEVICE_AUTH=1. Stop and pause stay open: they only make things safer."""
@@ -117,6 +144,10 @@ async def device_auth_guard(request: Request, call_next):
     if device_auth.required() and (voice or widen):
         sid = parts[3] if voice else str(request.headers.get("x-shipgate-voice-session") or "")
         result = _paired(sid, request.headers, request.query_params)
+        if not result["ok"] and _unpaired_demo(sid, parts, voice):
+            # Owner decision 6 Dec 2026: the console's built-in demo may be answered on the laptop.
+            # No principal is set. The audit marks the answer as from an unpaired device.
+            return await call_next(request)
         if not result["ok"]:
             return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": result["reason"] + ". Gate stays held."})
         if widen:
