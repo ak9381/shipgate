@@ -11,8 +11,7 @@
 // A non-zero exit fails the stage, so Deploy never runs.
 //
 // Approvers: with paired phones on, only a handle in CODEOWNERS on main may say go. The CLI reads it with
-// `git show origin/main:CODEOWNERS` (also .github/ and docs/). The CLI sends CODEOWNERS from commits after
-// c4d22e2: move the pin below to a newer commit of ak9381/shipgate when you use paired phones.
+// `git show origin/main:CODEOWNERS` (also .github/ and docs/). The CLI pin below includes the CODEOWNERS fix.
 
 pipeline {
   agent any
@@ -20,8 +19,7 @@ pipeline {
     SHIPGATE_API_URL = 'https://<your-gate>'
     SERVICE = 'demo-payments'
     ARTEFACT = 'dist/demo-payments.tgz'
-    // The same commit the GitHub Action example pins.
-    SHIPGATE_CLI_URL = 'https://raw.githubusercontent.com/ak9381/shipgate/c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853/ship-gate/cli/shipgate.py'
+    SHIPGATE_CLI_URL = 'https://raw.githubusercontent.com/ak9381/shipgate/05da7f5c69a2cd2de77f074d01aef3a1e5b5af5b/ship-gate/cli/shipgate.py'
   }
   stages {
     stage('Build') {

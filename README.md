@@ -121,13 +121,14 @@ You can also mint a code from a terminal, where `SHIPGATE_DEVICE_KEY` is set: `p
 
 ```bash
 export SHIPGATE_API_URL=https://<your-gate>
-export SHIPGATE_CI_HMAC_SECRET=...      # never printed, never logged
-
-python ship-gate/scripts/shipgate_connect.py --repo owner/name --dry-run   # checks only, changes nothing
-python ship-gate/scripts/shipgate_connect.py --repo owner/name --service my-service
+export SHIPGATE_CI_HMAC_SECRET=...   # the gate's signing key
+python3 ship-gate/scripts/shipgate_connect.py --repo owner/name
 ```
 
-`shipgate connect --repo owner/name` runs the same script when the CLI runs from a checkout of this repo. It checks first (`gh` signed in, the gate answers, the key matches the server) and changes nothing if a check fails. Then it opens a pull request that adds `.github/workflows/ship-gate-release.yml` (never a push to the default branch), and sets the Actions variable `SHIPGATE_API_URL` and the secret `SHIPGATE_CI_HMAC_SECRET` through `gh`, the key on stdin. Add `--pair <handle>` to also mint a pairing code. Exit codes: `0` done, `1` setup problem, `2` a Ship Gate check failed, `3` a GitHub change failed part way (re-running is safe). Review the pull request, put in your own build and deploy steps, and merge it.
+Run it from the root of a clone of github.com/ak9381/shipgate with `gh` signed in. Add `--dry-run` to check without changing anything.
+Options such as `--service my-service` are in `--help`. The key is never printed or logged.
+
+`shipgate connect` is the same script; it works only from that clone, not from a pipx install. It checks first (`gh` signed in, the gate answers, the key matches the server) and changes nothing if a check fails. Then it opens a pull request that adds `.github/workflows/ship-gate-release.yml` (never a push to the default branch), and sets the Actions variable `SHIPGATE_API_URL` and the secret `SHIPGATE_CI_HMAC_SECRET` through `gh`, the key on stdin. Add `--pair <handle>` to also mint a pairing code. Exit codes: `0` done, `1` setup problem, `2` a Ship Gate check failed, `3` a GitHub change failed part way (re-running is safe). Review the pull request, put in your own build and deploy steps, and merge it.
 
 **By hand.** Add the step to your workflow (template: [ship-gate/examples/github-actions/ship-gate-release.yml](ship-gate/examples/github-actions/ship-gate-release.yml)):
 
@@ -170,6 +171,8 @@ The CI check is green after your CI makes one signed call to this gate: either a
   python ship-gate/cli/shipgate.py ping --repo owner/name
   python ship-gate/cli/shipgate.py release --service my-service --artefact dist/my-service.tgz
   ```
+
+  `shipgate release` reads CODEOWNERS from `--base-ref` (default `origin/main`), so the CI job needs git and the base branch fetched.
 
   `ping` sends one signed hello. Exit codes: `0` the gate heard it, `1` fail closed (wrong key, bad repo name, unreachable gate, rate limited). `release` exits `0` only when a spoken go is bound to that artefact's sha256 and the ship call re-hashed the same bytes. Examples: [any shell](ship-gate/examples/shell/release-with-ship-gate.sh) (run against a local gate with the stub model), [GitLab CI](ship-gate/examples/gitlab-ci/.gitlab-ci.yml) and [Jenkins](ship-gate/examples/jenkins/Jenkinsfile) (both untested on real runners).
 

@@ -12,8 +12,7 @@
 #
 # Approvers: with paired phones on, only a handle in CODEOWNERS on the default branch may say go. The CLI
 # reads it with `git show <base-ref>:CODEOWNERS` (also .github/ and docs/), so the gate job needs git and
-# the default branch fetched. The CLI sends CODEOWNERS from commits after c4d22e2: move the pin below to a
-# newer commit of ak9381/shipgate when you use paired phones.
+# the default branch fetched. The CLI pin below includes the CODEOWNERS fix.
 
 stages:
   - build
@@ -23,8 +22,7 @@ stages:
 variables:
   SERVICE: demo-payments
   ARTEFACT: dist/demo-payments.tgz
-  # The same commit the GitHub Action example pins.
-  SHIPGATE_CLI: "git+https://github.com/ak9381/shipgate@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853#subdirectory=ship-gate/cli"
+    SHIPGATE_CLI: "git+https://github.com/ak9381/shipgate@05da7f5c69a2cd2de77f074d01aef3a1e5b5af5b#subdirectory=ship-gate/cli"
 
 build:
   stage: build

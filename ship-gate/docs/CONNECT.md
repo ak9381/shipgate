@@ -32,7 +32,7 @@ python ship-gate/scripts/shipgate_connect.py --repo owner/name --dry-run
 python ship-gate/scripts/shipgate_connect.py --repo owner/name --service my-service
 ```
 
-`shipgate connect ...` runs the same script when the CLI runs from a checkout of this repo.
+`shipgate connect` is the same script; it works only from a clone of this repo, not from a pipx install.
 
 It checks first and changes nothing if a check fails:
 

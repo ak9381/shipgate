@@ -36,7 +36,7 @@ python3 shipgate.py --help
 | `shipgate status <gate-id>` | Shows one gate: state, digest, team, bound or not. |
 | `shipgate warm` | Wakes the gate before a release. Needs no key. |
 | `shipgate ping --repo owner/name` | The CI connection test: one signed hello. Exit 0 heard, 1 fail closed. |
-| `shipgate connect --repo owner/name [--dry-run]` | Connects a GitHub repo (workflow pull request, variable, secret). Works only from a checkout of this repo. |
+| `shipgate connect --repo owner/name [--dry-run]` | Connects a GitHub repo (workflow pull request, variable, secret). Not in a pipx install: run `python3 ship-gate/scripts/shipgate_connect.py --repo owner/name` from the root of a clone of github.com/ak9381/shipgate with `gh` signed in (`--dry-run` checks only). |
 
 Exit codes: `0` bound (release) or allowed (install). `1` setup, network or server error. `2`
 refused. `3` timed out while still held. Anything but `0` means nothing shipped and nothing
@@ -154,6 +154,7 @@ pipeline {
 ```
 
 Vendor `shipgate.py` into the repo (`ship-gate-cli/` above) or `pipx install` it on the agent.
+`shipgate release` reads CODEOWNERS from `--base-ref` (default `origin/main`), so the CI job needs git and the base branch fetched.
 A non-zero exit fails the stage, so Deploy never runs.
 
 ## CircleCI
