@@ -397,7 +397,7 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
                   Open the live canvas
                 </a>
               </div>
-              <p className="su-fine">Opens a demo release. You answer it here, by voice or typing. Real CI releases need the paired phone.</p>
+              <p className="su-fine">Opens a demo release. Answer it here. CI releases need the phone.</p>
             </>
           ) : (
             <a className="su-textlink" href="#/demo">

@@ -1547,16 +1547,6 @@ summary.pg-row:hover .pg-name {
 
 /* ---------------------------------------------------------------- small screens and settings */
 
-/* The Pair a phone button shows its icon only, so the journey bar keeps its room. */
-@media (max-width: 1800px) {
-  .topbar .pair-open .pair-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
 @media (max-width: 1640px) {
   .jbar.has-end .jm-name {
     position: absolute;

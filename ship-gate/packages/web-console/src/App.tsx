@@ -1135,24 +1135,21 @@ export default function App() {
               </button>
             </>
           )}
-          <button type="button" ref={pairButton} className="pillbtn glass sm pair-open" aria-label="Pair a phone" title="Pair a phone" aria-haspopup="dialog" aria-expanded={pairOpen} onClick={() => setPairOpen(true)}>
-            <Icon name="phone" />
-            <span className="pair-word">Pair a phone</span>
-          </button>
           {onSetup ? (
-            <a className="pillbtn glass sm" href="#/">
-              <Icon name="right" />
-              Skip to canvas
-            </a>
-          ) : (
-            <a className="pillbtn glass sm" href="#/setup">
-              <Icon name="check" />
-              Setup
-            </a>
-          )}
+            <>
+              <button type="button" ref={pairButton} className="pillbtn glass sm pair-open" aria-haspopup="dialog" aria-expanded={pairOpen} onClick={() => setPairOpen(true)}>
+                <Icon name="phone" />
+                Pair a phone
+              </button>
+              <a className="pillbtn glass sm" href="#/">
+                <Icon name="right" />
+                Skip to canvas
+              </a>
+            </>
+          ) : null}
           <a className="pillbtn glass sm" href="#/node/judges">
             <Icon name="scale" />
-            <span className="judges-word">Judges’ evidence</span>
+            Judges’ evidence
           </a>
         </div>
       </header>

@@ -93,7 +93,7 @@ You need a Ship Gate service URL, its signing key (`SHIPGATE_CI_HMAC_SECRET`, th
 
 Pairing is on when the service has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY`. Then only a paired phone can answer, and only an approver listed in the repo's CODEOWNERS can say go.
 
-1. The owner clicks **Pair a phone** (in the header, or under **How to pair** on the Approver's phone step), enters the approver's GitHub handle and the owner key. The key is used only in the browser to sign. It is never sent or stored.
+1. The owner clicks **Pair a phone** (in the Setup page's header, or under **How to pair** on the Approver's phone step), enters the approver's GitHub handle and the owner key. The key is used only in the browser to sign. It is never sent or stored.
 2. The page shows a 6-digit code (one use, 10 minutes) and a QR code for the phone page.
 3. The approver opens the phone page (scan the QR, or go to `/phone`) and types the code into **Pair this phone**. The phone page now says "Paired as @handle".
 4. **Test connection**. The Setup page's Test connection reads the status; the phone itself sends the signed hello on load, after pairing, or from its own Test connection. The check is green when that handle's phone said hello in the last 15 minutes. It proves the phone is online. With pairing off, it says "pairing is off on this server" and stays grey.

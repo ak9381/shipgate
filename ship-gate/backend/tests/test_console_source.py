@@ -45,7 +45,10 @@ def test_setup_only_on_empty_hash():
     assert '.has("tour")' in app and '.has("focus")' in app
     assert '"#/setup"' in app and '"#/demo"' in app
     assert re.search(r"\^#\\/node\\/", app), "the #/node/* route must stay"
-    assert 'href="#/setup"' in app
+    # The canvas top bar stays as it was: Pair a phone and Skip to canvas render only on the setup views,
+    # and the canvas has no Setup link (a bare URL still opens Setup).
+    assert 'href="#/setup"' not in app
+    assert re.search(r"\{onSetup \? \(\s*<>\s*<button[^>]*pair-open", app), "Pair a phone must render only on setup views"
     assert "Skip to canvas" in app
     assert '<a className="pillbtn glass sm" href="#/"' in app
     assert "<SetupView" in app
@@ -70,7 +73,7 @@ def test_demo_prefills_chai_shop():
     assert "Needs one signed call from your CI." in text
     assert "Proves this handle's phone is online." in text
     assert "Finds the Ship Gate action in your workflows." in text
-    assert "Real CI releases need the paired phone." in text
+    assert "Opens a demo release. Answer it here. CI releases need the phone." in text
     api = (SRC / "setupApi.ts").read_text(encoding="utf-8")
     assert "/api/v1/setup/status" in api
 
