@@ -3734,8 +3734,16 @@ function renderConnection() {
     const r = await sendHello();
     msg.textContent = r.ok ? `Connected as @${r.principal}` : (r.reason || "Not connected.");
   });
-  box.querySelector("#connForget").addEventListener("click", forgetPhone);
-  document.body.appendChild(box);
+  const forget = box.querySelector("#connForget");
+  let armed = 0;
+  forget.addEventListener("click", () => {
+    if (armed) { clearTimeout(armed); armed = 0; forgetPhone(); return; }
+    forget.textContent = "Tap again to forget";
+    armed = setTimeout(() => { armed = 0; forget.textContent = "Forget this phone"; }, 4000);
+  });
+  const app = document.getElementById("app");
+  const bar = app && app.querySelector(".appbar");
+  if (bar) bar.after(box); else document.body.appendChild(box);
 }
 
 if (deviceToken) { sendHello(); renderConnection(); }

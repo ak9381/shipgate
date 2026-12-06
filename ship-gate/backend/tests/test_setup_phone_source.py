@@ -35,3 +35,12 @@ def test_forget_removes_the_pair_storage_key():
     assert 'deviceToken = ""' in body
     assert "showPairing(" in body
     assert "localStorage.setItem(DEVICE_KEY" in JS
+
+
+def test_connection_row_is_inside_app_and_forget_confirms():
+    body = _function_body("renderConnection")
+    assert 'getElementById("app")' in body
+    assert "Tap again to forget" in body
+    assert "confirm(" not in body
+    css = (STATIC / "phone.css").read_text(encoding="utf-8")
+    assert "position: fixed" not in css[css.index(".connbox {") :]

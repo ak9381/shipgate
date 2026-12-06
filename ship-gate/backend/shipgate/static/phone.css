@@ -1293,19 +1293,21 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .paircard button:active { background: var(--solid-press); }
 .paircard .paircard-err { color: var(--clay); font-size: 0.875rem; min-height: 1.2em; }
 
-/* ---------- connection row: shown only on a paired phone ---------- */
+/* ---------- connection row: in the app column under the app bar, paired phones only ---------- */
 
-.connbox { display: grid; gap: 6px; justify-items: center; padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px)); }
-.connbox-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.connbox { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; min-height: 36px; }
+.connbox-btns { display: flex; gap: 6px; flex: none; }
 .connbox button {
-  min-height: 44px;
-  padding: 0 14px;
+  min-height: 36px;
+  padding: 0 12px;
   border: 1px solid var(--rule-2);
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   color: var(--muted);
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  white-space: nowrap;
 }
 .connbox button:active { background: var(--card); }
-.connbox-msg { color: var(--muted); font-size: 0.875rem; min-height: 1.2em; }
+.connbox-msg { min-width: 0; color: var(--muted); font-size: 0.8125rem; flex-basis: 100%; }
+.connbox-msg:empty { display: none; }
