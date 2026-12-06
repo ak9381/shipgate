@@ -34,16 +34,16 @@ Built for **Build with Google Gemini**, Open Innovation track, problem statement
 
 No account, no phone and no setup needed.
 
-1. **Watch the video** (1:58): https://youtu.be/DkFJewOEcpc. It shows the real Gemini Live call on a paired Android phone.
+1. **Watch the video** (1:58): https://youtu.be/DkFJewOEcpc. It shows the real Gemini Live call on a paired Android phone and a real CI release.
 2. **Open the demo:** https://ship-gate-387831123481.us-central1.run.app/#/demo (or **See the chai-shop demo** on the Setup page). Click **Test all three**. Repo and CI go green from real data. The phone stays "Waiting" unless Akash's paired phone is online.
-3. **Run a release yourself:** click **Try a release now (no phone needed)**, then **Answer on this laptop**. Type or speak:
+3. **Run a release yourself:** click **Try a release now (no phone needed)**. It asks **Phone with you?** Choose **No, answer on this laptop**, or scan the code to answer in your phone's browser. Allow the microphone: Gemini Live says why the release is held and asks why you need it. Speak, or type:
    * `just ship it`. It is refused. The gate stays HELD and the reviewer asks again.
    * A real reason, for example why you need this version. A real Gemini reviewer checks it.
    * `go` (you can add the build id shown on screen). The go is bound to that build, the bytes are re-hashed, and it shows RELEASED.
 4. **See the proof:** click **See the proof** for the judges' evidence page (latency, audit, cost, each with its n). The **Cloud Logging** card on the canvas lists the log entries written for your release.
 5. **See real pipeline runs:** https://github.com/ak9381/chai-shop/actions. Every run is public.
 
-The header chip reads **gemini · not Live** on a laptop. That is accurate: the text models are real Gemini, but a Gemini Live voice call runs only on a paired phone, so a laptop answer is typed or uses browser speech. On the paired phone the chip reads **Gemini Live**. The demo release moves no real traffic and is audited as `voice.unpaired_demo`.
+The label at the top left reads **gemini · not Live** until a call starts (the text models are real Gemini; no voice call is running yet). Once you answer a release and allow the microphone it reads **Gemini Live**. The **i** next to it explains this. The demo release moves no real traffic and is audited as `voice.unpaired_demo`. A release from CI rings only the approver's paired phone. Live calls have caps: 3 minutes a call, 3 calls per 10 minutes, 30 minutes a day; when a cap is hit the gate holds.
 
 ---
 
@@ -87,7 +87,7 @@ Open **https://ship-gate-387831123481.us-central1.run.app/#/demo**. It is the sa
 **The canvas and the phone page, by hand:**
 
 1. **Open the canvas:** https://ship-gate-387831123481.us-central1.run.app/#/ (or **Skip to canvas** on the Setup page). It is a live workflow canvas. Start the default line, `ship demo-payments`. A held gate opens with the findings. **Answer on this laptop** opens the phone panel beside it.
-2. **The phone page:** https://ship-gate-387831123481.us-central1.run.app/phone. On the public service pairing is on, so an unpaired phone page shows **Pair this phone** and needs a code from the owner (see [Step 1](#step-1-pair-the-approvers-phone)). Once paired, it rings for a release from CI, Gemini Live says why the release is held and asks why you need it, and a "go" with no accepted reason is refused.
+2. **The phone page:** https://ship-gate-387831123481.us-central1.run.app/phone. For a demo release, scan the code the console shows: the phone page opens on that release and Gemini Live answers there, no pairing needed. A plain `/phone` with no release shows **Pair this phone**; pairing needs a code from the owner (see [Step 1](#step-1-pair-the-approvers-phone)) and is what lets the phone ring for a release from CI. Either way a "go" with no accepted reason is refused.
 
 ![The Ship Gate canvas: the whole gate on one page, from Change through Checks, Sandbox, Call, Reason and Go to the outcome](docs/images/console.jpg)
 
@@ -115,7 +115,7 @@ You need a Ship Gate service URL, its signing key (`SHIPGATE_CI_HMAC_SECRET`, th
 
 ### Step 1. Pair the approver's phone
 
-Pairing is on when the service has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY`. Then only a paired phone can answer a release from CI, an install or a Cloud Deploy gate, and only an approver listed in the repo's CODEOWNERS can say go. One exception: the console's built-in demo release can be answered on the laptop without pairing, typed or by browser speech over HTTP (the voice sockets still need a paired phone). That answer has no approver name, moves no real traffic, and the audit marks it as `voice.unpaired_demo`.
+Pairing is on when the service has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY`. Then only a paired phone can answer a release from CI, an install or a Cloud Deploy gate, and only an approver listed in the repo's CODEOWNERS can say go. One exception: the console's built-in demo release can be answered without pairing, on the laptop or in a phone's browser, by Gemini Live, typing or browser speech. That answer has no approver name, moves no real traffic, and the audit marks it as `voice.unpaired_demo`. The other voice socket (`/ws/voice`) still needs a paired phone.
 
 1. The owner clicks **Pair a phone** (in the Setup page's header, or under **How to pair** on the Approver's phone step), enters the approver's GitHub handle and the owner key. The key is used only in the browser to sign. It is never sent or stored.
 2. The page shows a 6-digit code (one use, 10 minutes) and a QR code for the phone page.
@@ -360,7 +360,7 @@ flowchart LR
 - **Who decides:** the gate engine, in plain code. Gemini explains, asks and judges the reason; it has no tool that ships, and its route can only tighten the rules' route.
 - **What binds the yes:** the go is stored with the artefact's SHA-256. The deploy job hashes the bytes again and sends that digest; any change gets HTTP 409.
 - **Who moves traffic:** the pipeline's deploy and follow jobs (in Chai Shop they sign in with Workload Identity Federation, no keys; see that repo's `release.yml`). Ship Gate itself holds no Cloud Run permission. The pipeline moves traffic; the gate decides.
-- **Who can speak:** with pairing on, only a paired phone (HMAC device token from a one-time pairing code) can answer or approve a release from CI, and only a CODEOWNERS approver of that service can say go. The built-in demo release is the one exception: it can be answered from an unpaired laptop over HTTP, with no approver name, and the audit records `voice.unpaired_demo`. Stop and Pause stay open to anyone, so the gate can always be made safer.
+- **Who can speak:** with pairing on, only a paired phone (HMAC device token from a one-time pairing code) can answer or approve a release from CI, and only a CODEOWNERS approver of that service can say go. The built-in demo release is the one exception: it can be answered from an unpaired laptop or phone (Gemini Live or HTTP), with no approver name, and the audit records `voice.unpaired_demo`. Stop and Pause stay open to anyone, so the gate can always be made safer.
 - **What is kept:** on the deployed service, gate state in Firestore (survives a redeploy; the default is memory); every event in a hash chain, mirrored to Cloud Logging; Google's own Cloud Audit Logs record each Gemini call.
 
 ---
@@ -450,7 +450,7 @@ From CI, dependencies, vendored packages, config files, pages and workflow files
 
 * **State is in memory, on one instance.** By default a restart or a redeploy clears open gates and the live panels. With `SHIPGATE_STATE=firestore` gates, sessions and the audit chain are saved to Firestore and come back after a restart. It is still one instance. Entries already in Cloud Logging stay. A waiting job fails closed.
 * **No push notification.** The phone rings only while the app or the phone page is open.
-* **Voice is not identity.** Ship Gate does not recognise speakers. Identity comes from pairing: with `SHIPGATE_DEVICE_AUTH=1` each phone carries a signed token for one approver, both voice sockets refuse an unpaired caller, and so does every voice decision route for a CI release, an install or a Cloud Deploy gate. The token's name is checked against CODEOWNERS. The built-in demo release takes an unpaired answer over HTTP (typed or browser speech); it has no approver name and is audited as `voice.unpaired_demo`. A paired phone does not attach itself to a demo release. Stop and pause stay open, since they only make a release safer.
+* **Voice is not identity.** Ship Gate does not recognise speakers. Identity comes from pairing: with `SHIPGATE_DEVICE_AUTH=1` each phone carries a signed token for one approver, and the voice sockets and every voice decision route refuse an unpaired caller for a CI release, an install or a Cloud Deploy gate. The token's name is checked against CODEOWNERS. The built-in demo release takes an unpaired answer (Gemini Live, typed or browser speech); it has no approver name and is audited as `voice.unpaired_demo`. A paired phone does not attach itself to a demo release. Stop and pause stay open, since they only make a release safer.
 * **The demo link has no login.** Anyone with the link can open a demo release, answer it, and stop or pause any gate. With pairing off they can answer any gate. With pairing on, a release from CI can be answered only by a paired phone. Rate limits and daily caps on paid Gemini calls apply. When a cap is hit the gate holds. Do not point a real pipeline at this link.
 * **Gemini Enterprise, ADK and NVD:** see [The judges' three asks](#the-judges-three-asks).
 * **The Android app is a test build,** a native shell around the phone page. It is not a store release.
