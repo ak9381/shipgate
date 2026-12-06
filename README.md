@@ -6,7 +6,7 @@ Ship Gate is for the on-call approver who is away from the desk. The pipeline ho
 
 Entry for Build with Google Gemini, problem statement 04, Real-World Voice AI. State of this page: 4 Dec 2026.
 
-**Demo video (1:58): https://youtu.be/v_cB0PO6LkU**
+**Demo video (1:58): https://youtu.be/DkFJewOEcpc**
 
 ## See it in 60 seconds
 
