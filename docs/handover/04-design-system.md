@@ -89,7 +89,7 @@ Behaviour: the screen shows the current prompt from the session, speaks it with 
 - The orb does not animate or reflect listening. There is no waveform.
 - The meta paragraph is long and technical. It is the honesty text and should be cut for the demo.
 - `app.json` sets `userInterfaceStyle: "light"` while the screen is dark. The Android adaptive icon colours (`#E6F4FE`) are the Expo template defaults. No Ship Gate icon exists (not verified in the assets folder).
-- Voice: `SpeechRecognition` and `speechSynthesis` are browser APIs. On Android in React Native they are missing, so Listen does not work (see `HANDOVER.md`).
+- Voice: `SpeechRecognition` and `speechSynthesis` are browser APIs. On Android in React Native they are missing, so Listen does not work.
 - iOS is not a target.
 
 ## Tokens to centralise (proposal)

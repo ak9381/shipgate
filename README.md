@@ -21,12 +21,29 @@ Ship Gate is a release gate for on-call engineers. When CI is about to ship some
 
 Built for **Build with Google Gemini**, Open Innovation track, problem statement 04: **Real-World Voice AI**. State of this page: 6 Dec 2026.
 
-**Contents:** [The problem](#the-problem) · [What Ship Gate does](#what-ship-gate-does) ·
+**Contents:** [How to review](#how-to-review-in-five-minutes) · [The problem](#the-problem) · [What Ship Gate does](#what-ship-gate-does) ·
 [Try the demo](#try-the-demo-no-setup) · [Set up Ship Gate](#set-up-ship-gate-step-by-step) ·
 [How it works](#how-it-works) · [Architecture](#architecture) · [How Gemini is used](#how-gemini-is-used) ·
 [The judges' three asks](#the-judges-three-asks) · [Real and staged](#real-and-staged) ·
 [What it gates](#what-it-gates) · [Limits](#limits) · [Tests and eval](#tests-and-eval) ·
 [Run it locally](#run-it-locally) · [Repo map](#repo-map) · [Licence](#licence)
+
+---
+
+## How to review in five minutes
+
+No account, no phone and no setup needed.
+
+1. **Watch the video** (1:58): https://youtu.be/DkFJewOEcpc. It shows the real Gemini Live call on a paired Android phone.
+2. **Open the demo:** https://ship-gate-387831123481.us-central1.run.app/#/demo (or **See the chai-shop demo** on the Setup page). Click **Test all three**. Repo and CI go green from real data. The phone stays "Waiting" unless Akash's paired phone is online.
+3. **Run a release yourself:** click **Try a release now (no phone needed)**, then **Answer on this laptop**. Type or speak:
+   * `just ship it`. It is refused. The gate stays HELD and the reviewer asks again.
+   * A real reason, for example why you need this version. A real Gemini reviewer checks it.
+   * `go` (you can add the build id shown on screen). The go is bound to that build, the bytes are re-hashed, and it shows RELEASED.
+4. **See the proof:** click **See the proof** for the judges' evidence page (latency, audit, cost, each with its n). The **Cloud Logging** card on the canvas lists the log entries written for your release.
+5. **See real pipeline runs:** https://github.com/ak9381/chai-shop/actions. Every run is public.
+
+The header chip reads **gemini · not Live** on a laptop. That is accurate: the text models are real Gemini, but a Gemini Live voice call runs only on a paired phone, so a laptop answer is typed or uses browser speech. On the paired phone the chip reads **Gemini Live**. The demo release moves no real traffic and is audited as `voice.unpaired_demo`.
 
 ---
 
@@ -65,16 +82,16 @@ Open **https://ship-gate-387831123481.us-central1.run.app/#/demo**. It is the sa
 
 ![The chai-shop demo page: Try a release now, the three steps, and Your repo connected from real data](docs/images/setup-demo.jpg)
 
-<sub>Screenshot of a local run of the page (stub model, labelled "fake model, not Gemini"). Here only the repo check is green, because the local server had no signed CI call and no paired phone.</sub>
+<sub>The live demo page on 6 Dec 2026, after <b>Test all three</b>: repo and CI connected from real data, the phone waiting because the paired phone was offline.</sub>
 
 **The canvas and the phone page, by hand:**
 
-1. **Open the canvas:** https://ship-gate-387831123481.us-central1.run.app/#/ (or **Skip to canvas** on the Setup page). It is a live workflow canvas. Start the default line, `ship demo-payments`. A held gate opens with the findings.
-2. **Open the phone page:** https://ship-gate-387831123481.us-central1.run.app/phone, in Chrome on a phone or the same laptop. Allow the microphone. Gemini Live says why the release is held and asks why you need it. Say a reason. When the reviewer accepts it, say "Go". A "go" with no accepted reason is refused.
+1. **Open the canvas:** https://ship-gate-387831123481.us-central1.run.app/#/ (or **Skip to canvas** on the Setup page). It is a live workflow canvas. Start the default line, `ship demo-payments`. A held gate opens with the findings. **Answer on this laptop** opens the phone panel beside it.
+2. **The phone page:** https://ship-gate-387831123481.us-central1.run.app/phone. On the public service pairing is on, so an unpaired phone page shows **Pair this phone** and needs a code from the owner (see [Step 1](#step-1-pair-the-approvers-phone)). Once paired, it rings for a release from CI, Gemini Live says why the release is held and asks why you need it, and a "go" with no accepted reason is refused.
 
 ![The Ship Gate canvas: the whole gate on one page, from Change through Checks, Sandbox, Call, Reason and Go to the outcome](docs/images/console.jpg)
 
-The first request can take a few seconds while Cloud Run starts. `/api/v1/health` shows the model and flags the running revision uses. The public service runs with `SHIPGATE_STATE=firestore` (its `/api/v1/health` shows `state_backend: firestore`), so open gates survive a restart; without that flag they live in memory. The public runs are the lasting evidence. Old links still work: `#/node/...`, `/?gate=...` and `/phone?gate=...` open as before.
+The first request can take a few seconds while Cloud Run starts. `/api/v1/health` shows the model and flags the running revision uses. The public service runs with `SHIPGATE_STATE=firestore` (its `/api/v1/health` shows `state_backend: firestore`), so open gates survive a restart; without that flag they live in memory. The public runs are the lasting evidence. Links of the form `#/node/...`, `/?gate=...` and `/phone?gate=...` open a gate while the service still keeps it; an old gate id that is gone opens the canvas at READY.
 
 ---
 
@@ -368,9 +385,13 @@ Locally the default model is a stub: `SHIPGATE_LLM` defaults to `fake`, labelled
 
 | Ask | Answer | Where to find proof |
 | --- | --- | --- |
-| 1. A live CI/CD test with measured voice latency | Chai Shop releases through Ship Gate on GitHub Actions and deploys to Cloud Run. Latency is measured on the server, in two groups. Gemini's reply, from the end of your voice to its first audio: median 1,374 ms, p95 1,406 ms, n = 4. Turns that wait for a check (the Gemini reviewer or a gate tool): median 2.9 s, p95 10.7 s, n = 14. Recorded runs of 5 and 6 Dec 2026, snapshot in `ship-gate/evidence/snapshot-2026-12-06.json`. | Public runs: https://github.com/ak9381/chai-shop/actions. Workflow: `.github/workflows/release.yml` in that repo. Live numbers: `GET /api/v1/latency/decisions`, and the console's **Judges' asks** view. |
+| 1. A live CI/CD test with measured voice latency | Chai Shop releases through Ship Gate on GitHub Actions and deploys to Cloud Run. Latency is measured on the server, in two groups. Gemini's reply, from the end of your voice to its first audio: median 1,374 ms, p95 1,406 ms, n = 4. Turns that wait for a check (the Gemini reviewer or a gate tool): median 2.9 s, p95 10.7 s, n = 14. Recorded runs of 5 and 6 Dec 2026, snapshot in `ship-gate/evidence/snapshot-2026-12-06.json`. | Public runs: https://github.com/ak9381/chai-shop/actions. Workflow: `.github/workflows/release.yml` in that repo. Live numbers: `GET /api/v1/latency/decisions`, and the console's **Judges' evidence** page (`#/node/judges`). |
 | 2. Governance and audit | Three records. Our own hash-chained log, with a verify route. The same entries in Cloud Logging, log `shipgate-audit`, where each insertId is the event hash. Google Cloud Audit Logs (Data Access) are switched on for Vertex AI, so Google's own log records the Gemini calls. **This is not a Gemini Enterprise integration.** Registering the agent there is written as a request shape only and has never been sent. | `GET /api/v1/gates/{id}/audit-verify`. Logs Explorer: `logName="projects/ship-gate/logs/shipgate-audit"`. `GET /api/v1/governance/enterprise` reads `integrated: false`. |
 | 3. Clear unit economics | Cost per decision at list price: $0.034 (mean), n = 8 decisions, from the same snapshot. It is a model cost only. It is not a bill, it leaves out Cloud Run, and no saving is claimed. Prices were read from Google's pricing page on 2 Dec 2026 and are in `ship-gate/config/prices.json`. | `GET /api/v1/cost` (measured) and `GET /api/v1/economics` (the arithmetic, line by line). Notes: [ship-gate/docs/unit-economics.md](ship-gate/docs/unit-economics.md). |
+
+![Logs Explorer in project ship-gate: the shipgate-audit log, one entry per gate event, each with its hash and the hash before it](docs/images/cloud-logging-audit.jpg)
+
+<sub>Logs Explorer on 6 Dec 2026, query <code>logName="projects/ship-gate/logs/shipgate-audit"</code>, showing the entries from a demo release (<code>voice.typed</code>, <code>reviewer.verdict</code>, <code>voice.unpaired_demo</code>). The console needs access to the project, so this screenshot stands in for the link. In the app, the <b>Cloud Logging</b> card lists the same entry ids.</sub>
 
 The numbers above are from the recorded runs of 5 and 6 Dec 2026 (Chai Shop releases #45 to #53). The endpoints above give the live numbers, each with its own n.
 
@@ -492,7 +513,6 @@ docs/CONNECT.md                   Full reference for plugging the gate into your
 docs/images/                      Screenshots and demo frames used on this page
 docs/handover/                    Design docs: requirements, architecture, prompts, API, evaluation
 SETUP.md                          Run, test and deploy
-HANDOVER.md                       Current state, known bugs, open decisions
 ```
 
 ## Licence

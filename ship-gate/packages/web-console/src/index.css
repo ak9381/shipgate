@@ -631,6 +631,49 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.honesty-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.honesty-info {
+  position: relative;
+  flex: none;
+}
+.honesty-i {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  font-family: var(--serif, Georgia, serif);
+  font-size: 14px;
+  font-style: italic;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+.honesty-i[aria-expanded="true"] {
+  background: var(--ink);
+  color: var(--bg, #fff);
+}
+.honesty-note {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 60;
+  width: min(340px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(18px);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+  white-space: normal;
+}
 
 .tabs {
   display: flex;

@@ -21,7 +21,7 @@ After step 6 and before step 7, with `SHIPGATE_ALLOW_FIXTURE_MUTATION=1` on the 
 
 ## Flow C. Silence
 
-Person says nothing for 8 seconds (`SHIPGATE_SILENCE_SECONDS`). The pending gate stays held ("Silence took the safe route"). A moving rollout rolls back. On Cloud Run the timer may not fire when the instance is idle (not tested, see `HANDOVER.md`). Trigger it explicitly with `POST /api/v1/voice/{id}/silence`.
+Person says nothing for 8 seconds (`SHIPGATE_SILENCE_SECONDS`). The pending gate stays held ("Silence took the safe route"). A moving rollout rolls back. On Cloud Run the timer may not fire when the instance is idle (not tested). Trigger it explicitly with `POST /api/v1/voice/{id}/silence`.
 
 ## Flow D. Health spike mid rollout
 
@@ -71,4 +71,4 @@ The 1 to 2 minute submission video is a cut of rows 2 to 6.
 2. "Your yes is bound to the exact build. Change one bit and the gate says no."
 3. "It runs on a phone, in plain language, with a hash-chained audit trail in Cloud Audit Logs shape. Everything is labelled real or stubbed, and we show only what we measured."
 
-(Use line 1 for the product, line 2 for the wow, line 3 for trust. Line 3 is true today only in the parts HANDOVER.md marks as built.)
+(Use line 1 for the product, line 2 for the wow, line 3 for trust. Line 3 is true today only in the parts marked as built.)

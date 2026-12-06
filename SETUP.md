@@ -66,7 +66,7 @@ uv run pytest          # the backend test suite, offline, stub model
 Other scripts (from `ship-gate/`, with the backend not already on port 8766):
 
 ```bash
-python3 scripts/run_e2e.py                # 29 of 31 passed on 2 Dec. See HANDOVER.md, known bug 12.
+python3 scripts/run_e2e.py                # 29 of 31 passed on 2 Dec.
 python3 scripts/run_latency_bench.py      # scripted, in-process. Not human voice latency.
 python3 scripts/run_ci_locally.py --boot  # local pipeline, not GitHub Actions
 python3 scripts/verify_chain.py           # verify the audit file's hash chain
@@ -190,7 +190,7 @@ gcloud run deploy ship-gate \
 
 This is the command that made the first revision (`ship-gate-00001-7rp`, 2 Dec). It starts the service on the stub model. The service has been redeployed since: as of 3 Dec 2026 it runs at https://ship-gate-387831123481.us-central1.run.app with Gemini switched on (next sections), and serves the console at `/` and the phone page at `/phone`. To redeploy without losing the Gemini, Live and audit sink settings, leave out `--set-env-vars`. Notes:
 
-- For a demo, use `--max-instances=1`. State is in memory (HANDOVER.md, known bug 3) unless `SHIPGATE_STATE=firestore`, which keeps it across restarts. Either way it is one instance.
+- For a demo, use `--max-instances=1`. State is in memory unless `SHIPGATE_STATE=firestore`, which keeps it across restarts. Either way it is one instance.
 - `--set-env-vars` replaces the whole set. To add one variable later, use `--update-env-vars`.
 - The Dockerfile builds the web console, copies `backend`, `config`, `fixtures` and `eval/results`, installs the backend with the `gemini`, `audit` and `state` extras, and runs uvicorn on `${PORT:-8080}`. One URL serves the API, the console at `/` and the phone page at `/phone`. The demo fixture and price file must stay in the image.
 - Find the URL: `gcloud run services describe ship-gate --region=us-central1 --format='value(status.url)'`. Call it `<SERVICE_URL>` below.

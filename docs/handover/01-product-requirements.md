@@ -51,7 +51,7 @@ Each criterion is something a person can check. "Test" names the pytest file tha
 - Two failed answers escalate to a second code owner (`escalated_to`).
 - Silence after a follow-up keeps the gate blocked.
 - Test: `test_pass16.py`.
-- Built: the deterministic fake reviewer. The Gemini reviewer (`SHIPGATE_REVIEWER=gemini`) has a three-line prompt, has not been run, and needs hardening (see doc 3 and `HANDOVER.md`).
+- Built: the deterministic fake reviewer. The Gemini reviewer (`SHIPGATE_REVIEWER=gemini`) has a three-line prompt, has not been run, and needs hardening (see doc 3).
 
 ### F4. Confirm bound to the build digest
 - The spoken go carries the artefact SHA-256. A different hash is `rejected`.

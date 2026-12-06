@@ -106,7 +106,7 @@ Kinds in one release run (checked on 2 Dec): `gate.opened`, `scan.completed`, `e
 - 404: unknown session or gate.
 - 409: the artefact hash changed since the confirm.
 - 503: gate error. Fail closed.
-- 500: a Gemini error that is not `PaidCallsDisabled` (known gap, see `HANDOVER.md`).
+- 500: a Gemini error that is not `PaidCallsDisabled` (known gap).
 
 ## Environment variables and the config file
 

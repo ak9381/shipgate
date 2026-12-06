@@ -423,10 +423,15 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
               <p className="su-fine">Opens a demo release. Answer it here. CI releases need the phone.</p>
             </>
           ) : (
-            <a className="su-textlink" href="#/demo">
-              See the chai-shop demo
-              <Icon name="right" size={14} />
-            </a>
+            <>
+              <div className="su-actions">
+                <a className="solid big" href="#/demo">
+                  <Icon name="play" />
+                  See the chai-shop demo
+                </a>
+              </div>
+              <p className="su-fine">Judging? Start here. No setup, no phone needed.</p>
+            </>
           )}
         </div>
 

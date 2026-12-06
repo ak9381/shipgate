@@ -142,9 +142,61 @@ function Honesty({ gate, health, anyRun }: { gate: Gate | null; health: Health |
     }
   }
   return (
-    <span className="honesty glass sm" aria-label={`What is real on this screen: ${mode}, ${text}`}>
-      <span className="tag dash">{mode}</span>
-      <span className="lb-model mono">{text}</span>
+    <span className="honesty-wrap">
+      <span className="honesty glass sm" aria-label={`What is real on this screen: ${mode}, ${text}`}>
+        <span className="tag dash">{mode}</span>
+        <span className="lb-model mono">{text}</span>
+      </span>
+      <HonestyInfo text={text} />
+    </span>
+  );
+}
+
+/* What the chip means, in plain words. Derived from the chip text only, so it never claims more than the chip. */
+function honestyNote(text: string): string {
+  if (/fake/i.test(text)) return "This server runs a stub model. Nothing on this screen is Gemini.";
+  if (/^Gemini Live/i.test(text)) return "A Gemini Live voice call is running on this release, on the approver's paired phone.";
+  if (/not Live|no call/i.test(text))
+    return "\"gemini\": the investigator and the reviewer that checks your reason are real Gemini calls on Vertex AI. \"not Live\": no Gemini Live voice call is running on this release. Live calls run only on a paired phone. On a laptop you answer by typing or with your browser's speech, and the screen says so.";
+  if (/fixture|recorded|fictional/i.test(text)) return "A replay with recorded or fictional data. No model is called.";
+  return "What is real on this screen, read from the server's own state.";
+}
+
+function HonestyInfo({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    const onDown = (event: MouseEvent) => {
+      if (box.current && !box.current.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("mousedown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("mousedown", onDown);
+    };
+  }, [open]);
+  return (
+    <span className="honesty-info" ref={box}>
+      <button
+        type="button"
+        className="honesty-i glass sm"
+        aria-expanded={open}
+        aria-controls="honesty-note"
+        aria-label="What does this label mean?"
+        onClick={() => setOpen((value) => !value)}
+      >
+        i
+      </button>
+      {open ? (
+        <span id="honesty-note" role="note" className="honesty-note glass">
+          {honestyNote(text)}
+        </span>
+      ) : null}
     </span>
   );
 }
