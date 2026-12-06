@@ -222,7 +222,7 @@ def test_i5_near_miss_phrases_are_not_go(text):
     assert engine.parse_intent(text)[0] != "go"
 
 
-@pytest.mark.parametrize("text", ["go", "Go.", "go ahead", "go for it", "confirm", "confirm it", "go kar do", "go karo", "Go ahead please", "go e3dac0fe", "go 5 b 8 4"])
+@pytest.mark.parametrize("text", ["go", "Go.", "go ahead", "go for it", "confirm", "confirm it", "go kar do", "go karo", "Go ahead please", "go e3dac0fe", "go 5 b 8 4", "Go, five B eight four", "go five bee eight four"])
 def test_i5_real_go_phrases_still_go(text):
     assert engine.parse_intent(text)[0] == "go"
 

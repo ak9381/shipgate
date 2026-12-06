@@ -1258,13 +1258,18 @@ GO_PHRASES = frozenset(
 
 
 def _go_with_digest(cleaned: str) -> bool:
-    """"go 5b84" or "go e3dac0fe...": go followed only by hex characters (at least 4), the digest read aloud.
+    """"go 5b84", "go e3dac0fe..." or "go five bee eight four": go followed only by hex characters, number words
+    or letter names (at least 4 characters), the digest read aloud.
     The hash check still decides; this only keeps "go back" or "go home" from counting as a go."""
     head, _, tail = cleaned.partition(" ")
     if head not in {"go", "confirm"} or not tail:
         return False
+    from shipgate.live_relay import SPOKEN_HEX
+
     tokens = tail.split()
-    return all(re.fullmatch(r"[0-9a-f]+", token) for token in tokens) and len("".join(tokens)) >= 4
+    if not all(re.fullmatch(r"[0-9a-f]+", token) or token in SPOKEN_HEX for token in tokens):
+        return False
+    return len("".join(SPOKEN_HEX.get(token, token) for token in tokens)) >= 4
 
 
 def parse_intent(text: str) -> tuple[str, str]:
