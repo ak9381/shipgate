@@ -1,0 +1,50 @@
+# Ship Gate in GitLab CI. UNTESTED on a real GitLab runner: the commands are the same CLI calls the
+# generic shell example runs (ship-gate/examples/shell), which were run against a local gate.
+#
+# Settings > CI/CD > Variables:
+#   SHIPGATE_API_URL         your Ship Gate URL (https)
+#   SHIPGATE_CI_HMAC_SECRET  masked and protected; the same value the server holds in SHIPGATE_CI_HMAC_SECRET
+#   (or SHIPGATE_TEAM_ID plus a masked SHIPGATE_TEAM_KEY for a per-team key in SHIPGATE_TEAM_KEYS)
+#
+# `shipgate release` exits 0 only when a person's spoken go is bound to this artefact's digest and the
+# ship call re-hashed the same bytes. 1 setup or network error, 2 refused, 3 timed out while held.
+# Any non-zero exit fails the job, so the deploy job never runs.
+
+stages:
+  - build
+  - gate
+  - deploy
+
+variables:
+  SERVICE: demo-payments
+  ARTEFACT: dist/demo-payments.tgz
+  # The same commit the GitHub Action example pins.
+  SHIPGATE_CLI: "git+https://github.com/ak9381/shipgate@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853#subdirectory=ship-gate/cli"
+
+build:
+  stage: build
+  image: alpine:3.20
+  script:
+    - apk add --no-cache git
+    - mkdir -p dist
+    # Replace with your build. An npm project gets dependency checks from `npm pack`.
+    - git archive --format=tar.gz --prefix=package/ -o "$ARTEFACT" HEAD
+    - sha256sum "$ARTEFACT" | tee dist/artefact.sha256
+  artifacts:
+    paths: [dist/]
+
+ship-gate:
+  stage: gate
+  image: python:3.12-slim
+  timeout: 20m # above --wait
+  script:
+    - pip install --quiet "$SHIPGATE_CLI"
+    - shipgate release --service "$SERVICE" --artefact "$ARTEFACT" --commit "$CI_COMMIT_SHA" --ref "$CI_COMMIT_REF_NAME" --wait 600
+
+deploy:
+  stage: deploy
+  image: alpine:3.20
+  script:
+    # Deploy only the bytes that were approved: the same file the gate bound, unchanged since the build.
+    - sha256sum -c dist/artefact.sha256
+    - echo "deploy $ARTEFACT here"

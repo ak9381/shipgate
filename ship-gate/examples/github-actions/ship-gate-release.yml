@@ -1,0 +1,68 @@
+# Release, with Ship Gate.
+#
+# The release job passes only when a person has given a spoken go on the Ship Gate phone page,
+# bound to the sha256 of the artefact below, and the ship call re-hashed the same bytes. Refused,
+# stopped, timed out or unreachable: the job fails and the deploy step never runs.
+#
+# Written by ship-gate/scripts/shipgate_connect.py (or copied by hand from
+# ship-gate/examples/github-actions/). Edit the build and deploy steps for your project.
+#
+# Needs, in Settings > Secrets and variables > Actions:
+#   variable SHIPGATE_API_URL         your Ship Gate URL (https)
+#   secret   SHIPGATE_CI_HMAC_SECRET  the same value the Ship Gate server holds in SHIPGATE_CI_HMAC_SECRET
+# or, with a per-team key:
+#   variable SHIPGATE_TEAM_ID and secret SHIPGATE_TEAM_KEY (the server holds it in SHIPGATE_TEAM_KEYS)
+
+name: Release, with Ship Gate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ship-gate-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # keep above wait-seconds (600 s = 10 min)
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Build the artefact
+        # Replace with your real build. An npm project gets dependency checks from `npm pack`
+        # (the gate reads package.json and package-lock.json inside the .tgz). This default packs
+        # the checked-out commit. Files sent as is are capped at 5 MB compressed; bind a larger
+        # build by digest instead (input artefact-digest: sha256:<hex>).
+        run: |
+          mkdir -p dist
+          __SHIPGATE_BUILD__
+
+      - id: gate
+        name: Ship Gate - wait for a spoken go bound to this artefact
+        uses: ak9381/shipgate/ship-gate/gate-action@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853
+        with:
+          api-url: ${{ vars.SHIPGATE_API_URL }}
+          hmac-secret: ${{ secrets.SHIPGATE_TEAM_KEY || secrets.SHIPGATE_CI_HMAC_SECRET }}
+          team-id: ${{ secrets.SHIPGATE_TEAM_KEY != '' && vars.SHIPGATE_TEAM_ID || '' }}
+          service: __SHIPGATE_SERVICE__
+          artefact: __SHIPGATE_ARTEFACT__
+          wait-seconds: "600"
+
+      - name: Deploy only the bytes that were approved
+        env:
+          BOUND: ${{ steps.gate.outputs.digest }}
+          ARTEFACT: __SHIPGATE_ARTEFACT__
+        run: |
+          now="$(sha256sum "$ARTEFACT" | cut -d' ' -f1)"
+          if [ -z "$BOUND" ] || [ "$now" != "$BOUND" ]; then
+            echo "fail closed: the artefact is not the approved build (bound ${BOUND:-none}, now ${now})"
+            exit 1
+          fi
+          echo "approved ${ARTEFACT} sha256:${now}. Replace this line with your deploy."

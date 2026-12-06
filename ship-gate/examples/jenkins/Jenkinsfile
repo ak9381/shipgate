@@ -1,0 +1,54 @@
+// Ship Gate in Jenkins (declarative pipeline). UNTESTED on a real Jenkins agent: the commands are the
+// same CLI calls the generic shell example runs (ship-gate/examples/shell), which were run against a
+// local gate.
+//
+// Needs on the agent: python3 (3.10+), git, sha256sum.
+// Credentials: a "Secret text" credential with id shipgate-hmac holding the same value the server holds
+// in SHIPGATE_CI_HMAC_SECRET. Set SHIPGATE_API_URL below or as a global env var.
+//
+// `shipgate.py release` exits 0 only when a person's spoken go is bound to this artefact's digest and
+// the ship call re-hashed the same bytes. 1 setup or network error, 2 refused, 3 timed out while held.
+// A non-zero exit fails the stage, so Deploy never runs.
+
+pipeline {
+  agent any
+  environment {
+    SHIPGATE_API_URL = 'https://<your-gate>'
+    SERVICE = 'demo-payments'
+    ARTEFACT = 'dist/demo-payments.tgz'
+    // The same commit the GitHub Action example pins.
+    SHIPGATE_CLI_URL = 'https://raw.githubusercontent.com/ak9381/shipgate/c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853/ship-gate/cli/shipgate.py'
+  }
+  stages {
+    stage('Build') {
+      steps {
+        // Replace with your build. An npm project gets dependency checks from `npm pack`.
+        sh '''
+          mkdir -p dist
+          git archive --format=tar.gz --prefix=package/ -o "$ARTEFACT" HEAD
+          sha256sum "$ARTEFACT" > dist/artefact.sha256
+        '''
+      }
+    }
+    stage('Ship Gate') {
+      options { timeout(time: 20, unit: 'MINUTES') } // above --wait
+      steps {
+        withCredentials([string(credentialsId: 'shipgate-hmac', variable: 'SHIPGATE_CI_HMAC_SECRET')]) {
+          sh '''
+            curl -fsSL -o shipgate.py "$SHIPGATE_CLI_URL"
+            python3 shipgate.py release --service "$SERVICE" --artefact "$ARTEFACT" --wait 600
+          '''
+        }
+      }
+    }
+    stage('Deploy') {
+      steps {
+        // Deploy only the bytes that were approved: the same file the gate bound, unchanged since the build.
+        sh '''
+          sha256sum -c dist/artefact.sha256
+          echo "deploy $ARTEFACT here"
+        '''
+      }
+    }
+  }
+}

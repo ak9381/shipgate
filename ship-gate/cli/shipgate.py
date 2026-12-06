@@ -5,6 +5,7 @@
   shipgate install <package@version> [--wait 300]
   shipgate status <gate-id>
   shipgate warm
+  shipgate connect --repo owner/name [--dry-run] [--pair <handle>]   (from a repo checkout)
 
 Environment:
   SHIPGATE_API_URL          the gate, https (http only for localhost)
@@ -748,11 +749,30 @@ def build_parser() -> argparse.ArgumentParser:
 
     warm = sub.add_parser("warm", help="wake the gate before a release")
     warm.set_defaults(func=cmd_warm)
+
+    # Listed for --help only; main() hands `connect ...` to ship-gate/scripts/shipgate_connect.py.
+    sub.add_parser("connect", help="connect a GitHub repo: workflow PR, Actions variable and secret, phone pairing")
     return parser
+
+
+def cmd_connect(argv: list[str]) -> int:
+    """Run ship-gate/scripts/shipgate_connect.py. It needs a checkout of the repo (the template and pairing code live there)."""
+    script = Path(__file__).resolve().parents[1] / "scripts" / "shipgate_connect.py"
+    if not script.is_file():
+        say("connect needs a checkout of github.com/ak9381/shipgate: run python ship-gate/scripts/shipgate_connect.py there")
+        return ERROR
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("shipgate_connect", script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.main(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["connect"]:
+        return cmd_connect(argv[1:])
     extra: list[str] = []
     if "--" in argv:
         cut = argv.index("--")

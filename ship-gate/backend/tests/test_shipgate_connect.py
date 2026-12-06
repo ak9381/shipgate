@@ -1,0 +1,366 @@
+"""ship-gate/scripts/shipgate_connect.py. No network and no real gh: both go through fakes.
+
+It checks before it changes, never pushes to the default branch, sends the key to gh on stdin only
+(never argv, never printed), is idempotent, fails closed, and --dry-run changes nothing.
+"""
+
+import base64
+import importlib.util
+import io
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SECRET = "k" * 48 + "-not-a-real-key"
+DEVICE_KEY = "d" * 40
+API = "https://gate.example.test"
+REPO = "example-org/demo-payments"
+
+
+def _load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class FakeGh:
+    """Answers gh calls like a repo with no Ship Gate setup yet. Records every call."""
+
+    def __init__(self, permission="ADMIN", workflow_on_default=None, secret_on_repo=False, open_pr="", fail=None, auth_ok=True):
+        self.calls: list[tuple[list[str], str | None]] = []
+        self.permission = permission
+        self.workflow_on_default = workflow_on_default
+        self.secret_on_repo = secret_on_repo
+        self.open_pr = open_pr
+        self.fail = fail or set()
+        self.auth_ok = auth_ok
+        self.variables: dict[str, str] = {}
+
+    def __call__(self, args, input_text=None):
+        self.calls.append((list(args), input_text))
+        a = args
+
+        def done(out="", rc=0, err=""):
+            return subprocess.CompletedProcess(["gh", *a], rc, out, err)
+
+        if a[0] == "--version":
+            return done("gh version 2.0.0\n")
+        if a[:2] == ["auth", "status"]:
+            return done("", 0, "Token scopes: 'gist', 'read:org', 'repo', 'workflow'\n") if self.auth_ok else done("", 1, "not logged in")
+        if a[:2] == ["repo", "view"]:
+            return done(json.dumps({"nameWithOwner": REPO, "defaultBranchRef": {"name": "main"}, "viewerPermission": self.permission}))
+        if a[:2] == ["secret", "list"]:
+            return done(json.dumps([{"name": "SHIPGATE_CI_HMAC_SECRET"}] if self.secret_on_repo else []))
+        if a[:2] == ["secret", "set"]:
+            return done("", 1, "HTTP 403") if "secret" in self.fail else done()
+        if a[:2] == ["variable", "list"]:
+            return done(json.dumps([{"name": k, "value": v} for k, v in self.variables.items()]))
+        if a[:2] == ["variable", "set"]:
+            if "variable" in self.fail:
+                return done("", 1, "HTTP 403")
+            self.variables[a[2]] = a[a.index("--body") + 1]
+            return done()
+        if a[:2] == ["pr", "list"]:
+            return done(json.dumps([{"url": self.open_pr}] if self.open_pr else []))
+        if a[:2] == ["pr", "create"]:
+            return done("", 1, "pr refused") if "pr" in self.fail else done("https://github.com/example-org/demo-payments/pull/7\n")
+        if a[0] == "api":
+            path = next(x for x in a[1:] if x.startswith("repos/"))
+            if "-X" in a:
+                if "PUT" in a and "put" in self.fail:
+                    return done("", 1, "HTTP 422")
+                return done("{}")
+            if "/git/ref/heads/main" in path:
+                return done("a" * 40 + "\n")
+            if "/git/ref/heads/" in path:
+                return done("", 1, "HTTP 404")
+            if "/contents/.github/workflows/ship-gate-release.yml?ref=main" in path and self.workflow_on_default is not None:
+                content = base64.b64encode(self.workflow_on_default.encode()).decode()
+                return done(json.dumps({"type": "file", "content": content, "sha": "b" * 40}))
+            return done("", 1, "HTTP 404")
+        raise AssertionError(f"unexpected gh call {a}")
+
+    def argv_text(self) -> str:
+        return "\n".join(" ".join(args) for args, _ in self.calls)
+
+    def changed(self) -> list[list[str]]:
+        writes = []
+        for args, _ in self.calls:
+            if args[:2] in (["secret", "set"], ["variable", "set"], ["pr", "create"]) or (args[0] == "api" and "-X" in args):
+                writes.append(args)
+        return writes
+
+
+class FakeHttp:
+    def __init__(self, health=200, probe=400, pair=(200, {"ok": True, "code": "123456", "principal": "alice", "expires_in_s": 600})):
+        self.calls = []
+        self.health, self.probe, self.pair = health, probe, pair
+
+    def __call__(self, method, url, raw=None, headers=None, timeout=20):
+        self.calls.append((method, url, raw, headers or {}))
+        if url.endswith("/api/v1/health"):
+            return (self.health, {"ok": self.health == 200, "provider_label": "fake-LLM"})
+        if url.endswith("/api/v1/ci/webhook"):
+            return (self.probe, {"detail": "fail closed: bad webhook" if self.probe == 400 else "fail closed: bad signature"})
+        if url.endswith("/api/v1/devices/code"):
+            return self.pair
+        raise AssertionError(url)
+
+
+@pytest.fixture()
+def connect(monkeypatch):
+    module = _load(ROOT / "scripts" / "shipgate_connect.py", "shipgate_connect_under_test")
+    for key in ("SHIPGATE_CI_HMAC_SECRET", "SHIPGATE_TEAM_KEY", "SHIPGATE_DEVICE_KEY"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("SHIPGATE_API_URL", API)
+    return module
+
+
+def run(module, monkeypatch, capsys, argv, gh=None, http=None, stdin=""):
+    gh = gh or FakeGh()
+    http = http or FakeHttp()
+    monkeypatch.setattr(module, "gh", gh)
+    monkeypatch.setattr(module.cli, "call", http)
+    code = module.main(argv, stdin=io.StringIO(stdin))
+    return code, capsys.readouterr().out, gh, http
+
+
+def test_dry_run_checks_but_changes_nothing(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, http = run(connect, monkeypatch, capsys, ["--repo", REPO, "--dry-run"])
+    assert code == 0
+    assert gh.changed() == []
+    assert "would create branch shipgate/connect from main" in out
+    assert "would set variable SHIPGATE_API_URL" in out
+    assert "would set secret SHIPGATE_CI_HMAC_SECRET" in out
+    assert "nothing changed" in out
+    assert SECRET not in out
+    # The read-only checks did run: health and the signed probe.
+    assert [c[1] for c in http.calls] == [f"{API}/api/v1/health", f"{API}/api/v1/ci/webhook"]
+
+
+def test_pr_path_opens_a_pull_request_and_never_touches_the_default_branch(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO, "--service", "demo-payments"])
+    assert code == 0, out
+    puts = [args for args in gh.changed() if args[0] == "api" and "PUT" in args]
+    assert len(puts) == 1 and "branch=shipgate/connect" in puts[0]
+    content = next(x for x in puts[0] if x.startswith("content="))[len("content="):]
+    workflow = base64.b64decode(content).decode()
+    assert f"gate-action@{connect.ACTION_SHA}" in workflow
+    assert "service: demo-payments" in workflow and "__SHIPGATE_" not in workflow
+    assert not any("branch=main" in x for args in gh.changed() for x in args)
+    pr = next(args for args in gh.changed() if args[:2] == ["pr", "create"])
+    assert pr[pr.index("--base") + 1] == "main" and pr[pr.index("--head") + 1] == "shipgate/connect"
+    assert "pull/7" in out
+    assert gh.variables == {"SHIPGATE_API_URL": API}
+
+
+def test_secret_goes_on_stdin_only_and_is_never_printed(connect, monkeypatch, capsys):
+    code, out, gh, http = run(connect, monkeypatch, capsys, ["--repo", REPO, "--secret-stdin", "--skip-workflow"], stdin=SECRET + "\n")
+    assert code == 0, out
+    assert SECRET not in gh.argv_text()
+    assert SECRET not in out
+    sets = [(args, given) for args, given in gh.calls if args[:2] == ["secret", "set"]]
+    assert sets == [(["secret", "set", "SHIPGATE_CI_HMAC_SECRET", "--repo", REPO], SECRET)]
+    # The probe was signed with that key, and the key itself never went over HTTP.
+    _m, _u, raw, headers = http.calls[1]
+    assert headers["x-shipgate-signature"] == connect.cli.sign(SECRET, raw)
+    assert SECRET.encode() not in raw
+
+
+def test_team_key_sets_team_variable_and_team_secret(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_TEAM_KEY", SECRET)
+    code, out, gh, http = run(connect, monkeypatch, capsys, ["--repo", REPO, "--team-id", "payments", "--skip-workflow"])
+    assert code == 0, out
+    assert gh.variables == {"SHIPGATE_API_URL": API, "SHIPGATE_TEAM_ID": "payments"}
+    assert any(args[:3] == ["secret", "set", "SHIPGATE_TEAM_KEY"] for args, _ in gh.calls)
+    assert http.calls[1][3]["x-shipgate-team"] == "payments"
+
+
+def test_idempotent_second_run_changes_nothing(connect, monkeypatch, capsys):
+    wanted = connect.render_workflow("demo-payments", "dist/demo-payments.tgz",
+                                     'git archive --format=tar.gz --prefix=package/ -o "dist/demo-payments.tgz" HEAD', connect.ACTION_SHA)
+    gh = FakeGh(workflow_on_default=wanted, secret_on_repo=True)
+    gh.variables = {"SHIPGATE_API_URL": API}
+    code, out, gh, http = run(connect, monkeypatch, capsys, ["--repo", REPO], gh=gh)
+    assert code == 0, out
+    assert gh.changed() == []
+    assert "already on main" in out and "variable SHIPGATE_API_URL already set" in out
+    assert "keeping it (not checked against the server)" in out
+    assert len(http.calls) == 1  # health only: no key to probe with
+
+
+def test_a_different_workflow_on_default_is_not_overwritten(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    gh = FakeGh(workflow_on_default="name: mine\n")
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO], gh=gh)
+    assert code == 0
+    assert not any(args[0] == "api" and "-X" in args for args in gh.changed())
+    assert not any(args[:2] == ["pr", "create"] for args in gh.changed())
+    assert "left as is" in out
+
+
+def test_open_pull_request_is_reused(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    gh = FakeGh(open_pr="https://github.com/example-org/demo-payments/pull/3")
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO], gh=gh)
+    assert code == 0
+    assert not any(args[:2] == ["pr", "create"] for args in gh.changed())
+    assert "pull request already open" in out
+
+
+def test_pairing_prints_code_and_phone_url_never_the_device_key(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    monkeypatch.setenv("SHIPGATE_DEVICE_KEY", DEVICE_KEY)
+    code, out, gh, http = run(connect, monkeypatch, capsys, ["--repo", REPO, "--skip-workflow", "--pair", "@Alice"])
+    assert code == 0, out
+    assert "pairing code for alice: 123456" in out
+    assert f"{API}/phone" in out
+    assert DEVICE_KEY not in out and DEVICE_KEY not in gh.argv_text()
+    _m, url, raw, _h = http.calls[-1]
+    body = json.loads(raw)
+    auth = _load(ROOT / "backend" / "shipgate" / "device_auth.py", "device_auth_for_connect_test")
+    assert body["principal"] == "Alice" and body["proof"] == auth.proof("Alice", body["ts"], key=DEVICE_KEY.encode())
+    assert DEVICE_KEY.encode() not in raw
+    assert "Add a CODEOWNERS file" in out
+
+
+def test_pairing_dry_run_mints_nothing(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    monkeypatch.setenv("SHIPGATE_DEVICE_KEY", DEVICE_KEY)
+    code, out, _gh, http = run(connect, monkeypatch, capsys, ["--repo", REPO, "--dry-run", "--pair", "alice"])
+    assert code == 0
+    assert not any(c[1].endswith("/devices/code") for c in http.calls)
+    assert "would mint a 6-digit pairing code for alice" in out
+
+
+def test_pairing_off_on_server_fails_closed(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    monkeypatch.setenv("SHIPGATE_DEVICE_KEY", DEVICE_KEY)
+    http = FakeHttp(pair=(404, {"ok": False, "reason": "pairing is off"}))
+    code, out, _gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO, "--skip-workflow", "--pair", "alice"], http=http)
+    assert code == connect.CHECK_FAILED
+    assert "pairing is off on the server" in out
+
+
+def test_pair_without_device_key_stops_before_any_call(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, http = run(connect, monkeypatch, capsys, ["--repo", REPO, "--pair", "alice"])
+    assert code == connect.SETUP
+    assert gh.calls == [] and http.calls == []
+
+
+@pytest.mark.parametrize(
+    "argv, expected",
+    [
+        (["--repo", "not a repo"], 1),
+        (["--repo", REPO, "--action-sha", "main"], 1),
+        (["--repo", REPO, "--branch", "main"], 1),
+        (["--repo", REPO, "--api-url", "http://gate.example.test"], 1),
+        (["--repo", REPO, "--artefact", "../x.tgz"], 1),
+    ],
+)
+def test_bad_arguments_fail_closed(connect, monkeypatch, capsys, argv, expected):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, _out, gh, _ = run(connect, monkeypatch, capsys, argv)
+    assert code == expected
+    assert gh.changed() == []
+
+
+def test_signed_out_gh_stops(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO], gh=FakeGh(auth_ok=False))
+    assert code == connect.SETUP and "gh auth login" in out
+    assert gh.changed() == []
+
+
+def test_missing_gh_stops(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+
+    def missing(args, input_text=None):
+        raise FileNotFoundError("gh")
+
+    monkeypatch.setattr(connect, "gh", missing)
+    monkeypatch.setattr(connect.cli, "call", FakeHttp())
+    assert connect.main(["--repo", REPO], stdin=io.StringIO("")) == connect.SETUP
+    assert "not installed" in capsys.readouterr().out
+
+
+def test_write_access_cannot_set_secrets(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO], gh=FakeGh(permission="WRITE"))
+    assert code == connect.SETUP and "needs admin" in out
+    assert gh.changed() == []
+
+
+def test_unhealthy_gate_changes_nothing(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO], http=FakeHttp(health=503))
+    assert code == connect.CHECK_FAILED and "/api/v1/health" in out
+    assert gh.changed() == []
+
+
+def test_key_mismatch_changes_nothing(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO], http=FakeHttp(probe=401))
+    assert code == connect.CHECK_FAILED
+    assert "server must hold the same key" in out and SECRET not in out
+    assert gh.changed() == []
+
+
+def test_no_key_anywhere_stops(connect, monkeypatch, capsys):
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO])
+    assert code == connect.SETUP and "no signing key" in out
+    assert gh.changed() == []
+
+
+def test_failed_change_exits_3_and_rerun_is_safe(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO], gh=FakeGh(fail={"put"}))
+    assert code == connect.PARTIAL
+    assert "re-running is safe" in out
+    # Stops before the variable and secret once a change failed.
+    assert not any(args[:2] in (["variable", "set"], ["secret", "set"]) for args in gh.changed())
+
+
+def test_secret_set_failure_is_partial_and_quiet(connect, monkeypatch, capsys):
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, _gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO, "--skip-workflow"], gh=FakeGh(fail={"secret"}))
+    assert code == connect.PARTIAL and SECRET not in out
+
+
+def test_template_and_examples_carry_no_secret_and_use_real_cli_flags():
+    cli = _load(ROOT / "cli" / "shipgate.py", "shipgate_cli_for_examples")
+    flags = set()
+    for action in cli.build_parser()._subparsers._group_actions[0].choices["release"]._actions:
+        flags.update(action.option_strings)
+    for path in (ROOT / "examples").rglob("*"):
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        assert "BEGIN PRIVATE KEY" not in text and "ghp_" not in text
+        for line in text.splitlines():
+            if "shipgate.py release" in line or "shipgate release" in line:
+                for word in line.split():
+                    if word.startswith("--"):
+                        assert word.rstrip("'\"\\;") in flags, (path.name, word)
+
+
+def test_cli_hands_connect_to_the_script(monkeypatch, capsys):
+    cli = _load(ROOT / "cli" / "shipgate.py", "shipgate_cli_connect_hook")
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["connect", "--help"])
+    assert stop.value.code == 0
+    assert "--repo" in capsys.readouterr().out
+
+
+def test_action_sha_override_is_pinned_in_the_rendered_workflow(connect):
+    other = "f" * 40
+    text = connect.render_workflow("svc", "dist/svc.tgz", "make", other)
+    assert f"gate-action@{other}" in text and connect.ACTION_SHA not in text
+    assert "__SHIPGATE_" not in text
