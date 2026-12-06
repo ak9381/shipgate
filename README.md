@@ -57,10 +57,10 @@ Ship Gate is for the on-call approver who is away from the desk.
 Open **https://ship-gate-387831123481.us-central1.run.app/#/demo**. It is the same three setup steps, already done on Chai Shop (`ak9381/chai-shop`), a small fictional shop on Cloud Run whose release workflow has one Ship Gate step.
 
 * **Test all three** runs the real checks against the real repo. Repo and CI go green from real data: the public workflow, and signed CI gates from that repo. The phone goes green only when Akash's paired phone is online, and the page says so.
-* **Try a release now (no phone needed)** opens a demo release on the live canvas. You answer it on the same laptop, by voice or typing.
+* **Try a release now (no phone needed)** opens a demo release on the live canvas. You answer it here, by voice or typing. Real CI releases need the paired phone.
 * **See real pipeline runs:** [Chai Shop's Actions page](https://github.com/ak9381/chai-shop/actions). The runs are public.
 
-![The chai-shop demo page: try a release now, the three steps, and Repo connected from real data](docs/images/setup-demo.jpg)
+![The chai-shop demo page: Try a release now, the three steps, and Your repo connected from real data](docs/images/setup-demo.jpg)
 
 <sub>Screenshot of a local run of the page (stub model, labelled "fake model, not Gemini"). Here only the repo check is green, because the local server had no signed CI call and no paired phone.</sub>
 
@@ -77,11 +77,11 @@ The first request can take a few seconds while Cloud Run starts. `/api/v1/health
 
 ## Set up Ship Gate (step by step)
 
-Open **https://ship-gate-387831123481.us-central1.run.app**. A plain visit opens the **Setup** page: three steps, Phone, Repo and CI/CD. Type the approver's GitHub handle and your repo (`owner/name`), then **Test connection** on each step, or **Test all three**. Each check runs on the server and turns green only on real evidence. The page shows "n of 3 connected". **Go to the live canvas** opens at 3 of 3. **Skip to canvas** is always there.
+Open **https://ship-gate-387831123481.us-central1.run.app**. A plain visit opens the **Setup** page, **Connect your repo**: three steps, Approver's phone, Your repo and CI/CD pipeline. Type the approver's GitHub handle and your repo (`owner/name`), then **Test connection** on each step, or **Test all three**. Each check runs on the server and turns green only on real evidence. Each step shows one line on what its test proves; **How to pair**, **Show command** and **Show CI step** open the QR code, the connect command and the CI step. The page shows "n of 3 connected". **Go to the live canvas** opens at 3 of 3. **Skip to canvas** is always there.
 
 <table>
 <tr>
-<td width="72%"><img src="docs/images/setup-landing.jpg" alt="The Setup page: Connect a repo to Ship Gate, GitHub handle and repo fields, Test all three, 0 of 3 connected, and the Phone, Repo and CI/CD cards"></td>
+<td width="72%"><img src="docs/images/setup-landing.jpg" alt="The Setup page: Connect your repo, the approver's GitHub handle and repo fields, Test all three, the Approver's phone, Your repo and CI/CD pipeline steps, and 0 of 3 connected"></td>
 <td width="28%"><img src="docs/images/setup-mobile.jpg" alt="The Setup page at phone width"></td>
 </tr>
 <tr><td colspan="2"><sub>The Setup page on a laptop and at phone width. Local run with the stub model.</sub></td></tr>
@@ -93,10 +93,10 @@ You need a Ship Gate service URL, its signing key (`SHIPGATE_CI_HMAC_SECRET`, th
 
 Pairing is on when the service has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY`. Then only a paired phone can answer, and only an approver listed in the repo's CODEOWNERS can say go.
 
-1. The owner clicks **Pair a phone** (in the header, or on the Phone step), enters the approver's GitHub handle and the owner key. The key is used only in the browser to sign. It is never sent or stored.
+1. The owner clicks **Pair a phone** (in the header, or under **How to pair** on the Approver's phone step), enters the approver's GitHub handle and the owner key. The key is used only in the browser to sign. It is never sent or stored.
 2. The page shows a 6-digit code (one use, 10 minutes) and a QR code for the phone page.
 3. The approver opens the phone page (scan the QR, or go to `/phone`) and types the code into **Pair this phone**. The phone page now says "Paired as @handle".
-4. **Test connection**, on the phone or on the Setup page. The paired phone sends a signed hello. The check is green when that handle's phone said hello in the last 15 minutes. It proves the phone is online. With pairing off, it says "pairing is off on this server" and stays grey.
+4. **Test connection**. The Setup page's Test connection reads the status; the phone itself sends the signed hello on load, after pairing, or from its own Test connection. The check is green when that handle's phone said hello in the last 15 minutes. It proves the phone is online. With pairing off, it says "pairing is off on this server" and stays grey.
 
 <table>
 <tr>
@@ -164,7 +164,7 @@ The CI check is green after your CI makes one signed call to this gate: either a
   python ship-gate/cli/shipgate.py release --service my-service --artefact dist/my-service.tgz
   ```
 
-  `ping` sends one signed hello (exit `0` when the gate heard it; a wrong key fails closed). `release` exits `0` only when a spoken go is bound to that artefact's sha256 and the ship call re-hashed the same bytes. Examples: [any shell](ship-gate/examples/shell/release-with-ship-gate.sh) (run against a local gate with the stub model), [GitLab CI](ship-gate/examples/gitlab-ci/.gitlab-ci.yml) and [Jenkins](ship-gate/examples/jenkins/Jenkinsfile) (both untested on real runners).
+  `ping` sends one signed hello. Exit codes: `0` the gate heard it, `1` fail closed (wrong key, bad repo name, unreachable gate, rate limited). `release` exits `0` only when a spoken go is bound to that artefact's sha256 and the ship call re-hashed the same bytes. Examples: [any shell](ship-gate/examples/shell/release-with-ship-gate.sh) (run against a local gate with the stub model), [GitLab CI](ship-gate/examples/gitlab-ci/.gitlab-ci.yml) and [Jenkins](ship-gate/examples/jenkins/Jenkinsfile) (both untested on real runners).
 
 ![Run workflow on Chai Shop's Release, with Ship Gate: branch to release, follow minutes, and the tamper test box](docs/images/connect-4-run-workflow.jpg)
 

@@ -5,6 +5,7 @@
   shipgate install <package@version> [--wait 300]
   shipgate status <gate-id>
   shipgate warm
+  shipgate ping --repo owner/name    (the CI connection test: one signed hello; 0 heard, 1 fail closed)
   shipgate connect --repo owner/name [--dry-run] [--pair <handle>]   (from a repo checkout)
 
 Environment:

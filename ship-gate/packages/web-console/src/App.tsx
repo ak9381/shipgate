@@ -91,7 +91,9 @@ function readRoute(): Route {
   if (match && isPageId(match[1])) return { view: "node", id: match[1] };
   if (hash === "#/setup") return { view: "setup" };
   if (hash === "#/demo") return { view: "demo" };
-  if (hash === "" && !new URLSearchParams(window.location.search).has("gate")) return { view: "setup" };
+  /* A bare URL opens Setup. A ?gate=, ?tour= or ?focus= link without a hash still opens the canvas. */
+  const query = new URLSearchParams(window.location.search);
+  if (hash === "" && !query.has("gate") && !query.has("tour") && !query.has("focus")) return { view: "setup" };
   return { view: "canvas" };
 }
 
@@ -1133,9 +1135,9 @@ export default function App() {
               </button>
             </>
           )}
-          <button type="button" ref={pairButton} className="pillbtn glass sm pair-open" aria-haspopup="dialog" aria-expanded={pairOpen} onClick={() => setPairOpen(true)}>
+          <button type="button" ref={pairButton} className="pillbtn glass sm pair-open" aria-label="Pair a phone" title="Pair a phone" aria-haspopup="dialog" aria-expanded={pairOpen} onClick={() => setPairOpen(true)}>
             <Icon name="phone" />
-            Pair a phone
+            <span className="pair-word">Pair a phone</span>
           </button>
           {onSetup ? (
             <a className="pillbtn glass sm" href="#/">

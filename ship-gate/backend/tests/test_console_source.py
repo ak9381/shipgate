@@ -41,6 +41,8 @@ def test_setup_only_on_empty_hash():
     # Setup is the front door only for a bare URL: empty hash and no ?gate= link. "#/" stays the canvas.
     assert 'hash === ""' in app
     assert '.has("gate")' in app
+    # A ?tour= or ?focus= link without a hash still opens the canvas.
+    assert '.has("tour")' in app and '.has("focus")' in app
     assert '"#/setup"' in app and '"#/demo"' in app
     assert re.search(r"\^#\\/node\\/", app), "the #/node/* route must stay"
     assert 'href="#/setup"' in app
@@ -64,8 +66,11 @@ def test_demo_prefills_chai_shop():
     assert "Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online." in text
     assert "Open the live canvas" in text
     assert "Try a release now (no phone needed)" in text
-    assert "Green after your CI makes one signed call to this gate." in text
-    assert "The phone test proves that handle's phone is online." in text
+    # The redesign (6 Dec 2026) shortened the card honesty lines; they stay visible on every card.
+    assert "Needs one signed call from your CI." in text
+    assert "Proves this handle's phone is online." in text
+    assert "Finds the Ship Gate action in your workflows." in text
+    assert "Real CI releases need the paired phone." in text
     api = (SRC / "setupApi.ts").read_text(encoding="utf-8")
     assert "/api/v1/setup/status" in api
 

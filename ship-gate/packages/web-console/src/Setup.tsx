@@ -1,6 +1,6 @@
 /* Setup: the front door for a bare URL. Three steps, each with a test that reads real data from
-   GET /api/v1/setup/status. The live canvas link opens only when all three are green; "Skip to canvas"
-   is always one press away. The demo view is the same page, prefilled with chai-shop, read only, and
+   GET /api/v1/setup/status. Each step shows one honest line; its how-to sits behind a disclosure.
+   The live canvas link opens only when all three are green; "Skip to canvas" is always one press away. The demo view is the same page, prefilled with chai-shop, read only, and
    leads with a release you can try without a phone. */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
@@ -86,13 +86,15 @@ function CopyLine({ text, label }: { text: string; label: string }) {
   }
   return (
     <div className="su-code">
+      <div className="su-code-bar">
+        <button type="button" className="su-copy" onClick={() => void copy()} aria-label={`Copy: ${label}`}>
+          {copied === "ok" ? <Icon name="check" size={13} /> : null}
+          {copied === "ok" ? "Copied" : "Copy"}
+        </button>
+      </div>
       <pre className="mono" tabIndex={0} aria-label={label}>
         <code>{text}</code>
       </pre>
-      <button type="button" className="su-copy" onClick={() => void copy()} aria-label={`Copy: ${label}`}>
-        {copied === "ok" ? <Icon name="check" size={13} /> : null}
-        {copied === "ok" ? "Copied" : "Copy"}
-      </button>
       <span className="vh" aria-live="polite">
         {copied === "ok" ? "Copied." : copied === "no" ? "Copy did not work here. Select the text instead." : ""}
       </span>
@@ -100,50 +102,76 @@ function CopyLine({ text, label }: { text: string; label: string }) {
   );
 }
 
-/* Not a live region: the count above the cards is the one place that announces. */
-function Status({ check, when }: { check: Check; when: string }) {
-  const tone = toneOf(check.state);
-  const at = shortWhen(check.when);
+/* Not a live region: the count under the cards is the one place that announces. */
+function Pill({ check }: { check: Check }) {
   return (
-    <p className={`su-state su-${tone}`}>
+    <span className="su-pill">
       <i className="su-dot" aria-hidden="true" />
-      <b>{stateWord(check.state)}</b>
-      {check.label || at ? (
-        <span>
-          {check.label}
-          {at ? ` · ${when} ${at}` : ""}
-        </span>
-      ) : null}
-    </p>
+      {stateWord(check.state)}
+    </span>
   );
 }
 
-function TestButton({ busy, disabled, onClick, polling }: { busy: boolean; disabled: boolean; onClick: () => void; polling: boolean }) {
-  return (
-    <div className="su-test">
-      <button type="button" className="tonal" disabled={busy || disabled} onClick={onClick}>
-        {busy ? "Checking…" : "Test connection"}
-      </button>
-      {polling ? <span className="su-poll">Checking again every 10 s for 2 minutes.</span> : null}
-    </div>
-  );
+function detailOf(check: Check, when: string, polling: boolean): string {
+  if (polling) return "Checking again every 10 s for 2 minutes.";
+  const at = shortWhen(check.when);
+  if (!check.label && !at) return "";
+  return `${check.label}${at ? ` · ${when} ${at}` : ""}`;
 }
 
-function Card({ n, title, check, children, when, test }: { n: number; title: string; check: Check; children: ReactNode; when: string; test: ReactNode }) {
+type CardProps = {
+  n: number;
+  icon: string;
+  title: string;
+  honest: string;
+  check: Check;
+  when: string;
+  polling: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onTest: () => void;
+  show: string;
+  hide: string;
+  more: ReactNode;
+};
+
+/* One step: icon, title, status, one honest line and a test. The how-to sits behind its own disclosure. */
+function Card({ n, icon, title, honest, check, when, polling, busy, disabled, onTest, show, hide, more }: CardProps) {
+  const [open, setOpen] = useState(false);
+  const tone = toneOf(check.state);
+  const detail = detailOf(check, when, polling);
+  const panel = `su-more-${n}`;
   return (
-    <li className={`su-card su-c-${toneOf(check.state)}`} aria-labelledby={`su-step-${n}`}>
-      <div className="su-card-head">
-        <span className="su-num mono" aria-hidden="true">
-          {check.state === "ok" ? <Icon name="check" size={14} width={2.2} /> : n}
-        </span>
-        <h2 id={`su-step-${n}`}>
-          <span className="vh">Step {n}: </span>
-          {title}
-        </h2>
+    <li className={`su-card su-${tone}${polling ? " su-polling" : ""}`} aria-labelledby={`su-step-${n}`}>
+      <span className="su-tile" aria-hidden="true">
+        <Icon name={icon} size={22} width={1.25} />
+        {check.state === "ok" ? (
+          <span className="su-badge">
+            <Icon name="check" size={11} width={2.2} />
+          </span>
+        ) : null}
+      </span>
+      <h2 id={`su-step-${n}`}>
+        <span className="vh">Step {n}: </span>
+        {title}
+      </h2>
+      <Pill check={check} />
+      <div className="su-honest">
+        <p>{honest}</p>
+        {detail ? <p className="su-detail">{detail}</p> : null}
       </div>
-      <Status check={check} when={when} />
-      <div className="su-body">{children}</div>
-      {test}
+      <div className="su-foot">
+        <button type="button" className="tonal" disabled={busy || disabled} onClick={onTest}>
+          {busy ? "Checking…" : "Test connection"}
+        </button>
+        <button type="button" className="su-disc" aria-expanded={open} aria-controls={panel} onClick={() => setOpen((was) => !was)}>
+          {open ? hide : show}
+          <Icon name="chev" size={14} width={1.5} />
+        </button>
+      </div>
+      <div id={panel} className="su-more" hidden={!open}>
+        {more}
+      </div>
     </li>
   );
 }
@@ -201,7 +229,7 @@ function CiTabs({ shown }: { shown: string }) {
       <div role="tabpanel" id={`su-panel-${tab}`} aria-labelledby={`su-tab-${tab}`} className="su-panel">
         {tab === "gha" ? (
           <>
-            <p>Add this step before your deploy. Step 2 writes the whole workflow for you.</p>
+            <p>Add this step before your deploy. The repo command writes the whole workflow for you.</p>
             <CopyLine text={yaml} label="GitHub Actions step" />
           </>
         ) : (
@@ -210,9 +238,9 @@ function CiTabs({ shown }: { shown: string }) {
             <CopyLine text={shell} label="Shell commands" />
           </>
         )}
-        <p className="su-fine">
+        <p>
           <a className="link" href={EXAMPLES} target="_blank" rel="noreferrer">
-            More: GitLab, Jenkins examples
+            GitLab and Jenkins examples
           </a>
         </p>
       </div>
@@ -352,93 +380,176 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
 
   return (
     <div className={`su${demo ? " su-is-demo" : ""}`}>
-      <header className="su-head">
-        <p className="su-eyebrow mono">{demo ? "Demo · a real repo" : "Setup · three steps"}</p>
-        <h1 ref={heading} tabIndex={-1}>
-          {demo ? "The chai-shop demo" : "Connect a repo to Ship Gate"}
-        </h1>
-        <p className="su-lead">
-          {demo
-            ? "chai-shop is a small public repo. Its release workflow holds every release until a person gives a spoken go."
-            : "Ship Gate holds every release until a person says go on a paired phone. Connect your repo in three steps, or see it working first."}
-        </p>
-        {demo ? (
-          <>
-            <p className="su-truth">Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online.</p>
-            <div className="su-actions">
-              <button type="button" className="solid big" onClick={onTry}>
-                <Icon name="play" />
-                Try a release now (no phone needed)
-              </button>
-              <a className="tonal big" href="#/">
-                Open the live canvas
-              </a>
-            </div>
-            <p className="su-fine">The try opens a demo release on the canvas. You answer it on this laptop, by voice or typing.</p>
-          </>
-        ) : (
-          <div className="su-actions">
-            <a className="solid big" href="#/demo">
+      <header className="su-hero">
+        <div className="su-intro">
+          <h1 ref={heading} tabIndex={-1}>
+            {demo ? "The chai-shop demo" : "Connect your repo"}
+          </h1>
+          <p className="su-lead">{demo ? "A small public repo. Every release waits for a spoken go." : "Every release waits for a spoken go from a paired phone."}</p>
+          {demo ? (
+            <>
+              <div className="su-actions">
+                <button type="button" className="solid big" onClick={onTry}>
+                  <Icon name="play" />
+                  Try a release now (no phone needed)
+                </button>
+                <a className="tonal big" href="#/">
+                  Open the live canvas
+                </a>
+              </div>
+              <p className="su-fine">Opens a demo release. You answer it here, by voice or typing. Real CI releases need the paired phone.</p>
+            </>
+          ) : (
+            <a className="su-textlink" href="#/demo">
               See the chai-shop demo
+              <Icon name="right" size={14} />
             </a>
-            <a className="tonal big" href="#/">
-              Skip to canvas
-            </a>
+          )}
+        </div>
+
+        <form className="su-ids" onSubmit={onSubmit} aria-label="What to check" noValidate>
+          <div className="su-field">
+            <label htmlFor="su-handle">Approver's GitHub handle</label>
+            <input
+              id="su-handle"
+              ref={handleInput}
+              className="mono"
+              value={handle}
+              readOnly={demo}
+              onChange={(event) => editHandle(event.target.value)}
+              placeholder="octocat"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              aria-invalid={empty === "handle" || (handle.trim() !== "" && !handleValid)}
+              aria-describedby={empty === "handle" ? "su-count" : undefined}
+            />
           </div>
-        )}
+          <div className="su-field">
+            <label htmlFor="su-repo">Repo</label>
+            <input
+              id="su-repo"
+              ref={repoInput}
+              className="mono"
+              value={repo}
+              readOnly={demo}
+              onChange={(event) => editRepo(event.target.value)}
+              placeholder={PLACEHOLDER_REPO}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              aria-invalid={empty === "repo" || (cleanRepo !== "" && !repoValid)}
+              aria-describedby={empty === "repo" ? "su-count" : undefined}
+            />
+          </div>
+          <button type="submit" className="solid" disabled={busy !== null}>
+            {busy === "all" ? "Checking…" : "Test all three"}
+          </button>
+        </form>
       </header>
 
       {demo ? (
-        <ol className="su-walk" aria-label="What the demo does">
-          <li>1. CI builds chai-shop and calls the gate.</li>
-          <li>2. The gate holds it and rings the phone.</li>
-          <li>3. A spoken go, bound to the build digest, releases it.</li>
-        </ol>
+        <>
+          <p className="su-truth">Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online.</p>
+          <ol className="su-walk" aria-label="What the demo does">
+            <li>
+              <span className="su-walk-icon" aria-hidden="true">
+                <Icon name="pipe" size={17} width={1.4} />
+              </span>
+              CI calls the gate.
+            </li>
+            <li>
+              <span className="su-walk-icon" aria-hidden="true">
+                <Icon name="phone" size={17} width={1.4} />
+              </span>
+              The gate rings the phone.
+            </li>
+            <li>
+              <span className="su-walk-icon" aria-hidden="true">
+                <Icon name="check" size={17} width={1.8} />
+              </span>
+              A spoken go releases that exact build.
+            </li>
+          </ol>
+        </>
       ) : null}
 
-      <form className="su-ids" onSubmit={onSubmit} aria-label="What to check" noValidate>
-        <div className="su-field">
-          <label htmlFor="su-handle">
-            GitHub handle <span className="su-hint">who approves releases</span>
-          </label>
-          <input
-            id="su-handle"
-            ref={handleInput}
-            className="mono"
-            value={handle}
-            readOnly={demo}
-            onChange={(event) => editHandle(event.target.value)}
-            placeholder="octocat"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            aria-invalid={empty === "handle" || (handle.trim() !== "" && !handleValid)}
-            aria-describedby={empty === "handle" ? "su-count" : undefined}
-          />
-        </div>
-        <div className="su-field">
-          <label htmlFor="su-repo">
-            Repo <span className="su-hint">owner/name</span>
-          </label>
-          <input
-            id="su-repo"
-            ref={repoInput}
-            className="mono"
-            value={repo}
-            readOnly={demo}
-            onChange={(event) => editRepo(event.target.value)}
-            placeholder="octocat/hello-world"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            aria-invalid={empty === "repo" || (cleanRepo !== "" && !repoValid)}
-            aria-describedby={empty === "repo" ? "su-count" : undefined}
-          />
-        </div>
-        <button type="submit" className="solid" disabled={busy !== null}>
-          {busy === "all" ? "Checking…" : "Test all three"}
-        </button>
-      </form>
+      <ol className="su-cards">
+        <Card
+          n={1}
+          icon="phone"
+          title="Approver's phone"
+          honest="Proves this handle's phone is online."
+          check={checks.phone}
+          when="last seen"
+          polling={poll?.part === "phone"}
+          busy={busy === "phone"}
+          disabled={busy !== null}
+          onTest={() => void test("phone")}
+          show="How to pair"
+          hide="Hide pairing"
+          more={
+            <>
+              <p>{demo ? "Waiting is normal here. The owner pairs this phone, and pairing needs the owner key." : "Pair the phone, then keep its phone page open. It rings when a release waits."}</p>
+              <div className="su-phone">
+                <PairQr text={phoneUrl} />
+                <div>
+                  {demo ? null : (
+                    <button type="button" className="tonal" onClick={onPair}>
+                      <Icon name="phone" />
+                      Pair a phone
+                    </button>
+                  )}
+                  <p>
+                    Scan to open{" "}
+                    <a className="link mono" href={phoneUrl} target="_blank" rel="noreferrer">
+                      {phoneUrl.replace(/^https?:\/\//, "")}
+                    </a>
+                  </p>
+                </div>
+              </div>
+            </>
+          }
+        />
+
+        <Card
+          n={2}
+          icon="repo"
+          title="Your repo"
+          honest="Finds the Ship Gate action in your workflows."
+          check={checks.repo}
+          when="checked"
+          polling={false}
+          busy={busy === "repo"}
+          disabled={busy !== null}
+          onTest={() => void test("repo")}
+          show="Show command"
+          hide="Hide command"
+          more={
+            <>
+              <p>Run this from a Ship Gate checkout, with the GitHub CLI signed in. It opens a pull request that adds the release workflow and sets the Actions secret and variable.</p>
+              <CopyLine text={`shipgate connect --repo ${shown}`} label="Connect command" />
+              <p>The test reads your public workflow files.</p>
+            </>
+          }
+        />
+
+        <Card
+          n={3}
+          icon="pipe"
+          title="CI/CD pipeline"
+          honest="Needs one signed call from your CI."
+          check={checks.ci}
+          when="last signed call"
+          polling={poll?.part === "ci"}
+          busy={busy === "ci"}
+          disabled={busy !== null}
+          onTest={() => void test("ci")}
+          show="Show CI step"
+          hide="Hide CI step"
+          more={<CiTabs shown={shown} />}
+        />
+      </ol>
 
       <div className="su-bar">
         <div className="su-meter" aria-hidden="true">
@@ -452,6 +563,11 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
         </p>
         {demo ? null : (
           <div className="su-go">
+            {ready ? null : (
+              <a className="su-skip" href="#/">
+                Skip to canvas
+              </a>
+            )}
             <a
               className={`solid su-golink${ready ? " big" : " is-off"}`}
               href={connected === 3 ? "#/" : undefined}
@@ -459,111 +575,52 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
               tabIndex={0}
               aria-disabled={connected < 3}
               aria-describedby="su-go-why"
+              title={ready ? "All three are green." : "Opens when all three are green."}
               onClick={(event) => {
                 if (!ready) event.preventDefault();
               }}
             >
+              {ready ? null : <Icon name="lock" size={14} width={1.4} />}
               Go to the live canvas
-              <Icon name="right" size={14} />
+              {ready ? <Icon name="right" size={14} /> : null}
             </a>
-            <span id="su-go-why" className="su-fine">
-              {ready ? "All three are green." : "Opens when all three are green. "}
-              {ready ? null : (
-                <a className="link su-skip" href="#/">
-                  Skip to canvas
-                </a>
-              )}
+            <span id="su-go-why" className="vh">
+              {ready ? "All three are green." : "Opens when all three are green."}
             </span>
           </div>
         )}
       </div>
 
-      <ol className="su-cards">
-        <Card
-          n={1}
-          title="Phone"
-          check={checks.phone}
-          when="last seen"
-          test={<TestButton busy={busy === "phone"} disabled={busy !== null} polling={poll?.part === "phone"} onClick={() => void test("phone")} />}
-        >
-          <p>{demo ? "The approver's phone keeps the phone page open. It rings when a release waits." : "Pair the approver's phone, then keep the phone page open on it. It rings when a release waits."}</p>
-          {demo ? <p className="su-note">Waiting is normal here. It turns green when the owner's phone is online.</p> : null}
-          <div className="su-phone">
-            <PairQr text={phoneUrl} />
-            <div>
-              {demo ? (
-                <p className="su-fine">The owner pairs this phone. Pairing needs the owner key.</p>
-              ) : (
-                <button type="button" className="tonal" onClick={onPair}>
-                  <Icon name="phone" />
-                  Pair a phone
-                </button>
-              )}
-              <p className="su-fine">
-                Scan to open{" "}
-                <a className="link mono" href={phoneUrl} target="_blank" rel="noreferrer">
-                  {phoneUrl.replace(/^https?:\/\//, "")}
-                </a>
-              </p>
-            </div>
-          </div>
-          <p className="su-honest">The phone test proves that handle's phone is online.</p>
-        </Card>
-
-        <Card
-          n={2}
-          title="Repo"
-          check={checks.repo}
-          when="checked"
-          test={<TestButton busy={busy === "repo"} disabled={busy !== null} polling={false} onClick={() => void test("repo")} />}
-        >
-          <p>From a checkout of Ship Gate, with the GitHub CLI signed in. It opens a pull request that adds the release workflow and sets the Actions secret and variable.</p>
-          <CopyLine text={`shipgate connect --repo ${shown}`} label="Connect command" />
-          <p className="su-honest">The repo test reads the public workflow files and looks for the Ship Gate action.</p>
-        </Card>
-
-        <Card
-          n={3}
-          title="CI/CD"
-          check={checks.ci}
-          when="last signed call"
-          test={<TestButton busy={busy === "ci"} disabled={busy !== null} polling={poll?.part === "ci"} onClick={() => void test("ci")} />}
-        >
-          <CiTabs shown={shown} />
-          <p className="su-honest">Green after your CI makes one signed call to this gate.</p>
-        </Card>
-      </ol>
-
       {demo ? (
-        <section className="su-demo" aria-labelledby="su-demo-title">
-          <h2 id="su-demo-title">See it on GitHub</h2>
-          <ul className="su-links">
+        <nav className="su-gh" aria-labelledby="su-gh-title">
+          <h2 id="su-gh-title">On GitHub</h2>
+          <ul>
             <li>
-              <a className="link" href={DEMO_LINKS.repo} target="_blank" rel="noreferrer">
-                The repo
+              <a className="su-chip" href={DEMO_LINKS.repo} target="_blank" rel="noreferrer" title="ak9381/chai-shop">
+                Repo
+                <Icon name="out" size={12} width={1.4} />
               </a>
-              <span className="mono">ak9381/chai-shop</span>
             </li>
             <li>
-              <a className="link" href={DEMO_LINKS.workflow} target="_blank" rel="noreferrer">
-                The release workflow
+              <a className="su-chip" href={DEMO_LINKS.workflow} target="_blank" rel="noreferrer" title=".github/workflows/release.yml">
+                Release workflow
+                <Icon name="out" size={12} width={1.4} />
               </a>
-              <span className="mono">.github/workflows/release.yml</span>
             </li>
             <li>
-              <a className="link" href={DEMO_LINKS.runs} target="_blank" rel="noreferrer">
+              <a className="su-chip" href={DEMO_LINKS.runs} target="_blank" rel="noreferrer" title="release.yml">
                 Actions runs
+                <Icon name="out" size={12} width={1.4} />
               </a>
-              <span className="mono">release.yml</span>
             </li>
             <li>
-              <a className="link" href={DEMO_LINKS.run51} target="_blank" rel="noreferrer">
+              <a className="su-chip" href={DEMO_LINKS.run51} target="_blank" rel="noreferrer" title="actions/runs/47617354468">
                 Run #51
+                <Icon name="out" size={12} width={1.4} />
               </a>
-              <span className="mono">actions/runs/47617354468</span>
             </li>
           </ul>
-        </section>
+        </nav>
       ) : null}
     </div>
   );

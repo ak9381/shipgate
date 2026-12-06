@@ -339,6 +339,7 @@ function setPhase(phase, { resumable } = {}) {
   if (phase !== "readback" && was === "readback") leaveReadback();
   state.phase = phase;
   el.app.dataset.phase = phase;
+  syncConnBox();
   if (ENDED.includes(phase) || phase === "idle") releaseWake();
   renderPrimary();
   renderFloor();
@@ -3744,6 +3745,13 @@ function renderConnection() {
   const app = document.getElementById("app");
   const bar = app && app.querySelector(".appbar");
   if (bar) bar.after(box); else document.body.appendChild(box);
+  syncConnBox();
+}
+
+/* The connection row shows only while the phone is idle; a call, alert or read-back gets the room. */
+function syncConnBox() {
+  const box = document.getElementById("connBox");
+  if (box) box.hidden = state.phase !== "idle";
 }
 
 /* On load the hello also says who this phone is paired as. A manual test later says "Connected as". */

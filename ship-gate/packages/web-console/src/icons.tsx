@@ -36,6 +36,9 @@ const ICON: Record<string, string> = {
   out: "M9 2.5h4.5V7M13.5 2.5L7.5 8.5M11.5 9.5v3.5h-9v-9H6",
   held: "M6 3.5v9M10 3.5v9",
   block: "M4 4h8v8H4z",
+  repo: "M3.5 12.5v-9A1.5 1.5 0 0 1 5 2h7.5v9H5a1.5 1.5 0 0 0 0 3h7.5M6.5 5H10",
+  pipe: "M2 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0zM5 8h2.5M7.5 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0zM10.5 8H14M12.2 6.2L14 8l-1.8 1.8",
+  lock: "M4 7.5h8v6H4zM5.8 7.5V5.2a2.2 2.2 0 0 1 4.4 0v2.3",
 };
 
 export function Icon({ name, size = 16, width = 1.6 }: { name: string; size?: number; width?: number }) {
