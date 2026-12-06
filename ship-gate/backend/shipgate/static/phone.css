@@ -1292,3 +1292,20 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 }
 .paircard button:active { background: var(--solid-press); }
 .paircard .paircard-err { color: var(--clay); font-size: 0.875rem; min-height: 1.2em; }
+
+/* ---------- connection row: shown only on a paired phone ---------- */
+
+.connbox { display: grid; gap: 6px; justify-items: center; padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px)); }
+.connbox-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.connbox button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--rule-2);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.connbox button:active { background: var(--card); }
+.connbox-msg { color: var(--muted); font-size: 0.875rem; min-height: 1.2em; }

@@ -3689,9 +3689,56 @@ function showPairing(why) {
     try { localStorage.setItem(DEVICE_KEY, deviceToken); } catch { /* storage blocked: paired for this visit only */ }
     card.remove();
     toast(`Paired as ${r.body.principal}.`);
+    sendHello();
+    renderConnection();
   });
   document.body.appendChild(card);
 }
+
+/* ---------- connection: tell the setup page this phone is paired; test it; forget it ---------- */
+
+// Bare fetch on purpose: api() wipes the stored token on a 401, and a hello must never do that.
+async function sendHello() {
+  if (!deviceToken) return { ok: false, reason: "This phone is not paired." };
+  try {
+    const res = await fetch("/api/v1/setup/phone-hello", {
+      method: "POST",
+      headers: { "x-shipgate-device": deviceToken },
+    });
+    const body = await res.json();
+    return { ok: Boolean(body && body.ok), principal: (body && body.principal) || "", reason: (body && body.reason) || "" };
+  } catch {
+    return { ok: false, reason: "Could not reach the server." };
+  }
+}
+
+function forgetPhone() {
+  try { localStorage.removeItem(DEVICE_KEY); } catch { /* storage blocked: nothing kept */ }
+  deviceToken = "";
+  renderConnection();
+  showPairing("");
+}
+
+function renderConnection() {
+  let box = document.getElementById("connBox");
+  if (!deviceToken) { if (box) box.remove(); return; }
+  if (box) return;
+  box = document.createElement("div");
+  box.id = "connBox";
+  box.className = "connbox";
+  box.innerHTML = `<div class="connbox-btns"><button type="button" id="connTest">Test connection</button><button type="button" id="connForget">Forget this phone</button></div>
+    <div class="connbox-msg" id="connMsg" role="status" aria-live="polite"></div>`;
+  const msg = box.querySelector("#connMsg");
+  box.querySelector("#connTest").addEventListener("click", async () => {
+    msg.textContent = "Checking…";
+    const r = await sendHello();
+    msg.textContent = r.ok ? `Connected as @${r.principal}` : (r.reason || "Not connected.");
+  });
+  box.querySelector("#connForget").addEventListener("click", forgetPhone);
+  document.body.appendChild(box);
+}
+
+if (deviceToken) { sendHello(); renderConnection(); }
 
 async function loadHealth() {
   try {
