@@ -35,6 +35,7 @@ export function PairQr({ text }: { text: string }) {
 export function PairPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const dialog = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLInputElement>(null);
+  const out = useRef<HTMLElement>(null);
   const [handle, setHandle] = useState("");
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,6 +82,13 @@ export function PairPanel({ open, onClose }: { open: boolean; onClose: () => voi
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onClose]);
 
+  /* The form folds away once a code shows; focus follows to the code, and back to the form for another. */
+  const hasCode = Boolean(issued);
+  useEffect(() => {
+    if (!open) return;
+    window.setTimeout(() => (hasCode ? out.current?.focus() : first.current?.focus()), 0);
+  }, [hasCode, open]);
+
   useEffect(() => {
     if (!issued) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -125,8 +133,16 @@ export function PairPanel({ open, onClose }: { open: boolean; onClose: () => voi
           <p id="pair-sub" className="pair-sub">
             Get a one-time code for an approver's phone.
           </p>
+          <p className="pair-judge">
+            Only the gate's owner has this key. Judging? You do not need it:{" "}
+            <a className="link" href="#/demo" onClick={onClose}>
+              the chai-shop demo
+            </a>{" "}
+            runs without a phone.
+          </p>
         </header>
 
+        {issued ? null : (
         <form className="pair-form" onSubmit={submit}>
           <label className="pair-label" htmlFor="pair-handle">
             GitHub handle of the approver
@@ -170,9 +186,10 @@ export function PairPanel({ open, onClose }: { open: boolean; onClose: () => voi
             </p>
           ) : null}
         </form>
+        )}
 
         {issued ? (
-          <section className="pair-out" aria-label="Pairing code">
+          <section ref={out} tabIndex={-1} className="pair-out" aria-label="Pairing code">
             <div className="pair-codebox">
               <p className="pair-for">
                 Code for <b className="mono">@{issued.principal}</b>
@@ -189,7 +206,7 @@ export function PairPanel({ open, onClose }: { open: boolean; onClose: () => voi
             <div className="pair-scan">
               <PairQr text={url} />
               <a className="link mono pair-url" href={url} target="_blank" rel="noreferrer">
-                {url}
+                {url.replace(/^https?:\/\//, "")}
               </a>
             </div>
             <ol className="pair-steps">
@@ -197,6 +214,9 @@ export function PairPanel({ open, onClose }: { open: boolean; onClose: () => voi
               <li>2. Type this code into Pair this phone.</li>
               <li className="pair-fine">Code works once, for 10 minutes.</li>
             </ol>
+            <button type="button" className="tonal pair-again" onClick={() => setIssued(null)}>
+              Get another code
+            </button>
           </section>
         ) : null}
       </div>

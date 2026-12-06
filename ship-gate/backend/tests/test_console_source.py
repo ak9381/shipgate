@@ -64,7 +64,7 @@ def test_demo_prefills_chai_shop():
     assert "Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online." in text
     assert "Open the live canvas" in text
     assert "Try a release now (no phone needed)" in text
-    assert "The CI test proves a holder of the signing secret called." in text
+    assert "Green after your CI makes one signed call to this gate." in text
     assert "The phone test proves that handle's phone is online." in text
     api = (SRC / "setupApi.ts").read_text(encoding="utf-8")
     assert "/api/v1/setup/status" in api
@@ -81,3 +81,7 @@ def test_canvas_button_gated_on_three():
     api = (SRC / "setupApi.ts").read_text(encoding="utf-8")
     assert "POLL_MS = 10_000" in api or "POLL_MS = 15_000" in api
     assert "POLL_FOR_MS = 120_000" in api
+    # Chained timeouts, one call at a time; no interval loop.
+    assert "setInterval" not in text
+    # Commands are built only from a validated repo.
+    assert 'const shown = repoValid ? cleanRepo : PLACEHOLDER_REPO' in text

@@ -1296,9 +1296,9 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 /* ---------- connection row: in the app column under the app bar, paired phones only ---------- */
 
 .connbox { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; min-height: 36px; }
-.connbox-btns { display: flex; gap: 6px; flex: none; }
+.connbox-btns { display: flex; gap: 12px; flex: none; }
 .connbox button {
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--rule-2);
   border-radius: 10px;
@@ -1309,5 +1309,6 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   white-space: nowrap;
 }
 .connbox button:active { background: var(--card); }
+.connbox #connForget { border: 0; padding: 0 8px; color: #a2483a; }
 .connbox-msg { min-width: 0; color: var(--muted); font-size: 0.8125rem; flex-basis: 100%; }
 .connbox-msg:empty { display: none; }

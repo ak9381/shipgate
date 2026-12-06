@@ -2,7 +2,8 @@
    label; this file only maps them to a tone and words. Fail closed: anything not "ok" is not green, and a
    network error or a bad answer reads as "could not check", never as connected. */
 
-export type CheckState = "ok" | "waiting" | "off" | "unknown" | "missing" | "invalid";
+/* "unchecked" is this page's own: nothing asked yet. The server never sends it. */
+export type CheckState = "ok" | "waiting" | "off" | "unknown" | "missing" | "invalid" | "unchecked";
 export type Tone = "green" | "grey" | "amber" | "red";
 export type Part = "phone" | "repo" | "ci";
 
@@ -38,6 +39,8 @@ export function stateWord(state: CheckState): string {
       return "Check the input";
     case "off":
       return "Off on this server";
+    case "unchecked":
+      return "Not checked";
     default:
       return "Waiting";
   }
@@ -67,6 +70,8 @@ function stamp(value: unknown): string | null {
   return null;
 }
 
+const REPO_MISSING = "No Ship Gate workflow found. If the repo is private, use the CI test.";
+
 function part(raw: unknown, whenKey: string): Check {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const state = STATES.includes(body.state as CheckState) ? (body.state as CheckState) : "unknown";
@@ -78,6 +83,8 @@ export function parseStatus(raw: unknown): SetupStatus {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const phone = part(body.phone, "last_seen");
   const repo = part(body.repo, "last_checked");
+  /* Plainer words for the repo check's "not found" answers. */
+  if (repo.state === "missing") repo.label = REPO_MISSING;
   const ci = part(body.ci, "last_signed");
   /* Counted here from the parts, so a stray "connected" field can never turn on the canvas button. */
   const connected = [phone, repo, ci].filter((check) => check.state === "ok").length;
@@ -85,7 +92,7 @@ export function parseStatus(raw: unknown): SetupStatus {
 }
 
 export const UNREACHABLE: Check = { state: "unknown", label: "could not reach the gate, try again", when: null };
-export const WAITING: Check = { state: "waiting", label: "not checked yet", when: null };
+export const UNCHECKED: Check = { state: "unchecked", label: "", when: null };
 
 export type StatusResult = { ok: true; status: SetupStatus } | { ok: false; message: string };
 

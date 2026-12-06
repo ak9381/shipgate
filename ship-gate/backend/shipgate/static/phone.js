@@ -3746,7 +3746,14 @@ function renderConnection() {
   if (bar) bar.after(box); else document.body.appendChild(box);
 }
 
-if (deviceToken) { sendHello(); renderConnection(); }
+/* On load the hello also says who this phone is paired as. A manual test later says "Connected as". */
+if (deviceToken) {
+  renderConnection();
+  sendHello().then((r) => {
+    const msg = document.getElementById("connMsg");
+    if (msg && !msg.textContent && r.ok && r.principal) msg.textContent = `Paired as @${r.principal}`;
+  });
+}
 
 async function loadHealth() {
   try {

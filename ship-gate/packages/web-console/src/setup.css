@@ -74,7 +74,7 @@
   color: var(--muted);
 }
 .su-field input {
-  height: 42px;
+  height: 44px;
   min-width: 0;
   padding: 0 12px;
   border-radius: 12px;
@@ -91,7 +91,7 @@
   border-color: var(--clay);
 }
 .su-ids .solid {
-  height: 42px;
+  height: 44px;
 }
 
 /* ---------------------------------------------------------------- count and the canvas link */
@@ -300,17 +300,16 @@
 /* Copyable code */
 .su-code {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
   min-width: 0;
-  padding: 8px 8px 8px 0;
+  padding: 8px 0 8px;
   border-radius: 12px;
   background: #0d1419;
 }
 .su-code pre {
   margin: 0;
-  padding: 4px 4px 6px 12px;
+  padding: 2px 12px 8px;
   color: #e8ecef;
   font-size: 12.5px;
   line-height: 19px;
@@ -319,21 +318,20 @@
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
-.su-wrap pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .su-code pre:focus-visible {
   outline: 2px solid #c9b27a;
-  outline-offset: 2px;
+  outline-offset: -2px;
   border-radius: 6px;
 }
 .su-copy {
+  order: -1;
+  justify-self: end;
+  margin-right: 8px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 26px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 12px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.12);
   color: #ffffff;
@@ -407,7 +405,7 @@
 
 /* Demo */
 .su-demo {
-  margin-top: 28px;
+  margin-top: 24px;
   padding: 22px;
   border: 1px solid var(--hair);
   border-radius: 22px;
@@ -421,7 +419,7 @@
 }
 .su-links {
   list-style: none;
-  margin: 0 0 18px;
+  margin: 0;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -447,10 +445,42 @@
 .su-actions .solid {
   text-decoration: none;
 }
-.su-foot {
-  margin: 26px 0 0;
-  font-size: 15px;
+/* Lead actions under the intro (setup) or under the honesty line (demo). */
+.su-head .su-actions {
+  margin: 20px 0 8px;
+}
+.su-head .su-actions a {
+  text-decoration: none;
+}
+.su-head .su-fine {
+  margin: 0;
+}
+.su-is-demo .su-bar {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.su-walk {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.su-walk li {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--card-muted);
+  border: 1px solid var(--rule);
+  font-size: 14.5px;
+  line-height: 21px;
   color: var(--ink-2);
+}
+.su-note {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--well);
+  font-size: 13.5px;
+  line-height: 20px;
 }
 
 /* ---------------------------------------------------------------- narrower screens */
@@ -505,4 +535,39 @@
   .su-actions > * {
     width: 100%;
   }
+  .su-walk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  /* Touch targets: 44 px. */
+  .su-field input,
+  .su .tonal,
+  .su .solid,
+  .su-tab {
+    min-height: 44px;
+  }
+  .su-copy {
+    min-height: 36px;
+    padding: 0 14px;
+  }
+  .su-skip {
+    display: inline-block;
+    padding: 12px 0;
+  }
+}
+
+/* Pair panel: a note for visitors, and the "another code" button once the form folds away. */
+.pair-judge {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--muted);
+}
+.pair-out:focus {
+  outline: none;
+}
+.pair-again {
+  grid-column: 1 / -1;
+  justify-self: start;
 }

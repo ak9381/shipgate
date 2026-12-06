@@ -1,7 +1,7 @@
 /* Setup: the front door for a bare URL. Three steps, each with a test that reads real data from
    GET /api/v1/setup/status. The live canvas link opens only when all three are green; "Skip to canvas"
-   in the header is always there for visitors. The demo view is the same page, prefilled with chai-shop
-   and read only. */
+   is always one press away. The demo view is the same page, prefilled with chai-shop, read only, and
+   leads with a release you can try without a phone. */
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { apiUrl } from "./api";
@@ -10,8 +10,8 @@ import { PairQr } from "./PairPanel";
 import {
   POLL_FOR_MS,
   POLL_MS,
+  UNCHECKED,
   UNREACHABLE,
-  WAITING,
   cleanHandle,
   handleOk,
   readSetupStatus,
@@ -37,9 +37,10 @@ const DEMO_LINKS = {
 const EXAMPLES = "https://github.com/ak9381/shipgate/tree/main/ship-gate/examples";
 const ACTION_PIN = "ak9381/shipgate/ship-gate/gate-action@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853";
 const SAVED = "shipgate-setup";
+const PLACEHOLDER_REPO = "owner/name";
 
 type Checks = Record<Part, Check>;
-const FRESH: Checks = { phone: WAITING, repo: WAITING, ci: WAITING };
+const FRESH: Checks = { phone: UNCHECKED, repo: UNCHECKED, ci: UNCHECKED };
 
 function phonePageUrl(): string {
   const base = apiUrl("/phone");
@@ -49,15 +50,18 @@ function phonePageUrl(): string {
 function readSaved(): { handle: string; repo: string } {
   try {
     const raw = JSON.parse(window.localStorage.getItem(SAVED) ?? "{}") as { handle?: unknown; repo?: unknown };
-    return { handle: typeof raw.handle === "string" ? raw.handle : "", repo: typeof raw.repo === "string" ? raw.repo : "" };
+    const handle = typeof raw.handle === "string" && handleOk(raw.handle) ? raw.handle : "";
+    const repo = typeof raw.repo === "string" && repoOk(raw.repo) ? raw.repo : "";
+    return { handle, repo };
   } catch {
     return { handle: "", repo: "" };
   }
 }
 
+/* Only valid values are kept; an invalid one is stored as empty. */
 function save(handle: string, repo: string) {
   try {
-    window.localStorage.setItem(SAVED, JSON.stringify({ handle, repo }));
+    window.localStorage.setItem(SAVED, JSON.stringify({ handle: handleOk(handle) ? cleanHandle(handle) : "", repo: repoOk(repo) ? repo.trim() : "" }));
   } catch {
     /* Storage blocked: the fields still work for this visit. */
   }
@@ -65,7 +69,7 @@ function save(handle: string, repo: string) {
 
 /* ---------------------------------------------------------------- small parts */
 
-function CopyLine({ text, label, wrap = false }: { text: string; label: string; wrap?: boolean }) {
+function CopyLine({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState<"" | "ok" | "no">("");
   useEffect(() => {
     if (!copied) return;
@@ -81,7 +85,7 @@ function CopyLine({ text, label, wrap = false }: { text: string; label: string; 
     }
   }
   return (
-    <div className={`su-code${wrap ? " su-wrap" : ""}`}>
+    <div className="su-code">
       <pre className="mono" tabIndex={0} aria-label={label}>
         <code>{text}</code>
       </pre>
@@ -96,17 +100,20 @@ function CopyLine({ text, label, wrap = false }: { text: string; label: string; 
   );
 }
 
+/* Not a live region: the count above the cards is the one place that announces. */
 function Status({ check, when }: { check: Check; when: string }) {
   const tone = toneOf(check.state);
   const at = shortWhen(check.when);
   return (
-    <p className={`su-state su-${tone}`} role="status" aria-live="polite">
+    <p className={`su-state su-${tone}`}>
       <i className="su-dot" aria-hidden="true" />
       <b>{stateWord(check.state)}</b>
-      <span>
-        {check.label}
-        {at ? ` · ${when} ${at}` : ""}
-      </span>
+      {check.label || at ? (
+        <span>
+          {check.label}
+          {at ? ` · ${when} ${at}` : ""}
+        </span>
+      ) : null}
     </p>
   );
 }
@@ -141,11 +148,11 @@ function Card({ n, title, check, children, when, test }: { n: number; title: str
   );
 }
 
-function CiTabs({ repo }: { repo: string }) {
+/* `shown` is always a validated owner/name or the placeholder, never raw typed text. */
+function CiTabs({ shown }: { shown: string }) {
   const [tab, setTab] = useState<"gha" | "shell">("gha");
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
-  const name = serviceOf(repo);
-  const target = repo || "owner/name";
+  const name = shown === PLACEHOLDER_REPO ? serviceOf("") : serviceOf(shown);
   const yaml = [
     `- uses: ${ACTION_PIN}`,
     "  with:",
@@ -157,7 +164,7 @@ function CiTabs({ repo }: { repo: string }) {
   const shell = [
     "export SHIPGATE_API_URL=https://<your-gate>",
     "export SHIPGATE_CI_HMAC_SECRET=...   # from your CI's secret store",
-    `python ship-gate/cli/shipgate.py ping --repo ${target}`,
+    `python ship-gate/cli/shipgate.py ping --repo ${shown}`,
     `python ship-gate/cli/shipgate.py release --service ${name} --artefact dist/${name}.tgz`,
   ].join("\n");
   const order = ["gha", "shell"] as const;
@@ -215,6 +222,8 @@ function CiTabs({ repo }: { repo: string }) {
 
 /* ---------------------------------------------------------------- the view */
 
+type Poll = { part: "phone" | "ci"; until: number; round: number };
+
 export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () => void; onTry: () => void }) {
   const [first] = useState(() => (demo ? { handle: DEMO_HANDLE, repo: DEMO_REPO } : readSaved()));
   const [handle, setHandle] = useState(first.handle);
@@ -222,13 +231,18 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
   const [checks, setChecks] = useState<Checks>(FRESH);
   const [busy, setBusy] = useState<Part | "all" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [poll, setPoll] = useState<{ part: "phone" | "ci"; until: number } | null>(null);
+  const [empty, setEmpty] = useState<"handle" | "repo" | null>(null);
+  const [poll, setPoll] = useState<Poll | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const handleInput = useRef<HTMLInputElement>(null);
+  const repoInput = useRef<HTMLInputElement>(null);
   const auto = useRef(false);
 
   const cleanRepo = repo.trim();
   const handleValid = handleOk(handle);
   const repoValid = repoOk(cleanRepo);
+  /* Every command, YAML line and service name on this page is built from this, never from raw input. */
+  const shown = repoValid ? cleanRepo : PLACEHOLDER_REPO;
   const connected = (["phone", "repo", "ci"] as const).filter((part) => checks[part].state === "ok").length;
 
   useEffect(() => {
@@ -268,20 +282,29 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
     void run(parts, who, where).finally(() => setBusy(null));
   }, [first, run]);
 
-  /* A slow poll after a user's test, only for a part that waits on something outside this page. */
+  /* A slow poll after a user's test, only for a part that waits on something outside this page.
+     One timer at a time: the next one is set only after the last answer came back, so calls never overlap. */
   useEffect(() => {
     if (!poll) return;
-    const timer = window.setInterval(() => {
-      if (Date.now() > poll.until) {
-        setPoll(null);
-        return;
-      }
+    let stop = false;
+    const timer = window.setTimeout(() => {
       void run(poll.part === "phone" ? ["phone"] : ["repo", "ci"], cleanHandle(handle), cleanRepo).then((next) => {
-        if (!next || next[poll.part].state !== "waiting") setPoll(null);
+        if (stop) return;
+        if (!next || next[poll.part].state !== "waiting" || Date.now() + POLL_MS > poll.until) setPoll(null);
+        else setPoll((current) => (current && current.round === poll.round ? { ...current, round: current.round + 1 } : current));
       });
     }, POLL_MS);
-    return () => window.clearInterval(timer);
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
   }, [poll, run, handle, cleanRepo]);
+
+  function needField(which: "handle" | "repo") {
+    setEmpty(which);
+    setError(which === "handle" ? "Type a GitHub handle first." : "Type the repo as owner/name first.");
+    (which === "handle" ? handleInput : repoInput).current?.focus();
+  }
 
   async function test(part: Part | "all") {
     if (busy) return;
@@ -289,19 +312,20 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
     const parts: Part[] = part === "all" ? ["phone", "repo", "ci"] : part === "phone" ? ["phone"] : ["repo", "ci"];
     const asked = parts.filter((name) => (name === "phone" ? handleValid : repoValid));
     if (!asked.length) {
-      setError(part === "phone" ? "Type a GitHub handle first." : "Type the repo as owner/name first.");
+      needField(part === "phone" || (part === "all" && !handleValid) ? "handle" : "repo");
       return;
     }
-    if (!demo) save(cleanHandle(handle), cleanRepo);
+    setEmpty(null);
+    if (!demo) save(handle, cleanRepo);
     setBusy(part);
     const next = await run(asked, cleanHandle(handle), cleanRepo);
     setBusy(null);
     if (!next) return;
     /* Keep looking for a phone hello or a CI ping for two minutes. The CI poll runs only when the repo answer
        is cached on the server (green or off), so it never spends the GitHub budget. */
-    if (part === "phone" && next.phone.state === "waiting") setPoll({ part: "phone", until: Date.now() + POLL_FOR_MS });
+    if (part === "phone" && next.phone.state === "waiting") setPoll({ part: "phone", until: Date.now() + POLL_FOR_MS, round: 0 });
     else if (part === "ci" && next.ci.state === "waiting" && (next.repo.state === "ok" || next.repo.state === "off"))
-      setPoll({ part: "ci", until: Date.now() + POLL_FOR_MS });
+      setPoll({ part: "ci", until: Date.now() + POLL_FOR_MS, round: 0 });
   }
 
   function onSubmit(event: FormEvent) {
@@ -312,20 +336,22 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
   function editHandle(value: string) {
     setHandle(value);
     setPoll(null);
-    setChecks((current) => ({ ...current, phone: WAITING }));
+    if (empty === "handle") setEmpty(null);
+    setChecks((current) => ({ ...current, phone: UNCHECKED }));
   }
 
   function editRepo(value: string) {
     setRepo(value);
     setPoll(null);
-    setChecks((current) => ({ ...current, repo: WAITING, ci: WAITING }));
+    if (empty === "repo") setEmpty(null);
+    setChecks((current) => ({ ...current, repo: UNCHECKED, ci: UNCHECKED }));
   }
 
-  const target = cleanRepo || "owner/name";
   const phoneUrl = phonePageUrl();
+  const ready = connected === 3;
 
   return (
-    <div className="su">
+    <div className={`su${demo ? " su-is-demo" : ""}`}>
       <header className="su-head">
         <p className="su-eyebrow mono">{demo ? "Demo · a real repo" : "Setup · three steps"}</p>
         <h1 ref={heading} tabIndex={-1}>
@@ -334,18 +360,50 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
         <p className="su-lead">
           {demo
             ? "chai-shop is a small public repo. Its release workflow holds every release until a person gives a spoken go."
-            : "Pair a phone, add the gate to your repo, and let CI call it. Each step has a test that reads real data."}
+            : "Ship Gate holds every release until a person says go on a paired phone. Connect your repo in three steps, or see it working first."}
         </p>
-        {demo ? <p className="su-truth">Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online.</p> : null}
+        {demo ? (
+          <>
+            <p className="su-truth">Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online.</p>
+            <div className="su-actions">
+              <button type="button" className="solid big" onClick={onTry}>
+                <Icon name="play" />
+                Try a release now (no phone needed)
+              </button>
+              <a className="tonal big" href="#/">
+                Open the live canvas
+              </a>
+            </div>
+            <p className="su-fine">The try opens a demo release on the canvas. You answer it on this laptop, by voice or typing.</p>
+          </>
+        ) : (
+          <div className="su-actions">
+            <a className="solid big" href="#/demo">
+              See the chai-shop demo
+            </a>
+            <a className="tonal big" href="#/">
+              Skip to canvas
+            </a>
+          </div>
+        )}
       </header>
 
-      <form className="su-ids" onSubmit={onSubmit} aria-label="What to check">
+      {demo ? (
+        <ol className="su-walk" aria-label="What the demo does">
+          <li>1. CI builds chai-shop and calls the gate.</li>
+          <li>2. The gate holds it and rings the phone.</li>
+          <li>3. A spoken go, bound to the build digest, releases it.</li>
+        </ol>
+      ) : null}
+
+      <form className="su-ids" onSubmit={onSubmit} aria-label="What to check" noValidate>
         <div className="su-field">
           <label htmlFor="su-handle">
-            GitHub handle <span className="su-hint">the approver, as in CODEOWNERS</span>
+            GitHub handle <span className="su-hint">who approves releases</span>
           </label>
           <input
             id="su-handle"
+            ref={handleInput}
             className="mono"
             value={handle}
             readOnly={demo}
@@ -354,7 +412,8 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            aria-invalid={handle.trim() !== "" && !handleValid}
+            aria-invalid={empty === "handle" || (handle.trim() !== "" && !handleValid)}
+            aria-describedby={empty === "handle" ? "su-count" : undefined}
           />
         </div>
         <div className="su-field">
@@ -363,6 +422,7 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           </label>
           <input
             id="su-repo"
+            ref={repoInput}
             className="mono"
             value={repo}
             readOnly={demo}
@@ -371,10 +431,11 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
             autoComplete="off"
             autoCapitalize="off"
             spellCheck={false}
-            aria-invalid={cleanRepo !== "" && !repoValid}
+            aria-invalid={empty === "repo" || (cleanRepo !== "" && !repoValid)}
+            aria-describedby={empty === "repo" ? "su-count" : undefined}
           />
         </div>
-        <button type="submit" className="solid" disabled={busy !== null || (!handleValid && !repoValid)}>
+        <button type="submit" className="solid" disabled={busy !== null}>
           {busy === "all" ? "Checking…" : "Test all three"}
         </button>
       </form>
@@ -385,30 +446,36 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
             <i key={part} className={`su-seg su-${toneOf(checks[part].state)}`} />
           ))}
         </div>
-        <p className="su-count" role="status" aria-live="polite">
+        <p id="su-count" className="su-count" role="status" aria-live="polite">
           <b>{connected} of 3 connected</b>
           {error ? <span className="su-err"> · {error}</span> : null}
         </p>
-        <div className="su-go">
-          <a
-            className={`solid big su-golink${connected === 3 ? "" : " is-off"}`}
-            href={connected === 3 ? "#/" : undefined}
-            role="link"
-            aria-disabled={connected < 3}
-            aria-describedby="su-go-why"
-          >
-            Go to the live canvas
-            <Icon name="right" size={14} />
-          </a>
-          <span id="su-go-why" className="su-fine">
-            {connected === 3 ? "All three are green." : "Opens when all three are green. "}
-            {connected === 3 ? null : (
-              <a className="link" href="#/">
-                Skip to canvas
-              </a>
-            )}
-          </span>
-        </div>
+        {demo ? null : (
+          <div className="su-go">
+            <a
+              className={`solid su-golink${ready ? " big" : " is-off"}`}
+              href={connected === 3 ? "#/" : undefined}
+              role="link"
+              tabIndex={0}
+              aria-disabled={connected < 3}
+              aria-describedby="su-go-why"
+              onClick={(event) => {
+                if (!ready) event.preventDefault();
+              }}
+            >
+              Go to the live canvas
+              <Icon name="right" size={14} />
+            </a>
+            <span id="su-go-why" className="su-fine">
+              {ready ? "All three are green." : "Opens when all three are green. "}
+              {ready ? null : (
+                <a className="link su-skip" href="#/">
+                  Skip to canvas
+                </a>
+              )}
+            </span>
+          </div>
+        )}
       </div>
 
       <ol className="su-cards">
@@ -420,6 +487,7 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           test={<TestButton busy={busy === "phone"} disabled={busy !== null} polling={poll?.part === "phone"} onClick={() => void test("phone")} />}
         >
           <p>{demo ? "The approver's phone keeps the phone page open. It rings when a release waits." : "Pair the approver's phone, then keep the phone page open on it. It rings when a release waits."}</p>
+          {demo ? <p className="su-note">Waiting is normal here. It turns green when the owner's phone is online.</p> : null}
           <div className="su-phone">
             <PairQr text={phoneUrl} />
             <div>
@@ -450,9 +518,7 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           test={<TestButton busy={busy === "repo"} disabled={busy !== null} polling={false} onClick={() => void test("repo")} />}
         >
           <p>From a checkout of Ship Gate, with the GitHub CLI signed in. It opens a pull request that adds the release workflow and sets the Actions secret and variable.</p>
-          <CopyLine text={`shipgate connect --repo ${target}`} label="Connect command" wrap />
-          <p className="su-fine">or, the same script:</p>
-          <CopyLine text={`python ship-gate/scripts/shipgate_connect.py --repo ${target}`} label="Connect script" wrap />
+          <CopyLine text={`shipgate connect --repo ${shown}`} label="Connect command" />
           <p className="su-honest">The repo test reads the public workflow files and looks for the Ship Gate action.</p>
         </Card>
 
@@ -463,8 +529,8 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           when="last signed call"
           test={<TestButton busy={busy === "ci"} disabled={busy !== null} polling={poll?.part === "ci"} onClick={() => void test("ci")} />}
         >
-          <CiTabs repo={cleanRepo} />
-          <p className="su-honest">The CI test proves a holder of the signing secret called.</p>
+          <CiTabs shown={shown} />
+          <p className="su-honest">Green after your CI makes one signed call to this gate.</p>
         </Card>
       </ol>
 
@@ -497,26 +563,8 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
               <span className="mono">actions/runs/47617354468</span>
             </li>
           </ul>
-          <div className="su-actions">
-            <a className="solid big" href="#/">
-              Open the live canvas
-            </a>
-            <button type="button" className="tonal big" onClick={onTry}>
-              <Icon name="play" />
-              Try a release now (no phone needed)
-            </button>
-          </div>
-          <p className="su-fine">The try opens a demo release on the canvas. You answer it on this laptop, by voice or typing.</p>
         </section>
-      ) : (
-        <p className="su-foot">
-          Want to see it first?{" "}
-          <a className="link" href="#/demo">
-            Open the chai-shop demo
-          </a>
-          , a real repo already wired to this gate.
-        </p>
-      )}
+      ) : null}
     </div>
   );
 }
