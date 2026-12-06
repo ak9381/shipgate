@@ -1,5 +1,7 @@
 # 4. Design system
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
 This is the design as it exists in the code at `de46ddf`, not an aspiration. Sources: `ship-gate/packages/web-console/src/index.css` and `App.tsx`, `ship-gate/packages/mobile-expo/App.tsx` and `app.json`. No design file (Figma or similar) exists. Anything marked "gap" or "proposal" is not built.
 
 ## Principles that the code follows

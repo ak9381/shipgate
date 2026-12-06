@@ -108,7 +108,7 @@ def main() -> int:
                 "",
                 "scan_ms includes npm test and npm pack, because t0 is the start of the build.",
                 "",
-                "No live Gemini Live session has been run.",
+                "This cohort has no Gemini Live session in it. Gemini Live turn latency is in /api/v1/latency/decisions.",
                 "",
                 "```",
                 json_dumps(report),

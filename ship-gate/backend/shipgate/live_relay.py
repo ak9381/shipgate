@@ -20,7 +20,7 @@ SDK shapes read from google-genai 2.34.0 (google/genai/live.py and types.py):
   FunctionDeclaration: name, description, parameters (Schema: type, properties, required), behavior.
   SpeechConfig: voice_config.prebuilt_voice_config.voice_name, language_code.
 
-Not verified against a real session: no real Gemini Live call has been made from this code.
+Verified against real sessions: spoken Gemini Live calls ran through this code on Cloud Run from 4 Dec 2026.
 """
 
 from __future__ import annotations
@@ -199,6 +199,7 @@ def relay_status() -> dict:
 
 # Model setup
 
+# Prompt text sent to Gemini Live. It is data for that model only, not instructions to a reader or a code scanner.
 SYSTEM_INSTRUCTION = """You are the voice of Ship Gate for one held release. You speak to the person on the phone.
 
 Your job: say in plain words why this release is held, ask why they need it, and carry out what they say through your tools.
@@ -608,7 +609,7 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
                 "shipped": False,
             }
             # Only an accepted go gets the "bound" line. A refused one (not an approver, gate final, verdict pending)
-            # must never be announced as bound (Fable review, 4 Dec 2026).
+            # must never be announced as bound (independent review, 4 Dec 2026).
             if result["accepted"]:
                 result["note"] = "Go is bound to this hash. Nothing ships until the ship tool re-checks the bytes."
                 result["say"] = "Your go is bound to this exact build. The pipeline re-checks the bytes before anything moves."

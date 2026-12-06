@@ -1,5 +1,7 @@
 # Go live
 
+> Historical note, written on or before 2 Dec 2026, before the Cloud Run deploy and the first Gemini calls. It is kept as a record and is out of date. Current state: the top-level `README.md` and `SETUP.md`.
+
 These commands are for a person with a billing account. This pass did not run them. No project, budget, service, or phone build was created from here.
 
 Project id: `ship-gate`.

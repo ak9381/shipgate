@@ -306,6 +306,7 @@ def call_gemini(evidence_text: str, draft: str) -> str:
     options = client_options()
     transport = "vertex" if options.get("vertexai") else "developer"
     model = os.environ.get("SHIPGATE_GEMINI_MODEL", "gemini-3.8-flash")
+    # Prompt text sent to Gemini (generate_content). Data for that model only.
     contents = (
         "You are the Ship Gate investigator. Cite excerpts as [E1:1]. "
         "This is generate_content, not a Gemini Live session. "

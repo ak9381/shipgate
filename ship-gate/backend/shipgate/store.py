@@ -562,7 +562,7 @@ class Store:
             else:
                 try:
                     queue.put_nowait(message)
-                except Exception:
+                except Exception:  # noqa: BLE001 - a full or closed subscriber queue must not break the gate
                     pass
 
 

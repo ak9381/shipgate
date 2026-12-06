@@ -8,6 +8,8 @@
 
 *A phone call that asks why before a risky release ships.*
 
+Ship Gate is a release gate for on-call engineers. When CI is about to ship something risky, it holds the release, rings the approver's phone, says why, and takes a spoken, reasoned go that is bound to that exact build.
+
 [![Watch the demo video](docs/images/hero.jpg)](https://youtu.be/DkFJewOEcpc)
 
 **Demo video (1:58):** https://youtu.be/DkFJewOEcpc ·
@@ -58,6 +60,7 @@ Open **https://ship-gate-387831123481.us-central1.run.app/#/demo**. It is the sa
 
 * **Test all three** runs the real checks against the real repo. Repo and CI go green from real data: the public workflow, and signed CI gates from that repo. The phone goes green only when Akash's paired phone is online, and the page says so.
 * **Try a release now (no phone needed)** opens a demo release on the live canvas. You answer it here, by voice or typing. Real CI releases need the paired phone.
+* **Open the live canvas** goes straight to the canvas.
 * **See real pipeline runs:** [Chai Shop's Actions page](https://github.com/ak9381/chai-shop/actions). The runs are public.
 
 ![The chai-shop demo page: Try a release now, the three steps, and Your repo connected from real data](docs/images/setup-demo.jpg)
@@ -71,13 +74,17 @@ Open **https://ship-gate-387831123481.us-central1.run.app/#/demo**. It is the sa
 
 ![The Ship Gate canvas: the whole gate on one page, from Change through Checks, Sandbox, Call, Reason and Go to the outcome](docs/images/console.jpg)
 
-The first request can take a few seconds while Cloud Run starts. `/api/v1/health` shows the model and flags the running revision uses. Gates live in memory, so the live panels are empty after a restart unless the service runs with `SHIPGATE_STATE=firestore`. The public runs are the lasting evidence. Old links still work: `#/node/...`, `/?gate=...` and `/phone?gate=...` open as before.
+The first request can take a few seconds while Cloud Run starts. `/api/v1/health` shows the model and flags the running revision uses. The public service runs with `SHIPGATE_STATE=firestore` (its `/api/v1/health` shows `state_backend: firestore`), so open gates survive a restart; without that flag they live in memory. The public runs are the lasting evidence. Old links still work: `#/node/...`, `/?gate=...` and `/phone?gate=...` open as before.
 
 ---
 
 ## Set up Ship Gate (step by step)
 
-Open **https://ship-gate-387831123481.us-central1.run.app**. A plain visit opens the **Setup** page, **Connect your repo**: three steps, Approver's phone, Your repo and CI/CD pipeline. Type the approver's GitHub handle and your repo (`owner/name`), then **Test connection** on each step, or **Test all three**. Each check runs on the server and turns green only on real evidence. Each step shows one line on what its test proves; **How to pair**, **Show command** and **Show CI step** open the QR code, the connect command and the CI step. The page shows "n of 3 connected". **Go to the live canvas** opens at 3 of 3. **Skip to canvas** is always there.
+Open **https://ship-gate-387831123481.us-central1.run.app**. A plain visit opens the **Setup** page, **Connect your repo**: three steps, Approver's phone, Your repo and CI/CD pipeline.
+
+* **What you type:** the approver's GitHub handle and your repo (`owner/name`), then **Test connection** on each step, or **Test all three**. Each check runs on the server and turns green only on real evidence.
+* **What each step shows:** one line on what its test proves. **How to pair**, **Show command** and **Show CI step** open the QR code, the connect command and the CI step.
+* **The count and the two links:** the page shows "n of 3 connected". **Go to the live canvas** unlocks at 3 of 3. **Skip to canvas** in the header is always there.
 
 <table>
 <tr>
@@ -91,7 +98,7 @@ You need a Ship Gate service URL, its signing key (`SHIPGATE_CI_HMAC_SECRET`, th
 
 ### Step 1. Pair the approver's phone
 
-Pairing is on when the service has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY`. Then only a paired phone can answer, and only an approver listed in the repo's CODEOWNERS can say go.
+Pairing is on when the service has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY`. Then only a paired phone can answer a release from CI, an install or a Cloud Deploy gate, and only an approver listed in the repo's CODEOWNERS can say go. One exception: the console's built-in demo release can be answered on the laptop without pairing, typed or by browser speech over HTTP (the voice sockets still need a paired phone). That answer has no approver name, moves no real traffic, and the audit marks it as `voice.unpaired_demo`.
 
 1. The owner clicks **Pair a phone** (in the Setup page's header, or under **How to pair** on the Approver's phone step), enters the approver's GitHub handle and the owner key. The key is used only in the browser to sign. It is never sent or stored.
 2. The page shows a 6-digit code (one use, 10 minutes) and a QR code for the phone page.
@@ -106,7 +113,7 @@ Pairing is on when the service has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE
 <tr><td colspan="2"><sub>Local run, test handle <code>@octocat</code>, a code that has long expired. <b>Forget this phone</b> removes the pairing from the phone.</sub></td></tr>
 </table>
 
-You can also mint a code from a terminal: `python ship-gate/scripts/mint_device_token.py <github-handle> --base <service URL>`, or `shipgate_connect.py --pair <handle>` (below). Treat the code like a password: whoever holds it speaks as that handle. Codes live in the server's memory, so a restart drops unused ones.
+You can also mint a code from a terminal, where `SHIPGATE_DEVICE_KEY` is set: `python ship-gate/scripts/mint_device_token.py <github-handle> --base <service URL>`, or `shipgate_connect.py --pair <handle>` (below). Treat the code like a password: whoever holds it speaks as that handle. Codes live in the server's memory, so a restart drops unused ones.
 
 ### Step 2. Connect the repo
 
@@ -125,7 +132,7 @@ python ship-gate/scripts/shipgate_connect.py --repo owner/name --service my-serv
 **By hand.** Add the step to your workflow (template: [ship-gate/examples/github-actions/ship-gate-release.yml](ship-gate/examples/github-actions/ship-gate-release.yml)):
 
 ```yaml
-- uses: ak9381/shipgate/ship-gate/gate-action@dcf529b1de9121500680d9abc04c2bc2d0bbf0ae
+- uses: ak9381/shipgate/ship-gate/gate-action@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853
   with:
     api-url: ${{ vars.SHIPGATE_API_URL }}
     hmac-secret: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
@@ -257,7 +264,7 @@ The Setup page (`/`) and the demo (`#/demo`) call three routes. None of them can
 | Route | What it does |
 | --- | --- |
 | `GET /api/v1/setup/status?principal=<handle>&repo=<owner/name>` | The three checks (phone, repo, CI), each with a state and a label, plus how many are connected. Unknown or a GitHub error is never green. |
-| `POST /api/v1/setup/phone-hello` | The paired phone page sends its device token. The server verifies it and records that handle as online. Always answers 200 with `ok` true or false. |
+| `POST /api/v1/setup/phone-hello` | The paired phone page sends its device token. The server verifies it and records that handle as online. Answers 200 with `ok` true or false (429 when rate limited). |
 | `POST /api/v1/setup/ci-ping` | Body `{repo}`, signed exactly like the gate webhook (`x-shipgate-signature`). Sent by `shipgate.py ping`. An unsigned call from outside gets 401. |
 
 The repo check reads public workflow files from GitHub only when the service has `SHIPGATE_SETUP_GITHUB=1`. Code: `ship-gate/backend/shipgate/setup_checks.py`.
@@ -332,9 +339,9 @@ flowchart LR
 
 - **Who decides:** the gate engine, in plain code. Gemini explains, asks and judges the reason; it has no tool that ships, and its route can only tighten the rules' route.
 - **What binds the yes:** the go is stored with the artefact's SHA-256. The deploy job hashes the bytes again and sends that digest; any change gets HTTP 409.
-- **Who moves traffic:** the pipeline's deploy and follow jobs, with Workload Identity Federation (no keys). Ship Gate itself holds no Cloud Run permission. The pipeline moves traffic; the gate decides.
-- **Who can speak:** only a paired phone (HMAC device token from a one-time pairing code) can answer or approve, and for a release only a CODEOWNERS approver of that service can say go. Stop and Pause stay open to anyone, so the gate can always be made safer.
-- **What is kept:** gate state in Firestore (survives a redeploy); every event in a hash chain, mirrored to Cloud Logging; Google's own Cloud Audit Logs record each Gemini call.
+- **Who moves traffic:** the pipeline's deploy and follow jobs (in Chai Shop they sign in with Workload Identity Federation, no keys; see that repo's `release.yml`). Ship Gate itself holds no Cloud Run permission. The pipeline moves traffic; the gate decides.
+- **Who can speak:** with pairing on, only a paired phone (HMAC device token from a one-time pairing code) can answer or approve a release from CI, and only a CODEOWNERS approver of that service can say go. The built-in demo release is the one exception: it can be answered from an unpaired laptop over HTTP, with no approver name, and the audit records `voice.unpaired_demo`. Stop and Pause stay open to anyone, so the gate can always be made safer.
+- **What is kept:** on the deployed service, gate state in Firestore (survives a redeploy; the default is memory); every event in a hash chain, mirrored to Cloud Logging; Google's own Cloud Audit Logs record each Gemini call.
 
 ---
 
@@ -350,6 +357,8 @@ Gemini Live has seven tools: `get_hold_reasons`, `submit_reason`, `say_go`, `hol
 
 Locally the default model is a stub: `SHIPGATE_LLM` defaults to `fake`, labelled `fake-LLM`. It is never presented as Gemini. Gemini runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. The Cloud Run service sets both.
 
+**Barge-in and Hinglish.** You can talk over Gemini Live: the relay passes the model's interrupt signal to the phone, which drops the rest of the reply (`live_relay.py`, audit event `live.interrupted`; `phone.js`). "ruk jao", "ruko" or "wait wait" is a barge-in that takes the safe route: it cancels a go or widen the ship tool has not run, and rolls back a rollout that is on a health alert (`engine.barge_in`). The Live prompt tells the model to speak English, Hindi or Hinglish and to switch when the person does, and "haan" or "chalao" counts as a go on a Live call (`live_relay.SYSTEM_INSTRUCTION`, `GO_WORDS`). No separate number is claimed for Hindi or Hinglish turns.
+
 ---
 
 ## The judges' three asks
@@ -364,10 +373,12 @@ The numbers above are from the recorded runs of 5 and 6 Dec 2026 (Chai Shop rele
 
 Live numbers reset on restart; the dated snapshot in `ship-gate/evidence/` keeps the recorded run's numbers (`GET /api/v1/evidence/snapshot`, labelled "Recorded snapshot" in the console), re-verifiable with `ship-gate/scripts/verify_snapshot.py`.
 
+The snapshot's older `latency_cohorts` block still carries the note "No live Gemini Live session has been run". That panel counts pipeline stage timings only, not Live turns; the Live numbers are under `voice_latency` in the same file.
+
 On other points from the feedback:
 
 * **OSV.dev and NVD.** Known flaws come from OSV.dev, read live. NVD data reaches Ship Gate only through what OSV aggregates. Ship Gate does not query NVD for each package.
-* **CODEOWNERS.** The pipeline sends the base branch's CODEOWNERS with each release, so a release cannot add its own author. With paired phones on, only a listed owner can say go or widen, and after two failed answers the gate escalates to a second owner (with only one owner listed, it stays held).
+* **CODEOWNERS.** The pipeline sends the base branch's CODEOWNERS with each release, so a release cannot add its own author. With paired phones on, only a listed owner can say go or widen on a CI release.
 * **ADK.** The seven tools are plain function declarations on the Gemini Live API. `google-adk` is an optional extra and is not installed in the deployed service. We do not claim an ADK agent.
 
 ---
@@ -392,7 +403,7 @@ On other points from the feedback:
 * Some rehearsal runs on 4 Dec 2026 used a laptop's synthetic voice as the approver.
 * On the console, `ship demo-payments` and `install <name>@<version>` read live npm and OSV.dev data. The other lines (`install lodahs`, `push config bot-features`, `push content sensor-rules`, `ship web-checkout`) are fixture replays with fictional data. The console labels them.
 * `demo-payments` is a fictional service. Cloud Deploy and Binary Authorization are stubs behind flags and call no Google API.
-* Locally the default model is a stub. `SHIPGATE_LLM` defaults to `fake`, labelled `fake-LLM`. It is never presented as Gemini. Gemini runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. The Cloud Run service sets both.
+* Locally the default model is a stub (see [How Gemini is used](#how-gemini-is-used)).
 
 ---
 
@@ -415,21 +426,20 @@ From CI, dependencies, vendored packages, config files, pages and workflow files
 
 * **State is in memory, on one instance.** By default a restart or a redeploy clears open gates and the live panels. With `SHIPGATE_STATE=firestore` gates, sessions and the audit chain are saved to Firestore and come back after a restart. It is still one instance. Entries already in Cloud Logging stay. A waiting job fails closed.
 * **No push notification.** The phone rings only while the app or the phone page is open.
-* **Voice is not identity.** Ship Gate does not recognise speakers. Identity comes from pairing: with `SHIPGATE_DEVICE_AUTH=1` each phone carries a signed token for one approver, every voice decision route and both voice sockets refuse an unpaired caller, and the token's name is checked against CODEOWNERS. Stop and pause stay open, since they only make a release safer.
-* **The demo link has no login unless pairing is on.** Without it, anyone with the link can open a gate and can also answer one. Rate limits and daily caps on paid Gemini calls apply. When a cap is hit the gate holds. Do not point a real pipeline at this link.
-* **Gemini Enterprise registration is a request shape only.** It has never been sent.
-* **ADK is optional and not installed.** NVD is reached only through OSV.
+* **Voice is not identity.** Ship Gate does not recognise speakers. Identity comes from pairing: with `SHIPGATE_DEVICE_AUTH=1` each phone carries a signed token for one approver, both voice sockets refuse an unpaired caller, and so does every voice decision route for a CI release, an install or a Cloud Deploy gate. The token's name is checked against CODEOWNERS. The built-in demo release takes an unpaired answer over HTTP (typed or browser speech); it has no approver name and is audited as `voice.unpaired_demo`. A paired phone does not attach itself to a demo release. Stop and pause stay open, since they only make a release safer.
+* **The demo link has no login.** Anyone with the link can open a demo release, answer it, and stop or pause any gate. With pairing off they can answer any gate. With pairing on, a release from CI can be answered only by a paired phone. Rate limits and daily caps on paid Gemini calls apply. When a cap is hit the gate holds. Do not point a real pipeline at this link.
+* **Gemini Enterprise, ADK and NVD:** see [The judges' three asks](#the-judges-three-asks).
 * **The Android app is a test build,** a native shell around the phone page. It is not a store release.
 * **One automatic path, fixture only.** A machine-generated config push that passes the shape check can enter the 10 percent ring with no call, and is audited. It is reachable only from a console fixture line. A release from CI always asks.
 * **Decision signals only tighten.** The server measures speech facts such as pauses and hedge words. A low certainty band adds one more question. Signals never approve and never label emotion.
 * **Small samples.** Every number carries its n.
-* There are no customers and no pricing. There is no licence file yet.
+* There are no customers and no pricing.
 
 ---
 
 ## Tests and eval
 
-**Tests.** 900 pass (`cd ship-gate/backend && uv run pytest`, run 4 Dec 2026).
+**Tests.** The backend test suite runs offline with the stub model: `cd ship-gate/backend && uv run pytest`.
 
 **Package eval, 51 of 51.** Real npm packages, read live from the npm registry and OSV.dev on 2 Dec 2026. Code graders, no model scoring. The tests replay the recordings offline. Scorecard: [ship-gate/eval/results/2026-12-02-live.md](ship-gate/eval/results/2026-12-02-live.md). Method and limits: [ship-gate/eval/README.md](ship-gate/eval/README.md). It is a sample of about 50 cases, not a benchmark. Detection of vulnerable and malicious versions depends on OSV.dev.
 
@@ -466,7 +476,7 @@ ship-gate/packages/web-console/   Console (Vite, React)
 ship-gate/packages/mobile-expo/   Android shell around the phone page
 ship-gate/packages/install-guard/ npm and npx shims that ask the gate before an install
 ship-gate/gate-action/            The one-step GitHub Action
-ship-gate/cli/                    The shipgate CLI (one Python file): release, install, ping
+ship-gate/cli/                    The shipgate CLI (one Python file): release, install, status, warm, ping, connect
 ship-gate/scripts/                shipgate_connect.py (connect a repo), mint_device_token.py, CI helpers
 ship-gate/examples/               CI templates: GitHub Actions, GitLab CI, Jenkins, any shell
 ship-gate/sandbox/                Package sandbox for the CI runner
@@ -484,4 +494,4 @@ HANDOVER.md                       Current state, known bugs, open decisions
 
 ## Licence
 
-There is no licence file yet.
+No licence is granted. All rights are reserved by the author. The repo is public so the hackathon judges can read it; you are welcome to read the code and try the live prototype. Ask before you reuse any of it. Third-party parts keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

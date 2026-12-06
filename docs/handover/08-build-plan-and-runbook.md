@@ -1,5 +1,7 @@
 # 8. Build plan and runbook
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
 Today is Wed 2 Dec 2026. The prototype and the 1 to 2 minute video are due Sun 6 Dec 2026, 11:59 PM IST (the time of day is an assumption, check the dashboard). That is about four days. Time estimates below are my guesses, not measured.
 
 Rule of order: the demo flow first, polish last. Each step ends with a check you can run. Do not start a step until the one above passes, except where marked parallel.

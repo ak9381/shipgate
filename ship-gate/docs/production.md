@@ -1,5 +1,7 @@
 # Production paths
 
+> Historical note, written on or before 2 Dec 2026, before the Cloud Run deploy and the first Gemini calls. It is kept as a record and is out of date. Current state: the top-level `README.md` and `SETUP.md`.
+
 These paths are in the tree and were not switched on. Nothing here was deployed, and no paid call was made.
 
 | Path | In this tree | What ran |
@@ -20,7 +22,7 @@ These paths are in the tree and were not switched on. Nothing here was deployed,
 ## What Akash switches on
 
 - A GCP project he names, Application Default Credentials, the Vertex API, and a service account. Set `SHIPGATE_GCP_PROJECT` and `SHIPGATE_GCP_REGION`. Do not put the project id in the repo.
-- `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1` before any Gemini call. Live also needs `SHIPGATE_LIVE=1`. Flash stays the default model. `SHIPGATE_MAX_CALLS` defaults to 8 and `SHIPGATE_MAX_TOKENS` defaults to 50000.
+- `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1` before any Gemini call. Live needs `SHIPGATE_LIVE=gemini`. Flash stays the default model. `SHIPGATE_MAX_CALLS` defaults to 8 and `SHIPGATE_MAX_TOKENS` defaults to 50000.
 - A Cloud Run deploy he runs himself: `deploy/cloud-run.sh` refuses without `--confirm`. Secrets are Secret Manager names, not values in the repo.
 - A GitHub repo, `SHIPGATE_API_URL` for the deployed HTTPS gate, and `SHIPGATE_CI_HMAC_SECRET` on that repo. Neither is set. The workflow files have not been run.
 - An EAS dev build on his iPhone and Android phone. The Listen button and the scripted harness stay for tests. A dev build is what can open the microphone. This tree did not record one.

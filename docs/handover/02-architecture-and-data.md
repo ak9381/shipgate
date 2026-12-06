@@ -1,5 +1,7 @@
 # 2. Architecture and data
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
 Two pages. Source of truth is the code under `ship-gate/backend/shipgate/`.
 
 ## Shape

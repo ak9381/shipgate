@@ -187,7 +187,7 @@ def flush(timeout: float = 10.0) -> None:
     for future in pending:
         try:
             future.result(timeout=timeout)
-        except Exception:
+        except Exception:  # noqa: BLE001 - flush is best effort; the write's own status is already recorded
             pass
     with _lock:
         _futures[:] = [item for item in _futures if not item.done()]

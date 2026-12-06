@@ -72,17 +72,18 @@ function stamp(value: unknown): string | null {
 
 const REPO_MISSING = "No Ship Gate workflow found. If the repo is private, use the CI test.";
 
-function part(raw: unknown, whenKey: string): Check {
+function part(raw: unknown, whenKey?: string): Check {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const state = STATES.includes(body.state as CheckState) ? (body.state as CheckState) : "unknown";
   const label = typeof body.label === "string" && body.label ? body.label : "could not check right now";
-  return { state, label, when: stamp(body[whenKey]) };
+  return { state, label, when: whenKey ? stamp(body[whenKey]) : null };
 }
 
 export function parseStatus(raw: unknown): SetupStatus {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const phone = part(body.phone, "last_seen");
-  const repo = part(body.repo, "last_checked");
+  /* The server sends no time for the repo check. */
+  const repo = part(body.repo);
   /* Plainer words for the repo check's "not found" answers. */
   if (repo.state === "missing") repo.label = REPO_MISSING;
   const ci = part(body.ci, "last_signed");

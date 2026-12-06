@@ -1,7 +1,8 @@
 """Blocking ship and widen tools.
 
 They re-read the artefact bytes and refuse when the digest differs from the
-spoken decision. ADK registration is attempted only for an enabled Gemini mode.
+spoken decision. ADK tool wrappers are built only when the optional google-adk package imports.
+No model client is constructed.
 """
 
 from __future__ import annotations

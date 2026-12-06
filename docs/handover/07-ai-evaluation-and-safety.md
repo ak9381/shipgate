@@ -1,5 +1,7 @@
 # 7. AI evaluation and safety
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
 What is tested today, what is not, and what to add before judging. 122 backend tests pass (`cd ship-gate/backend && uv run pytest`). There is no evaluation of any model output against a labelled set. Say that plainly if a judge asks.
 
 ## 7.1 Safety invariants and the tests that hold them

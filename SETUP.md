@@ -28,7 +28,7 @@ curl -s http://127.0.0.1:8741/api/v1/health
 
 Expected: `"ok": true`, `"llm": "fake"`, `"provider_label": "fake-LLM"`, `"live_gemini": false`. Interactive API docs are at `http://127.0.0.1:8741/docs`.
 
-To reach it from a phone on the same Wi-Fi, bind to `0.0.0.0` instead of `127.0.0.1`. Do that only on a network you trust: the API has no auth.
+To reach it from a phone on the same Wi-Fi, bind to `0.0.0.0` instead of `127.0.0.1`. Do that only on a network you trust: the API has no auth by default (pairing and the signing key are both off until set).
 
 ### Web console (port 8742)
 
@@ -38,7 +38,7 @@ npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:8742`. `npm ci` and `npm run build` were run on 2 Dec and passed. Vite proxies `/api`, `/healthz` and `/ws` to `http://127.0.0.1:8741`, so start the backend first. The proxy target is fixed in `vite.config.ts`. To point the console at another backend, change `target` there. Nothing reads an env var for it.
+Open `http://127.0.0.1:8742`. `npm ci` and `npm run build` were run on 2 Dec and passed. Vite proxies `/api`, `/healthz`, `/ws`, `/phone` and `/static` to `http://127.0.0.1:8741`, so start the backend first. The proxy target is fixed in `vite.config.ts`. To point the console at another backend, change `target` there. Nothing reads an env var for it.
 
 Build and lint: `npm run build` (runs `tsc -b`, then Vite) and `npm run lint`.
 
@@ -48,16 +48,9 @@ Build and lint: `npm run build` (runs `tsc -b`, then Vite) and `npm run lint`.
 cd ship-gate/packages/mobile-expo
 npm install
 npm run typecheck
-npx expo install react-dom react-native-web    # the web target needs these. They are NOT in package.json today
-EXPO_PUBLIC_SHIPGATE_API=http://127.0.0.1:8741 npx expo start --web
 ```
 
-`npm ci` and `npm run typecheck` were run on 2 Dec and passed. `expo start --web` was **not** run. It will fail until `react-dom` and `react-native-web` are installed (they are not in `package.json`). Those two installs would change `package.json` and the lockfile, so commit them if you keep the web target.
-
-- The default API is `http://127.0.0.1:8741`. On a real phone use your laptop's LAN address. On the Android emulator the laptop is `10.0.2.2`.
-- `EXPO_PUBLIC_SHIPGATE_HARNESS=1` adds a "Test harness line" button that plays scripted lines (Hinglish go, hold, swap, allow once, barge-in, a why).
-- **Voice caveat.** The app calls browser `SpeechRecognition` and `speechSynthesis`. Chrome has them, so the web target should work once the two packages above are added (untested). They do not exist in React Native on Android. The Android build cannot listen or speak until native speech modules are added. See `HANDOVER.md` and doc 08.
-- Android preview APK (needs an Expo login, not run yet): `npx eas-cli build --profile preview --platform android`. The `preview` profile in `eas.json` builds an APK with internal distribution.
+The app is a native Android shell around the phone page at `<base>/phone`. `EXPO_PUBLIC_SHIPGATE_URL` sets the service origin at build time (default: the Cloud Run URL). Build, install and limits: `ship-gate/packages/mobile-expo/README.md`. The older scripted prototype is kept in `legacy/` and is not the app.
 
 ### Install-gate shims
 
@@ -67,7 +60,7 @@ EXPO_PUBLIC_SHIPGATE_API=http://127.0.0.1:8741 npx expo start --web
 
 ```bash
 cd ship-gate/backend
-uv run pytest          # 900 passed on 4 Dec, about 30 seconds
+uv run pytest          # the backend test suite, offline, stub model
 ```
 
 Other scripts (from `ship-gate/`, with the backend not already on port 8766):
@@ -88,7 +81,7 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | Name | Default | What it does |
 | --- | --- | --- |
 | `SHIPGATE_LLM` | `fake` | `fake` or `gemini`. Anything else fails closed. |
-| `SHIPGATE_DEVICE_AUTH` | off | `1` makes voice routes and sockets need a paired phone and turns on the CODEOWNERS approver check. See docs/CONNECT.md. |
+| `SHIPGATE_DEVICE_AUTH` | off | `1` makes voice routes and sockets need a paired phone and turns on the CODEOWNERS approver check. One exception: a built-in demo release (`ship <demo line>` from the console) can be answered unpaired over HTTP, with no approver, audited as `voice.unpaired_demo`; the voice sockets still refuse it. Pairing failures lock out per client address (the one Cloud Run sees), with a global cap. See docs/CONNECT.md. |
 | `SHIPGATE_DEVICE_KEY` | unset | HMAC key for phone tokens, at least 32 bytes. Secret. With pairing on and no key, every call is refused. |
 | `SHIPGATE_ALLOW_PAID_CALLS` | unset | Must be `1` for any Gemini call. With `SHIPGATE_LLM=gemini` and this unset, the gate fails closed and says `gemini-disabled`. |
 | `SHIPGATE_REVIEWER` | unset (fake reviewer) | `gemini` switches the reviewer to Vertex. Needs paid calls, a project and a region, else it asks a follow-up and calls nothing. |
@@ -98,14 +91,14 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | `SHIPGATE_MAX_CALLS` | `8` | Paid text calls per process per UTC day, shared by the investigator and the Gemini reviewer. Over the cap the gate holds. The deployed service sets 200. |
 | `SHIPGATE_MAX_TOKENS` | `50000` | Text tokens per process per UTC day, same coverage. |
 | `SHIPGATE_LIVE` | unset (off) | `gemini` turns on the Gemini Live relay at `/ws/live/{session_id}`. Also needs `SHIPGATE_ALLOW_PAID_CALLS=1`. Independent of `SHIPGATE_LLM`. Uses Vertex with `SHIPGATE_GCP_PROJECT` and `SHIPGATE_GCP_REGION` and Application Default Credentials (falls back to `GEMINI_API_KEY` only if no project is set). |
-| `SHIPGATE_LIVE_MODEL` | `gemini-3.8-live` | Live model id. Not yet confirmed by a real call from this code. |
+| `SHIPGATE_LIVE_MODEL` | `gemini-3.8-live` | Live model id. In use on the deployed service since 4 Dec 2026. |
 | `SHIPGATE_LIVE_VOICE` | `Despina` | Prebuilt voice name. `none` leaves it to the model. |
 | `SHIPGATE_LIVE_LANGUAGE` | `en-IN` | Speech language code. `none` leaves it to the model. |
 | `SHIPGATE_LIVE_MAX_SECONDS` | `180` | Each Live session closes after this many seconds. The gate stays as it was. |
 | `SHIPGATE_LIVE_MAX_SESSIONS` | `20` | Live sessions allowed per process (counted from process start, not concurrent). Then the socket refuses. |
 | `SHIPGATE_LIVE_MAX_SECONDS_DAY` | `1800` | Gemini Live seconds allowed per UTC day across all sessions. When spent, the relay refuses with code cap and the phone falls back to browser speech. |
 | `SHIPGATE_DEMO_KEY` | unset | Owner key for recordings. Requests with header `X-Shipgate-Demo-Key` skip the per address limits (global caps still apply) and may flip the demo fixture. Never logged. Set it from Secret Manager. |
-| `SHIPGATE_RL_*` | see `shipgate/limits.py` | Per address limits: mutate 6 a minute and 60 a day, gate 20 and 300, voice 30 and 600, live 3 per 10 minutes and 20 a day. GET routes are never limited. |
+| `SHIPGATE_RL_*` | see `shipgate/limits.py` | Per address limits: mutate 6 a minute and 60 a day, gate 20 and 300, voice 30 and 600, sandbox 120 and 3,000, setup 30 and 1,000, live 3 per 10 minutes and 20 a day. GET routes are not limited, except `GET /api/v1/setup/status` (setup bucket). |
 | `SHIPGATE_RL_LIVE_PER_10MIN`, `SHIPGATE_RL_LIVE_PER_DAY` | `3`, `20` | Live sessions per address. A browser websocket cannot send the demo key, so raise these for a recording day, with `SHIPGATE_LIVE_MAX_SESSIONS` (per process) and `SHIPGATE_LIVE_MAX_SECONDS` (per call). Estimate the spend first and put them back afterwards. |
 
 **Behaviour**
@@ -134,6 +127,10 @@ Defaults are read on each call, so tests can change them. Source: `backend/shipg
 | `SHIPGATE_STATE` | `memory` | `firestore` writes gates, sessions, audit events and replays to Firestore in the background and reads them back at startup, so open gates survive a restart or redeploy. Needs the `state` extra (in the Docker image), the Firestore API, a Native mode database and the Cloud Datastore User role. Still one instance. Write failures are logged and shown in `/api/v1/health` (`state_failed`); they never block a request. Any other value, or a Firestore that cannot be read at startup, runs memory-only and health shows `state_backend: memory` with `state_error`. |
 | `SHIPGATE_STATE_PREFIX` | `shipgate` | Prefix for the Firestore collection names (`<prefix>_gates`, `<prefix>_events` and so on), so test and staging data do not mix. `SHIPGATE_STATE_DATABASE` picks the database (default `(default)`); the project comes from `GOOGLE_CLOUD_PROJECT` or the client default. |
 | `SHIPGATE_ALLOW_FIXTURE_MUTATION` | unset | `1` enables the one-bit-flip demo route. Leave off in any shared deploy. |
+| `SHIPGATE_SETUP_GITHUB` | unset (off) | `1` lets the Setup page's repo check read public workflow files from `api.github.com` and `raw.githubusercontent.com`. Off: the check says "repo check is off on this server". |
+| `SHIPGATE_TEAM_KEYS` | unset | JSON `{"team-id": "key"}` of per-team signing keys. Secret. See docs/CONNECT.md. |
+| `SHIPGATE_WIDEN_NEEDS_FLEET` | unset (off) | `1` refuses widen on a CI gate until a deploy job has reported what the revisions serve. |
+| `SHIPGATE_READBACK` | unset (off) | `1` turns on the last-four read-back route after a go. Extra proof only. |
 
 **Google integrations (all off, all stubbed)**
 
@@ -233,7 +230,7 @@ gcloud run services update ship-gate --region=us-central1 --max-instances=1 \
 - Check `GET /api/v1/health`: `live_enabled` is true; `live_gemini` and `live_provider_label: gemini-live` turn on only after a session got real audio or a transcript back.
 - Spend: the caps limit sessions and seconds, not rupees. Watch Billing. `GET /api/v1/cost` shows Live tokens by modality from `usage_metadata`.
 - Roll back: `--update-env-vars=SHIPGATE_LIVE=off`.
-- How a spoken go is checked in Live (since 4 Dec 2026). The model's `say_go` call must name the first 4 build characters, and the person's own transcript must hold them too. The transcript is lowercased, number words (zero to nine) become digits, letter names (`ay`/`a`, `bee`, `see`, `dee`, `ee`/`e`, `eff`) become letters, and everything else is dropped. The go counts when at least 3 of the first 4 characters appear in that order. One may be missing because real transcripts drop characters: "Go 5.84" was heard for "five B eight four", and "Go eees." for "E E E F". Otherwise the gate answers "say go and the first four characters of the build again". This is a loose check. It stops a model that fills in the prefix on a bare "go" or "haan". It does not prove the person read all four characters. "ship", "karo" and "kar do" are no longer go words, so "just ship it" is not a go. In browser speech and typed mode the page sends the full digest with the go, so there the go is bound to the build the phone shows, not to characters the person said.
+- How a spoken go is checked in Live. By default the person says "go" after the reviewer passes, and the server binds it to the announced digest. With `SHIPGATE_SPOKEN_BUILD=1` (stricter mode, off by default) the model's `say_go` call must also name the first 4 build characters, and the person's own transcript must hold them too. The transcript is lowercased, number words (zero to nine) become digits, letter names (`ay`/`a`, `bee`, `see`, `dee`, `ee`/`e`, `eff`) become letters, and everything else is dropped. The go counts when at least 3 of the first 4 characters appear in that order. One may be missing because real transcripts drop characters: "Go 5.84" was heard for "five B eight four", and "Go eees." for "E E E F". Otherwise the gate answers "say go and the first four characters of the build again". This is a loose check. It stops a model that fills in the prefix on a bare "go" or "haan". It does not prove the person read all four characters. "ship", "karo" and "kar do" are no longer go words, so "just ship it" is not a go. In browser speech and typed mode the page sends the full digest with the go, so there the go is bound to the build the phone shows, not to characters the person said.
 
 ### Cloud Logging audit sink (judge ask 2)
 
@@ -278,7 +275,7 @@ Local dry run against a local API: `SHIPGATE_API_URL=http://127.0.0.1:8741 pytho
 - No new setup: it uses the same `SHIPGATE_API_URL` variable and `SHIPGATE_CI_HMAC_SECRET` secret. Linux needs `strace` (the action installs it) and a network namespace (`unshare -rn`, or `sudo -n unshare -n` on runners that block unprivileged user namespaces).
 - Local run on a Mac (uses `sandbox-exec` plus a Node hook): `cd ship-gate/sandbox && python3 sandbox.py --add esbuild@0.28.2`. Run it from a normal terminal.
 - Demo replay without a runner: release line `ship demo-sandbox`, labelled `REPLAY · recorded sandbox run` (a recorded macOS run against a fictional bad package).
-- The Linux path is unverified until the first Actions run.
+- The Linux path runs in the Chai Shop pipeline (public runs, 4 to 6 Dec 2026).
 
 ## 6. Run the demo from scratch
 
@@ -303,7 +300,7 @@ cd ship-gate/packages/web-console && npm install && npm run dev      # then open
 7. For the bit-flip proof, call `POST /api/v1/gates/{gate_id}/fixture/flip-artefact-bit` after the go and before ship (needs `SHIPGATE_ALLOW_FIXTURE_MUTATION=1`). The ship call returns 409 `artefact hash changed` and the gate becomes `rejected`.
 8. Look at the console: latency panel (n goes from 0 to 1 after a completed run), the Proof view (audit chain, and Cloud Logging entry ids when the sink is on), and the Judges’ asks view (cost model labelled ASSUMPTION until a measured run exists).
 
-A scripted run of steps 1 to 7 against the in-process app (FastAPI test client, fake model) was checked on 2 Dec: go before review refused, vague answer refused, the full-id answer passed, go bound, ship accepted (200, `rolling_out`), and with a flipped bit the ship call returned 409. On Cloud Run, the Gemini text investigation, the Cloud Logging sink and the live npm and OSV lookups were verified by 3 Dec. Not yet run there: a Gemini Live voice session with a person, and the GitHub Actions release workflow.
+A scripted run of steps 1 to 7 against the in-process app (FastAPI test client, fake model) was checked on 2 Dec: go before review refused, vague answer refused, the full-id answer passed, go bound, ship accepted (200, `rolling_out`), and with a flipped bit the ship call returned 409. On Cloud Run, the Gemini text investigation, the Cloud Logging sink and the live npm and OSV lookups were verified by 3 Dec. Both were run later: spoken Gemini Live sessions on 4 Dec 2026, and GitHub Actions releases from Chai Shop on 4 to 6 Dec 2026 (public runs).
 
 ### Model locations (checked 2 Dec 2026 in the Gemini Enterprise Agent Platform model docs)
 
@@ -312,7 +309,7 @@ A scripted run of steps 1 to 7 against the in-process app (FastAPI test client, 
 
 ### Speed settings (measured on Cloud Run, 3 Dec 2026)
 
-The live service runs with `SHIPGATE_GEMINI_LOCATION=us`. Same model, same code, measured from a laptop against the service (fake data path off, live npm on):
+The live service runs with `SHIPGATE_GEMINI_LOCATION=us`. Same model, same code, measured from a laptop against the service (fake data path off, live npm on). These are the owner's timings from 3 Dec 2026, taken by hand; the raw logs are not in the repo. The recorded numbers with their n are in `ship-gate/evidence/`.
 
 | | `global` | `us` |
 | --- | --- | --- |

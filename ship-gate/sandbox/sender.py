@@ -44,7 +44,7 @@ def harden() -> None:
 
         libc = ctypes.CDLL(None, use_errno=True)
         libc.prctl(4, 0, 0, 0, 0)  # PR_SET_DUMPABLE = 4
-    except Exception:
+    except Exception:  # noqa: BLE001 - non-dumpable is extra hardening; the sender still works without it
         pass
 
 

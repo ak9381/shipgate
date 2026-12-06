@@ -328,7 +328,7 @@ def apply_reason_signals(gate, session, text: str, result: dict) -> dict:
         asked = False
         try:
             asked = _asked(gate.id, session.id)
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - already failing closed to one more question
             pass
         cert = {"band": "unknown", "rule": RULE, "error": "signals failed; fail closed to one more question", "hedges": [], "certainty": []}
     out["certainty"] = {"band": cert["band"], "rule": RULE, "inputs": cert.get("inputs"), "hedges": cert.get("hedges", []), "certainty": cert.get("certainty", [])}

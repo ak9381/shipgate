@@ -1,7 +1,6 @@
 """The model may tighten a route. It cannot loosen one below the policy floor.
 
-Model Armor settings in the Gemini Enterprise console do not cover an ADK agent.
-The guard that applies here runs in this process.
+No outside guard is relied on. The guard that applies here runs in this process.
 """
 
 from __future__ import annotations

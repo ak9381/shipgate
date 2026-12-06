@@ -1,5 +1,7 @@
 # 6. API and data contracts
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
 Taken from the FastAPI app (`ship-gate/backend/shipgate/main.py`) at `de46ddf`. The live schema is `GET /openapi.json` on the deployed service, or locally `uv run python -c "from shipgate.main import app; import json; print(json.dumps(app.openapi()))"`. The deployed revision (`adee225`) is one commit behind. If the two differ, the code in `main` wins.
 
 Base path `/api/v1`. JSON in, JSON out. No auth, CORS `*`. The one exception is the CI webhook. Fail closed means: on any error the answer is a refusal, never a pass.

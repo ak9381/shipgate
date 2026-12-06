@@ -1,5 +1,7 @@
 # Demo script
 
+> Historical note, written on or before 2 Dec 2026, before the Cloud Run deploy and the first Gemini calls. It is kept as a record and is out of date. Current state: the top-level `README.md` and `SETUP.md`.
+
 Two minutes. This script is the words. It does not open a microphone and it does not call Gemini. The model on this tree is fake-LLM.
 
 ## 0:00 Talk

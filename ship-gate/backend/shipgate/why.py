@@ -1,6 +1,6 @@
-"""Plain-language why for each check. A live model rephrases only when paid calls are on.
+"""Plain-language why for each check. Template text only: no model rephrases it.
 
-This process does not call the model. The template is what the phone and the console speak.
+The template is what the phone and the console speak.
 """
 
 from __future__ import annotations

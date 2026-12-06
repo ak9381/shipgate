@@ -1,3 +1,4 @@
+// Legacy: used only by legacy/ScriptedPrototype.tsx, not by the app. The app is the web-view shell in App.tsx.
 export function liveStatus(): { active: boolean; label: string } {
   return {
     active: false,

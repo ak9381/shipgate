@@ -1,5 +1,7 @@
 /* A small QR encoder: byte mode, error correction M, versions 1 to 10 (up to 213 bytes).
-   No dependency. Follows the public QR Code Model 2 layout (after Project Nayuki's reference). */
+   No dependency. A cut-down port of parts of Project Nayuki's QR Code generator library
+   (https://www.nayuki.io/page/qr-code-generator-library). Copyright (c) Project Nayuki. MIT License:
+   the full notice is in THIRD_PARTY_NOTICES.md at the repo root. */
 
 const ECC_PER_BLOCK = [-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
 const BLOCKS = [-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];

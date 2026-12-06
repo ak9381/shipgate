@@ -1,13 +1,8 @@
-"""Local audit sink. The Google product slot stays empty.
+"""Local audit sink and the shapes of Google governance calls that are not sent.
 
-Deep Research is research only. It does not choose the product.
-SLOT: ONE GOOGLE PRODUCT (not chosen).
-Product: ______.
-What it does for Ship Gate: ______.
-Works without GCP? yes/no.
-Works without paid calls? yes/no.
-Files to touch: governance.py (+ ______).
-Test with a fake client only. If it needs GCP, the code stays behind a flag, off, until Akash redeems credits.
+The local JSONL sink is the default. The Binary Authorization attestation, the Cloud Logging and BigQuery
+records here are request shapes behind flags; no Google API is called from this module. The Cloud Logging
+sink that is live is audit_sink.py.
 """
 
 from __future__ import annotations
@@ -16,7 +11,7 @@ import json
 import os
 from typing import Protocol
 
-NOT_CHOSEN = "ONE Google product is not chosen. Deep Research does not choose it."
+NOT_CHOSEN = "No Google governance product is wired in. This is a local record."
 
 
 class NotConfigured(RuntimeError):

@@ -1,24 +1,24 @@
 # Ship Gate handover
 
-Written 2 Dec 2026 (Asia/Calcutta) so the owner can carry on with no other context. Last updated 4 Dec 2026. Everything here was read from the code, the tests, the live health endpoint and the public Chai Shop runs. Where something is unknown it says so.
+Written 2 Dec 2026 (Asia/Calcutta) so the owner can carry on with no other context. Last updated 6 Dec 2026. Everything here was read from the code, the tests, the live health endpoint and the public Chai Shop runs. Where something is unknown it says so.
 
 Start here, then read `SETUP.md` (run and deploy) and `docs/handover/ALL.md` (the eight design docs in one file).
 
 ## What Ship Gate is
 
-Ship Gate is a voice gate for installs and releases. You say "ship demo-payments". It runs a checklist, holds the change, and pages a phone that speaks why. You say why you need it. A reviewer agent checks that answer. Only then does a spoken "go" count, and that go is bound to the build digest. Pause, stop, silence or a changed hash all keep it held or roll it back. Every step lands in a hash-chained audit log. No release or install auto-passes.
+Ship Gate is a voice gate for installs and releases. You say "ship demo-payments". It runs a checklist, holds the change, and pages a phone that speaks why. You say why you need it. A reviewer agent checks that answer. Only then does a spoken "go" count, and that go is bound to the build digest. Pause, stop, silence or a changed hash all keep it held or roll it back. Every step lands in a hash-chained audit log. No release or install from CI auto-passes. One fixture-only config push can enter the 10 percent ring with no call, and is audited (README, Limits).
 
 Event: Build with Google Gemini (Hack2skill), problem statement 04, Real-World Voice AI. Team Ship Gate, solo. **Prototype and a 1 to 2 minute demo video are due Sun 6 Dec 2026, 11:59 PM IST.** See `HACKATHON-RULES.md`.
 
-## Current state (4 Dec 2026, 23:30 IST)
+## Current state (4 Dec 2026, 23:30 IST, with 6 Dec updates)
 
-- Public repo: `ak9381/shipgate` on GitHub, branch `main`. No licence file, on purpose (see open decisions).
-- Last code commit: see `git log -1` on main (4 Dec night: pairing, CODEOWNERS on the live path, Firestore state, UI copy pass, Fable review fixes).
-- Tests: **900 passed, 1 skipped** (`cd ship-gate/backend && uv run pytest`, about 30 seconds), run on 4 Dec.
+- Public repo: `ak9381/shipgate` on GitHub, branch `main`. No licence file, on purpose: all rights reserved (see open decisions).
+- Last code commit: see `git log -1` on main (4 Dec night: pairing, CODEOWNERS on the live path, Firestore state, UI copy pass, independent review fixes).
+- Tests: the backend test suite (`cd ship-gate/backend && uv run pytest`, offline, stub model). Run it for the current count.
 - Deployed on Cloud Run: service `ship-gate`, project `ship-gate`, region `us-central1`, unauthenticated at the edge. Live flags: `SHIPGATE_DEVICE_AUTH=1` (key in Secret Manager `shipgate-device-key`; the owner phone is paired as `ak9381`), `SHIPGATE_STATE=firestore`, max instances 1. URL: https://ship-gate-387831123481.us-central1.run.app. One URL serves the API, the console at `/` and the phone page at `/phone`. Health is `/api/v1/health`.
 - The service runs `SHIPGATE_LLM=gemini` with the Gemini reviewer and the Live relay on. Health on 4 Dec: `llm: gemini`, `reviewer_label: gemini-reviewer`, `live_enabled: true`, `live_model: gemini-3.8-live`, `advisory_mode: live`, `registry_live: true`.
 - On 4 Dec at 16:10 IST the running revision answered 404 on `GET /api/v1/gates/{id}/summary`, so it was behind `main` (that route came in `67f63d9`). Redeploy `main` to serve the call summary.
-- The live demo product is Chai Shop, public repo `ak9381/chai-shop`, deployed to Cloud Run. Its workflow `.github/workflows/release.yml` has one Ship Gate step (the action pinned at `dcf529b`), a Linux sandbox on the runner, a real 10 percent canary, a follow job that widens by voice, and a checkout probe that sends signed health reports. Public runs on 4 Dec: https://github.com/ak9381/chai-shop/actions.
+- The live demo product is Chai Shop, public repo `ak9381/chai-shop`, deployed to Cloud Run. Its workflow `.github/workflows/release.yml` has one Ship Gate step (the action pinned at `c4d22e2`), a Linux sandbox on the runner, a real 10 percent canary, a follow job that widens by voice, and a checkout probe that sends signed health reports. Public runs on 4 Dec: https://github.com/ak9381/chai-shop/actions.
 
 How approving works now:
 
@@ -37,16 +37,16 @@ Verified:
 - Cloud Logging audit sink: hash-chained entries written to log `shipgate-audit` (3 Dec).
 - Live npm registry and OSV.dev lookups (2 Dec and 4 Dec health).
 - Package eval: 51 of 51 on real npm packages. Live run on 2 Dec (`ship-gate/eval/results/2026-12-02-live.md`); the tests replay the recordings offline.
+- Recorded latency and cost numbers are saved in `ship-gate/evidence/snapshot-2026-12-06.json` (re-check with `scripts/verify_snapshot.py`).
+- Demo video: https://youtu.be/DkFJewOEcpc (linked in the README).
 
 Not yet done, or not checked from the repo:
 
-- Recorded latency and cost numbers. The live panels used to read n = 0 after every restart; with Firestore state on they now survive a redeploy. On 4 Dec at 16:10 IST `/api/v1/latency/decisions` read n = 0. Save the JSON of the panels right after the recorded runs.
 - Google Cloud Audit Logs (Data Access) for Vertex AI are switched on in the project, per the owner. Nothing in this repo shows it. Take the Logs Explorer screenshot before quoting it.
-- The demo video. The README has a TODO line for the link.
 
 Limits that still hold: one instance only (Firestore keeps state across restarts, but two instances would overwrite each other), no push notification (the page or app must be open), Gemini Enterprise registration is a request shape only, `google-adk` is optional and not installed in the image, NVD is reached only through OSV. Phone pairing (signed tokens, CODEOWNERS on the live path) is on in the deployed service.
 
-The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the stubbed table and known bugs 2, 9 and 11 were corrected. Known bugs 6, 7, 8, 10, 12, 14 and 15 were not rechecked against today's code: read the code before you rely on them. Bug 3 (state in memory) is fixed live by Firestore state. Bug 5 is narrowed: voice decisions need a paired phone, but anyone with the URL can still open a demo gate, stop or pause. The phone is the web page at `/phone`, with an Android shell around it.
+The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the stubbed table and known bugs 2, 9 and 11 were corrected. Known bugs 6, 7, 8, 10, 12, 14 and 15 were not rechecked against today's code: read the code before you rely on them. Bug 3 (state in memory) is fixed live by Firestore state. Bug 5 is narrowed: voice decisions on CI, install and Cloud Deploy gates need a paired phone, but anyone with the URL can still open a demo gate, answer it over HTTP (audited as `voice.unpaired_demo`), and stop or pause any gate. The phone is the web page at `/phone`, with an Android shell around it.
 
 ## What works (real code, tested)
 
@@ -67,14 +67,14 @@ The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the
 | --- | --- |
 | Model | `SHIPGATE_LLM=fake` by default, locally. The fake is a deterministic function. It is not Gemini, and it is labelled `fake-LLM`. The Cloud Run service runs `gemini-3.8-flash` on Vertex AI. |
 | Reviewer | The local default reviewer is a deterministic fake, labelled "fake-reviewer. Not Gemini." The Cloud Run service runs the Gemini reviewer (`reviewer_label: gemini-reviewer`). |
-| Latency panel | Reads the audit log, in two groups: Gemini's reply, and turns that wait for a check. It is in memory, so it shows **n = 0** after a restart. No number is frozen in the repo yet. |
+| Latency panel | Reads the audit log, in two groups: Gemini's reply, and turns that wait for a check. It is in memory, so it shows **n = 0** after a restart. The recorded numbers are frozen in `ship-gate/evidence/`. |
 | Cost meter | Counts tokens per decision. `ship-gate/config/prices.json` holds list prices read on 2 Dec 2026, with the source inside. `/api/v1/cost` is in memory and empties on a restart. The team volumes in `docs/unit-economics.md` are ASSUMPTION. Re-check prices before you quote them. |
 | Governance | The hash chain is written to Cloud Logging, log `shipgate-audit`. `/api/v1/governance/enterprise` says `Gemini Enterprise-ready`, `integrated: false`. No Gemini Enterprise call has ever been made. |
 | Cloud Deploy, Binary Authorization, push | Behind flags (`SHIPGATE_CLOUD_DEPLOY`, `SHIPGATE_BINAUTHZ`, `SHIPGATE_PUSH`). The "live" branches only return `live-not-called`, or raise. No Google API is called. The default is a fake client. |
 | `SHIPGATE_PIPELINE=live` | `services.pipeline_state` raises. Only the fixture works. |
 | Workflows | The live pipeline is in `ak9381/chai-shop` and has run. The workflows in this repo's `.github/workflows/` are older examples and are not the live path. |
 | Phone voice | The phone is the web page at `/phone`, in Chrome or inside the Android shell (`ship-gate/packages/mobile-expo`, a test build). With Live on it streams audio to Gemini Live. When a cap is hit it falls back to browser speech, labelled as not Gemini. No push notification: the page or app must be open. |
-| Gemini Live relay | `/ws/live/{id}` is on in the Cloud Run service (`gemini-3.8-live`). Seven tools, no ship tool. Off locally unless `SHIPGATE_LLM=gemini`, `SHIPGATE_ALLOW_PAID_CALLS=1` and `SHIPGATE_LIVE=1`. |
+| Gemini Live relay | `/ws/live/{id}` is on in the Cloud Run service (`gemini-3.8-live`). Seven tools, no ship tool. Off locally unless `SHIPGATE_LIVE=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1` (independent of `SHIPGATE_LLM`). |
 | Identity | `SHIPGATE_IDENTITY=off` by default. IAP is header-shape only. Voice is not identity. |
 
 ## Known bugs and gaps
@@ -83,7 +83,7 @@ The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the
 2. **The live revision can lag `main`.** On 4 Dec it did not yet serve `/api/v1/gates/{id}/summary`. Redeploy to fix it (command in SETUP.md). A redeploy clears gates.
 3. **State is in memory.** Gates, sessions and the audit chain live in the process. Cloud Run with max 2 instances can send one request to an instance that never saw the gate (404), and a cold start loses everything. For the demo, deploy with `--max-instances=1`. The audit file lives on the container disk and is lost on restart.
 4. **Silence timer on Cloud Run.** The 8 second silence watcher is a background thread. Cloud Run throttles CPU between requests by default, so the timer may fire late. Not tested on Cloud Run. Use the explicit `POST /api/v1/voice/{id}/silence` in the demo, or deploy with CPU always allocated (it costs more).
-5. **The API has no auth.** CORS is `*`. `--allow-unauthenticated` means anyone with the URL can open gates, stop or pause them, and speak to a session. Only the CI webhook is HMAC-protected, and only when `SHIPGATE_CI_HMAC_SECRET` is set. Fine for a throwaway demo URL. Not fine as a product.
+5. **The API has no auth.** CORS is `*`. `--allow-unauthenticated` means anyone with the URL can open gates, stop or pause them, and speak to a session. Only the CI webhook is HMAC-protected, and only when `SHIPGATE_CI_HMAC_SECRET` is set. Fine for a throwaway demo URL. Not fine as a product. Narrowed since: see the note above the "What works" section. Sandbox reports, health reports, fleet reports and the setup ping are signed like the webhook.
 6. **Real Gemini errors are not handled.** `engine._finish` only catches `PaidCallsDisabled`. A timeout, a 403 or a quota error from `generate_content` bubbles up as HTTP 500 on `/api/v1/talk`. Nothing releases, but the demo would show an error. The Gemini reviewer (`reviewer._dial_vertex_review`) has the same gap and no timeout.
 7. **The Gemini reviewer is blind to the call cap and cost meter.** `SHIPGATE_MAX_CALLS` and `SHIPGATE_MAX_TOKENS` only cover `llm.call_gemini`. The reviewer builds its own client. Fix that before switching it on under a spend cap.
 8. **The fake reviewer wants literal rule ids.** For a risky gate it only passes when the spoken reason contains every risky rule id (for `demo-payments`: `preinstall-1`, `-2`, `-3`, `-4`, `-14`, `-17`, `-9`), the package name, and the word "risk". That is how the tests pass it. A person talking naturally will not. The real Gemini reviewer is meant to replace this, and its prompt is three lines.
@@ -119,12 +119,12 @@ The sections below were first written on 2 Dec at commit `de46ddf`. On 4 Dec the
 ## Branches and the last good commit
 
 - Branch: `main` only. No other branches.
-- Last good code commit: the head of main on 4 Dec night, 900 tests passing.
+- Last good code commit: the head of main. Run the backend test suite to confirm it passes.
 - Rules: no force-push, no amend, no rebase, no squash. History is public. Add commits.
 
 ## What to do next
 
-Record the demo runs, save the latency and cost JSON right after them, fill the `[M]` numbers and the video link in `README.md`, then submit. The deadline is two days away. `docs/handover/08-build-plan-and-runbook.md` has the older build order.
+Submitted on 6 Dec 2026. Next: keep the repo and the live prototype accurate. `docs/handover/08-build-plan-and-runbook.md` has the older build order.
 
 ## The handover docs
 

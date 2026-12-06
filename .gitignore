@@ -9,3 +9,5 @@ dist/
 *.egg-info/
 ship-gate/backend/.shipgate-audit/
 ship-gate/demo-service-release/
+.env
+.env.*

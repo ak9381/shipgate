@@ -1,3 +1,4 @@
+// Legacy: used only by legacy/ScriptedPrototype.tsx, not by the app. The app is the web-view shell in App.tsx.
 /** Labeled harness lines. Not a microphone, and not a live session. */
 
 export const SCRIPTED = [

@@ -15,6 +15,8 @@ What it does, in order. Every check runs before any change, so a failed check ch
   3. Checks the signing key matches the server: it sends a signed, empty probe to the CI webhook.
      The server checks the signature before it reads the body, so 400 ("bad webhook") means the key
      matched and no gate was opened; 401 means the server holds a different key (or none).
+     (A local gate with no secret set accepts any signature, so this check means something only
+     against a deployed gate.)
   4. Opens a pull request on a new branch (default shipgate/connect) that adds
      .github/workflows/ship-gate-release.yml from ship-gate/examples/github-actions/, with the gate
      action pinned to a full commit SHA. It never pushes to the default branch.
@@ -56,7 +58,7 @@ HERE = Path(__file__).resolve().parent
 SHIP_GATE = HERE.parent
 TEMPLATE = SHIP_GATE / "examples" / "github-actions" / "ship-gate-release.yml"
 WORKFLOW_PATH = ".github/workflows/ship-gate-release.yml"
-# The gate action commit the Chai Shop test repo pins and releases through today.
+# The gate action commit this script pins by default (Chai Shop pins the same one). Override with --action-sha.
 ACTION_SHA = "c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853"
 CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 

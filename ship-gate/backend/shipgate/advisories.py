@@ -1,7 +1,11 @@
-"""OSV, NVD 2.0, GHSA, and the local JDK advisory.
+"""OSV.dev lookups (GHSA ids arrive as OSV aliases) and one local JDK advisory record.
 
-CVE-2026-114938 is High, CVSS 8.1, sourced from NVD, OpenJDK, and CERT-EU.
+CVE-2026-114938 is High, CVSS 8.1, from NVD, OpenJDK and CERT-EU. Sources:
+  https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2026-114938
+  https://cert.europa.eu/publications/security-advisories/2026-021/
+  https://openjdk.org/groups/vulnerability/advisories/2026-11-17
 It was not in OSV.dev as of 19 Nov 2026. This module never labels it critical.
+The gate reads advisories from OSV.dev only; nvd_note below is not called by any route.
 """
 
 from __future__ import annotations
@@ -261,6 +265,7 @@ def jdk_findings(dockerfile: str | None, manifest: dict | None) -> list[Finding]
     ]
 
 
+# Not called by any route. Kept as the shape of an NVD lookup; the gate reads advisories from OSV.dev only.
 def nvd_note() -> dict:
     """Local NVD 2.0 record. Live NVD is contacted only in live advisory mode."""
     record = dict(JDK_ADVISORY)

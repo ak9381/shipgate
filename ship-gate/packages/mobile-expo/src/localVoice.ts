@@ -1,3 +1,4 @@
+// Legacy: used only by legacy/ScriptedPrototype.tsx, not by the app. The app is the web-view shell in App.tsx.
 /** Speak gate text on this device when the browser offers it. No network call. */
 
 export function speakGateText(text: string): void {

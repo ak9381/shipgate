@@ -1,5 +1,7 @@
 # 1. Product requirements
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
 What Ship Gate is, who it is for, what each feature must do, and what is out of scope. "Built" means it exists in the code and a test covers it. "Not built" means the code is a stub or missing. State as of 2 Dec 2026, commit `de46ddf`.
 
 ## Problem and user

@@ -1,3 +1,4 @@
+// Legacy: used only by legacy/ScriptedPrototype.tsx and checks/localListen.check.ts, not by the app. The app is the web-view shell in App.tsx.
 /** Browser speech recognition for the Expo web view.
 
 Chrome's webkitSpeechRecognition can send audio to that browser's own recogniser.

@@ -40,7 +40,8 @@ It checks first and changes nothing if a check fails:
 2. `GET /api/v1/health` on the gate answers.
 3. The key matches the server. It sends a signed probe to the CI webhook. The server checks the
    signature before it reads the body, so a 400 means the key matched and no gate opened. A 401 means
-   the server holds a different key, or none.
+   the server holds a different key, or none. (A local gate with no secret set accepts any signature, so this
+   check means something only against a deployed gate.)
 
 Then it:
 
@@ -124,8 +125,9 @@ The run link on the gate is GitHub-only: other CIs send none.
 ## Pair a phone
 
 Pairing is on when the server has `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY` (at least 32
-random bytes). With it on, only a paired phone can answer, and only an approver listed in the repo's
-CODEOWNERS (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS` on the base branch) can say go.
+random bytes). With it on, only a paired phone can answer a release from your pipeline, and only an approver listed in the repo's
+CODEOWNERS (`.github/CODEOWNERS`, `CODEOWNERS` or `docs/CODEOWNERS` on the base branch) can say go. (The console's
+built-in demo release is the one gate that can be answered unpaired.)
 
 Three ways to get a 6-digit code (one use, 10 minutes):
 

@@ -1,5 +1,7 @@
 # 5. User flows and demo script
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
 Every flow below was run against the app in-process on 2 Dec (FastAPI test client, fake model) unless marked otherwise. Nothing was run on a phone or in a browser.
 
 ## Flow A. Release held, talked past, bound, shipped (the demo)

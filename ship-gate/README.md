@@ -1,6 +1,6 @@
 # Ship Gate (the code tree)
 
-Start with the [top README](../README.md). It has the live link, the release flow, what is real and what is staged, and the limits. This page only says what is in this folder. State of this page: 4 Dec 2026.
+Start with the [top README](../README.md). It has the live link, the release flow, what is real and what is staged, and the limits. This page only says what is in this folder. State of this page: 6 Dec 2026.
 
 Ship Gate holds a risky release or install until a person answers on the phone. Gemini Live says why it is held. The person says why they need it. A Gemini reviewer checks that reason. Only then does "go" count, and the go is bound to the artefact's SHA-256. A release from CI is shipped by the pipeline after its own re-hash. A changed bit gets HTTP 409.
 
@@ -18,7 +18,7 @@ Ship Gate holds a risky release or install until a person answers on the phone. 
 | `eval/` | Package eval: corpus, runner, recordings, results |
 | `config/` | Change policy thresholds and the price file |
 | `fixtures/`, `demo-service/`, `demo-release/` | Fictional demo data |
-| `docs/` | Unit economics and older notes |
+| `docs/` | CONNECT.md (step by step), unit economics and older notes |
 
 ## Run it
 
@@ -39,7 +39,7 @@ The console runs on port 8742 and proxies `/api` to port 8741. The phone page is
 
 `SHIPGATE_LLM` defaults to `fake`. That is a deterministic function, labelled `fake-LLM`. It is not Gemini and not Gemini Live. The default reviewer is a fake too, labelled "Not Gemini". A local run makes no network calls and no spend.
 
-Gemini runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. Gemini Live also needs `SHIPGATE_LIVE=1`. Both use Vertex AI with Application Default Credentials. The deployed Cloud Run service sets these. All switches are in [SETUP.md](../SETUP.md).
+Gemini text runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. Gemini Live runs only with `SHIPGATE_LIVE=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. Both use Vertex AI with Application Default Credentials. The deployed Cloud Run service sets these. All switches are in [SETUP.md](../SETUP.md).
 
 ## What is live and what is not
 
@@ -64,4 +64,4 @@ Gemini runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`. G
 * Unknown, timeout, parse error or unreachable service: hold or block, never allow.
 * Final states are sticky. Silence holds a gate and rolls back a moving rollout.
 
-The other files in `docs/` (`production.md`, `go-live.md`, `demo-script.md`, `gcp-fit.md`) were written before the Cloud Run deploy. Where they disagree with the top README, the top README is right.
+The other files in `docs/` (`production.md`, `go-live.md`, `demo-script.md`, `gcp-fit.md`, `latency-benchmark.md`) were written before the Cloud Run deploy. Where they disagree with the top README, the top README is right.

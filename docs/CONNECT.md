@@ -35,6 +35,8 @@ python3 shipgate.py --help
 | `shipgate install <name>@<exact version>` | Asks the gate, prints the phone link, waits, runs `npm install` only after an allow. |
 | `shipgate status <gate-id>` | Shows one gate: state, digest, team, bound or not. |
 | `shipgate warm` | Wakes the gate before a release. Needs no key. |
+| `shipgate ping --repo owner/name` | The CI connection test: one signed hello. Exit 0 heard, 1 fail closed. |
+| `shipgate connect --repo owner/name [--dry-run]` | Connects a GitHub repo (workflow pull request, variable, secret). Works only from a checkout of this repo. |
 
 Exit codes: `0` bound (release) or allowed (install). `1` setup, network or server error. `2`
 refused. `3` timed out while still held. Anything but `0` means nothing shipped and nothing
@@ -101,7 +103,7 @@ One step. It prewarms the gate, opens it, can sandbox a new npm package first, w
 closed.
 
 ```yaml
-- uses: ak9381/shipgate/ship-gate/gate-action@dcf529b1de9121500680d9abc04c2bc2d0bbf0ae
+- uses: ak9381/shipgate/ship-gate/gate-action@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853
   with:
     api-url: ${{ vars.SHIPGATE_API_URL }}
     hmac-secret: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
@@ -109,7 +111,7 @@ closed.
     artefact: dist/demo-payments.tgz
 ```
 
-Pin `@main` to a commit SHA in a real pipeline. Set the job's `timeout-minutes` above
+Keep the action pinned to a full commit SHA, as above. Set the job's `timeout-minutes` above
 `wait-seconds`. Outputs: `gate-id`, `digest` (only when
 bound), `console-url`, `phone-url`. Full example and all inputs: `ship-gate/gate-action/README.md`.
 
@@ -315,8 +317,12 @@ Make a key with `openssl rand -hex 32`. Put the JSON in Secret Manager, not in a
    where the key is set. It prints a 6-digit code (one use, 10 minutes); type it into "Pair this phone" on that
    person's phone. Treat the code like a password. `--link` prints a pairing link instead, for a phone browser.
 
-With pairing on, every `POST /api/v1/voice/*` route, `/ws/voice`, `/ws/live` and `tools/widen` refuse a caller with no
-valid token (401, gate stays held). The token's name is the speaker in the audit, and only a CODEOWNERS entry can
+With pairing on, `/ws/voice` and `/ws/live` refuse a caller with no valid token, and so do every `POST /api/v1/voice/*`
+route and `tools/widen` for a gate from the CI webhook, an install or Cloud Deploy (401, gate stays held). The one
+exception is a built-in demo release opened from the console (`POST /api/v1/talk`): it can be answered unpaired over
+HTTP, with no approver name, and the audit records `voice.unpaired_demo`. A paired phone does not attach itself to a
+demo release. Wrong pairing codes lock out per client address (the address Cloud Run sees, not one the caller writes),
+with a global cap across all addresses. The token's name is the speaker in the audit, and only a CODEOWNERS entry can
 say go or widen (403 or a refused decision otherwise). An empty CODEOWNERS refuses everyone. Stop and pause stay open.
 
 ## Honest limits

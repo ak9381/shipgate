@@ -250,6 +250,7 @@ def check_local_integrity(body: dict) -> dict:
 
     for token in expected.split():
         algo, _, digest = token.partition("-")
+        # sha1 is accepted because old npm lockfiles still carry it; it is compared, never used to sign.
         if algo not in {"sha512", "sha384", "sha256", "sha1"}:
             continue
         actual = base64.b64encode(hashlib.new(algo, body["_local_bytes"]).digest()).decode()

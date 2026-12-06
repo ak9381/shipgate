@@ -1,4 +1,5 @@
-"""Risk level shapes the phone conversation. Every change still goes to the phone."""
+"""Risk level shapes the phone conversation. Every change still goes to the phone, except the one audited config
+auto-allow (services._auto_allow, SHIPGATE_AUTO_ALLOW_CONFIG)."""
 
 from __future__ import annotations
 

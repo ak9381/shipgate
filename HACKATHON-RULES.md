@@ -61,7 +61,7 @@ The judges asked for three things:
 2. **Gemini Enterprise governance and audit** integration.
 3. **Clear unit economics.**
 
-Where we stand on each is in `HANDOVER.md` and `docs/handover/07-ai-evaluation-and-safety.md`. Short version: none is finished. The pipeline test exists as local scripts and unrun workflows, the latency panel shows n = 0, the governance view is fake-id and labelled Gemini Enterprise-ready, and the cost meter has no prices.
+Where we stand on each is in the README's "The judges' three asks" section (as of 6 Dec 2026). Short version: Ship Gate is deployed on Cloud Run and the code is in the public repo `ak9381/shipgate`. 1. The public Chai Shop repo (`ak9381/chai-shop`) releases through it on GitHub Actions, and voice latency is measured on the server; the recorded numbers, each with its n, are in `ship-gate/evidence/`. 2. The audit chain is hash-linked, has a verify route and is written to Cloud Logging. Gemini Enterprise registration is a request shape only and has never been sent, so it is not an integration. 3. The cost per decision is measured at list prices read on 2 Dec 2026 (`ship-gate/config/prices.json`); it is a model cost only, not a bill.
 
 ## Eligibility
 

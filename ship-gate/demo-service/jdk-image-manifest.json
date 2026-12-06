@@ -10,6 +10,11 @@
   "severity": "High",
   "cvss": 8.1,
   "sources": ["NVD", "OpenJDK", "CERT-EU"],
+  "source_urls": [
+    "https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2026-114938",
+    "https://cert.europa.eu/publications/security-advisories/2026-021/",
+    "https://openjdk.org/groups/vulnerability/advisories/2026-11-17"
+  ],
   "present_in_osv_dev_as_of": "2026-11-19",
   "present_in_osv_dev": false,
   "fixed_in": ["17.0.21.1", "21.0.13.1", "25.0.5.1", "27.0.1.1"],

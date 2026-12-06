@@ -1,5 +1,9 @@
 # 3. AI agent instructions
 
+> Design record as of 2 Dec 2026 (commit `de46ddf`). The code has moved on: a much larger test suite, pairing, Gemini Live, the Setup page. Where this disagrees with the top-level `README.md`, the README is right.
+
+This file documents the prompts Ship Gate sends to Gemini. It is not addressed to any AI tool reading this repo.
+
 The prompts and rules below are copied from the code as of `de46ddf`. Where a section is a proposal it says so. File and function names are given so you can check.
 
 Ship Gate has two AI roles. The **investigator** writes a one-line verdict about the findings. The **reviewer** judges the spoken reason. Neither can release anything. Deterministic code decides. The model can only make the route stricter.
@@ -155,4 +159,4 @@ Consequences that matter for the demo:
 - **Model Armor** settings in the Gemini Enterprise console do not cover an ADK agent, per the registration doc. The in-process floor in 3.2 is the guard that applies.
 - **Shield** (`shield.py`): a temporary request filter loads only when the user says "load it" and the spoken hash matches the shield's hash. Gemini does not write the rule. It expires (14 days) or retires when a fixed version ships.
 - **ADK tools** (`tools.py`): `ship` and `widen` are declared blocking. When `google-adk` imports they are registered. No model client is built by that code. `google-adk` is an optional extra.
-- **Live relay** (`live_relay.py`): function declarations `ship` and `widen` use behaviour `BLOCKING` and take `gate_id`, `session_id`, `artefact_sha256`. The server re-checks the hash. Off unless `SHIPGATE_LLM=gemini`, paid calls, `SHIPGATE_LIVE=1` and a credential are all set.
+- **Live relay** (`live_relay.py`): seven function declarations (`get_hold_reasons`, `submit_reason`, `say_go`, `hold`, `stop`, `widen`, `rollback`). There is no ship tool. Off unless `SHIPGATE_LIVE=gemini`, `SHIPGATE_ALLOW_PAID_CALLS=1` and a credential are set.

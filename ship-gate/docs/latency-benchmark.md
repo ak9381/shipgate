@@ -1,5 +1,7 @@
 # Latency benchmark
 
+> Historical note, written on or before 2 Dec 2026, before the Cloud Run deploy and the first Gemini calls. It is kept as a record and is out of date. Current state: the top-level `README.md` and `SETUP.md`.
+
 Cohort: local-scripted-fake. Not live Gemini. Not GitHub Actions. Loopback only.
 
 Scripted delay, not a person: 0.05 seconds. human_turn_ms in this cohort includes that delay.
