@@ -412,7 +412,7 @@ def test_ping_bad_repo_exits_1(cli, monkeypatch, capsys, repo):
     monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
     monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
     monkeypatch.setattr(cli, "call", lambda *a, **k: pytest.fail("must not call the server"))
-    assert cli.main(["ping", "--repo", repo]) == 1
+    assert cli.main(["ping", f"--repo={repo}"]) == 1
     assert "fail closed:" in capsys.readouterr().out
 
 
