@@ -492,7 +492,10 @@ def test_e2e_public_gate_says_demo(client):
 def test_e2e_c1_unpaired_page_never_tries_live_and_falls_back_on_refusal():
     js = _phone_js()
     wanted = _js_function(js, "liveWanted")
-    assert "unpairedHere()" in wanted
+    # Owner decision 6 Dec 2026 (night): an unpaired page tries Live on a built-in demo gate only.
+    assert "liveBlocked()" in wanted
+    blocked = _js_function(js, "liveBlocked")
+    assert "unpairedHere()" in blocked and "state.gate.demo" in blocked
     helper = _js_function(js, "unpairedHere")
     assert "device_auth" in helper and "deviceToken" in helper
     # A refused Live socket falls back to browser voice and typing over HTTP, never a stuck "Connecting".

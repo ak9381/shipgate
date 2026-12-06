@@ -140,3 +140,35 @@ def test_pairing_off_is_unchanged(client, monkeypatch):
     for gate_id in (gid, cgid):
         events = client.get(f"/api/v1/gates/{gate_id}").json()["audit_events"]
         assert not [e for e in events if e["kind"] == "voice.unpaired_demo"]
+
+
+# Owner decision, 6 Dec 2026 (night): judges without the Android app hear Gemini Live on the laptop. The Live socket
+# takes an unpaired caller on a built-in demo gate only. A CI gate still needs the paired phone.
+
+
+def test_live_socket_takes_an_unpaired_laptop_on_a_demo_gate(client, paired_mode, monkeypatch):
+    from shipgate import live_relay
+
+    live_relay.reset_live_state()
+    monkeypatch.delenv("SHIPGATE_LIVE", raising=False)
+    gid, sid, _sha = _demo(client)
+    with client.websocket_connect(f"/ws/live/{sid}") as ws:
+        message = ws.receive_json()
+    # Past the pairing check: with Live off in tests the relay answers relay_off, not "unpaired".
+    assert message["type"] == "relay_off", message
+    events = client.get(f"/api/v1/gates/{gid}").json()["audit_events"]
+    marks = [e["payload"] for e in events if e["kind"] == "voice.unpaired_demo"]
+    assert marks and marks[-1]["route"] == "live" and marks[-1]["principal"] == ""
+    assert not store.get_session(sid).principal
+
+
+def test_live_socket_still_refuses_an_unpaired_caller_on_a_ci_gate(client, paired_mode, monkeypatch):
+    from shipgate import live_relay
+
+    live_relay.reset_live_state()
+    gid, sid, _sha = _ci(client)
+    with client.websocket_connect(f"/ws/live/{sid}") as ws:
+        message = ws.receive_json()
+    assert message["type"] == "error" and message["code"] == "unpaired", message
+    with client.websocket_connect("/ws/live/no-such-session") as ws:
+        assert ws.receive_json()["code"] == "unpaired"

@@ -1563,14 +1563,14 @@ function renderRunbar() {
       // Fictional data first, then what the voice is, so a replay never hides which voice ran.
       mode = "REPLAY";
       if (liveNow || (liveRan && !state.liveFailed)) note = "Gemini Live · fictional data";
-      else if (state.liveFailed || unpairedHere()) note = "fictional · browser speech";
+      else if (state.liveFailed || liveBlocked()) note = "fictional · browser speech";
       else if (h.live_enabled && state.mode !== "live") note = "fictional · Gemini Live ready";
       else if (state.mode === "live") note = "fictional · Live connecting";
       else if (/fake/i.test(label)) note = "fictional · fake model";
       else note = "fictional · not Gemini";
     }
     else if (liveNow || (liveRan && !state.liveFailed)) { mode = "REAL RUN"; note = `Gemini Live · turn ${turns}`; }
-    else if (state.liveFailed || unpairedHere()) { mode = "TEST RUN"; note = "browser speech, not Gemini"; }
+    else if (state.liveFailed || liveBlocked()) { mode = "TEST RUN"; note = "browser speech, not Gemini"; }
     else if (h.live_enabled && state.mode !== "live") { mode = "NOT STARTED"; note = "Gemini Live ready"; }
     else if (state.mode === "live") { mode = "NOT STARTED"; note = "Gemini Live connecting"; }
     else if (/fake/i.test(label)) { mode = "TEST RUN"; note = "fake model, not Gemini"; }
@@ -2737,9 +2737,15 @@ function unpairedHere() {
   return Boolean(state.health && state.health.device_auth && !deviceToken);
 }
 
+// Owner decision 6 Dec 2026 (night): a built-in demo gate takes Gemini Live from an unpaired page too (the server
+// lets /ws/live through for a demo gate only, audited as voice.unpaired_demo). /ws/voice stays paired-only.
+function liveBlocked() {
+  return unpairedHere() && !(state.gate && state.gate.demo);
+}
+
 function liveWanted() {
   const h = state.health;
-  return Boolean(h && h.live_enabled && !unpairedHere() && !state.liveFailed && state.sessionId && window.AudioContext && window.AudioWorkletNode && navigator.mediaDevices);
+  return Boolean(h && h.live_enabled && !liveBlocked() && !state.liveFailed && state.sessionId && window.AudioContext && window.AudioWorkletNode && navigator.mediaDevices);
 }
 
 function renderVoiceMode() {
@@ -3728,7 +3734,7 @@ function syncPairing() {
     line.id = "demoNote";
     line.className = "connbox";
     line.setAttribute("role", "note");
-    line.textContent = "Demo release: answer here, no pairing needed. A CI release needs the paired phone.";
+    line.textContent = "Demo release: Gemini Live answers here, no pairing needed. A CI release needs the paired phone.";
     const app = document.getElementById("app");
     const bar = app && app.querySelector(".appbar");
     if (bar) bar.after(line); else document.body.appendChild(line);

@@ -1132,10 +1132,21 @@ async def live_phone(websocket: WebSocket, session_id: str) -> None:
 
     await websocket.accept(subprotocol=offered_subprotocol(websocket.headers))
     paired = _paired(session_id, websocket.headers, websocket.query_params)
-    if not paired["ok"]:
+    unpaired_demo = not paired["ok"] and _unpaired_demo(session_id, [], True)
+    if not paired["ok"] and not unpaired_demo:
         await websocket.send_json({"type": "error", "code": "unpaired", "text": paired["reason"] + ". Gate stays held."})
         await websocket.close()
         return
+    if unpaired_demo:
+        # Owner decision 6 Dec 2026 (night): a built-in demo gate ships nothing real, so a judge on a laptop or an
+        # unpaired phone may hear Gemini Live on it. No principal is set. The Live caps below still apply.
+        session = store.get_session(session_id)
+        store.append_event(
+            session.gate_id,
+            "voice.unpaired_demo",
+            {"route": "live", "session_id": session_id, "device": "unpaired", "principal": ""},
+            engine._now(),
+        )
     if live_enabled():
         peer = websocket.client.host if websocket.client else None
         allowed, message, _retry = check("live", websocket.headers, peer)

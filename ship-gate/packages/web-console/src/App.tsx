@@ -157,7 +157,7 @@ function honestyNote(text: string): string {
   if (/fake/i.test(text)) return "This server runs a stub model. Nothing on this screen is Gemini.";
   if (/^Gemini Live/i.test(text)) return "A Gemini Live voice call is running on this release, on the approver's paired phone.";
   if (/not Live|no call/i.test(text))
-    return "\"gemini\": the investigator and the reviewer that checks your reason are real Gemini calls on Vertex AI. \"not Live\": no Gemini Live voice call is running on this release. Live calls run only on a paired phone. On a laptop you answer by typing or with your browser's speech, and the screen says so.";
+    return "\"gemini\": the investigator and the reviewer that checks your reason are real Gemini calls on Vertex AI. \"not Live\": no Gemini Live voice call is running on this release yet. Start a demo release and answer it, on this laptop or by scanning the code with your phone, and allow the microphone: Gemini Live speaks and this label changes to Gemini Live. A release from CI rings only the approver's paired phone.";
   if (/fixture|recorded|fictional/i.test(text)) return "A replay with recorded or fictional data. No model is called.";
   return "What is real on this screen, read from the server's own state.";
 }
@@ -1057,11 +1057,12 @@ export default function App() {
   } else if (ringingNow && !panelOpen) {
     action = (
       <div className="dk-act">
+        <p className="dk-turnhead">Phone with you?</p>
         <button ref={answerRef} type="button" className="solid big" onClick={() => openPanel(false)}>
           <Icon name="phone" />
-          Answer on this laptop
+          No, answer on this laptop
         </button>
-        <p className="dk-fine">by voice or typing</p>
+        <p className="dk-fine">{health?.live_enabled ? "Gemini Live speaks here. Allow the microphone. Or type." : "by voice or typing"}</p>
         <a
           className="link dk-fine"
           href="#/"
@@ -1070,7 +1071,7 @@ export default function App() {
             openPanel(true);
           }}
         >
-          or scan a code with your phone
+          Yes, scan a code with your phone (opens in its browser)
         </a>
         {startLink}
       </div>
