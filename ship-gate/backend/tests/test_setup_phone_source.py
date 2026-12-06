@@ -20,7 +20,11 @@ def test_send_hello_uses_bare_fetch_not_api():
 
 
 def test_hello_runs_after_pair_and_on_load():
-    assert JS.count("sendHello()") >= 2
+    # Review 6 Dec 2026, M9: count the calls where they matter, not the declaration.
+    pair_at = JS.index("localStorage.setItem(DEVICE_KEY, deviceToken)")
+    assert "sendHello()" in JS[pair_at : JS.index("\n}\n", pair_at)]
+    load_at = JS.index("if (deviceToken) {\n  renderConnection();")
+    assert "sendHello()" in JS[load_at : JS.index("\n}\n", load_at)]
 
 
 def test_connection_buttons_and_labels():

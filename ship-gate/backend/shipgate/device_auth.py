@@ -1,9 +1,14 @@
 """Signed phone tokens. Off unless SHIPGATE_DEVICE_AUTH=1.
 
-The owner mints a token for one approver (scripts/mint_device_token.py) and opens the pairing link on
-their phone once. The phone sends the token on every voice call. The server checks the HMAC and the
-expiry, and the principal in the token becomes the speaker of every decision on that call. With the
-flag on, the approver policy (CODEOWNERS) applies too, so only a listed owner can say go or widen.
+The owner proves the device key and gets a 6-digit pairing code for one approver (the console's Pair a phone
+panel, scripts/mint_device_token.py or shipgate_connect.py --pair). The approver types it on the phone and the
+phone trades it for a signed token, which it sends on every voice call. The server checks the HMAC and the
+expiry, and the principal in the token becomes the speaker of every decision on that call. With the flag on,
+the approver policy (CODEOWNERS) applies too, so only a listed owner can say go or widen.
+
+One exception, in main.device_auth_guard: a built-in demo gate (services.is_demo_gate) ships nothing real.
+An unpaired laptop may answer it over HTTP only, with no principal, and any paired phone may answer it. A paired
+phone does not claim a demo session. The voice sockets still need a paired phone.
 
 Fail closed: with the flag on and no key set, every token is refused.
 Stop and pause stay open. They only ever make a release safer.
@@ -111,7 +116,7 @@ def check(headers: Mapping[str, str], query: Mapping[str, str] | None = None) ->
 CODE_TTL_S = 600
 PROOF_SKEW_S = 120
 MAX_FAILURES = 10  # wrong codes per 10 minutes from one client before that client is locked out
-MAX_FAILURES_ALL = 200  # across all clients: a spray from many addresses still cannot walk the million codes
+MAX_FAILURES_ALL = 200  # across all clients: a spray from many addresses gets at most 200 guesses per 10 minutes against a million codes
 
 _codes: dict[str, tuple[str, float]] = {}
 _failures: dict[str, list[float]] = {}
@@ -144,7 +149,9 @@ def issue_code(principal: str, ts: int, given_proof: str, now: float | None = No
 
 
 def redeem_code(code: str, now: float | None = None, client: str = "") -> dict:
-    """Per-client lockout, so a stranger's wrong codes cannot lock the owner out (Fable review, 4 Dec 2026)."""
+    """Per-client lockout, so one address's wrong codes do not lock the owner out. The client is the last
+    X-Forwarded-For hop (the address Cloud Run sees; main.device_pair). A global cap (MAX_FAILURES_ALL) still pauses
+    all pairing for 10 minutes under a wide spray (independent review, 4 Dec 2026)."""
     now = time.time() if now is None else now
     for key in list(_failures):
         _failures[key] = [t for t in _failures[key] if t >= now - CODE_TTL_S]

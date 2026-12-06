@@ -56,6 +56,9 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Ship Gate", version="0.1.0", lifespan=lifespan)
 # Rate limits sit inside CORS, so a 429 still carries the CORS headers the browser needs to read it.
 app.add_middleware(RateLimitMiddleware)
+# CORS is open on purpose: the API keeps no cookies and allow_credentials is off, so another origin cannot
+# borrow a session. The phone token is sent in a header by the phone page only. Tighten allow_origins to the
+# service origin before any real use.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -74,7 +77,12 @@ def _paired(session_id: str, headers, query) -> dict:
     if result["ok"] and result["principal"]:
         session = store.get_session(session_id)
         if session is not None:
-            session.principal = result["principal"]
+            from shipgate.services import is_demo_gate
+
+            # A paired phone does not claim a built-in demo gate (review 6 Dec 2026, I1). An unpinned /phone
+            # opens the socket of any ringing gate; claiming a visitor's demo locked their laptop answer out.
+            if not is_demo_gate(store.get_gate(session.gate_id)):
+                session.principal = result["principal"]
     return result
 
 
@@ -100,8 +108,11 @@ def device_pair(request: Request, body: dict = Body(default_factory=dict)) -> JS
 
     if not device_auth.required():
         return JSONResponse(status_code=404, content={"ok": False, "reason": "pairing is off"})
-    forwarded = str(request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    client = forwarded or (request.client.host if request.client else "")
+    from shipgate.limits import client_ip
+
+    # The address Cloud Run sees is the last X-Forwarded-For hop; the hops before it are written by the caller
+    # (review 6 Dec 2026, I7: forged first hops spread failures and tripped the global lockout for everyone).
+    client = client_ip(request.headers, request.client.host if request.client else None)[0]
     result = device_auth.redeem_code(str(body.get("code") or ""), client=client)
     return JSONResponse(status_code=200 if result["ok"] else 403, content=result)
 
@@ -115,27 +126,35 @@ def _unpaired_demo(sid: str, parts: list[str], voice: bool) -> bool:
     from shipgate.services import is_demo_gate
 
     session = store.get_session(sid) if sid else None
-    if session is None or session.principal:
+    if session is None:
         return False
     gate = store.get_gate(session.gate_id)
     if not is_demo_gate(gate):
         return False
     if not voice and parts[3] != gate.id:
         return False
-    route = parts[4] if voice else "widen"
-    if route in {"utterance", "widen"}:
-        store.append_event(
-            gate.id,
-            "voice.unpaired_demo",
-            {"route": route, "session_id": session.id, "device": "unpaired", "principal": ""},
-            engine._now(),
-        )
     return True
+
+
+def _mark_unpaired_demo(request: Request, route: str) -> None:
+    """Audit an unpaired demo answer from inside the route, so after the rate limiter (review 6 Dec 2026, I6)."""
+    sid = getattr(request.state, "unpaired_demo_sid", "")
+    session = store.get_session(sid) if sid else None
+    if session is None:
+        return
+    store.append_event(
+        session.gate_id,
+        "voice.unpaired_demo",
+        {"route": route, "session_id": session.id, "device": "unpaired", "principal": ""},
+        engine._now(),
+    )
 
 
 @app.middleware("http")
 async def device_auth_guard(request: Request, call_next):
-    """Decision routes need a paired phone when SHIPGATE_DEVICE_AUTH=1. Stop and pause stay open: they only make things safer."""
+    """Decision routes need a paired phone when SHIPGATE_DEVICE_AUTH=1, except on a built-in demo gate, which an unpaired
+    laptop may answer over HTTP only (see _unpaired_demo; the voice sockets still need a paired phone). Stop and pause stay
+    open: they only make things safer."""
     from shipgate import device_auth
 
     parts = request.url.path.strip("/").split("/")
@@ -146,7 +165,8 @@ async def device_auth_guard(request: Request, call_next):
         result = _paired(sid, request.headers, request.query_params)
         if not result["ok"] and _unpaired_demo(sid, parts, voice):
             # Owner decision 6 Dec 2026: the console's built-in demo may be answered on the laptop.
-            # No principal is set. The audit marks the answer as from an unpaired device.
+            # No principal is set. The route marks the answer in the audit as from an unpaired device.
+            request.state.unpaired_demo_sid = sid
             return await call_next(request)
         if not result["ok"]:
             return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": result["reason"] + ". Gate stays held."})
@@ -343,7 +363,7 @@ def _require_hmac(raw: bytes, header: str | None, host: str | None = None, team:
         if not header or not header.startswith("sha256="):
             raise HTTPException(status_code=401, detail="fail closed: missing signature")
         digest = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(header.removeprefix("sha256="), digest):
+        if not hmac.compare_digest(header.removeprefix("sha256=").encode("utf-8", "replace"), digest.encode()):
             raise HTTPException(status_code=401, detail="fail closed: bad signature for this team")
         return team
     # Strip surrounding whitespace: a secret piped into Secret Manager keeps a trailing newline.
@@ -355,7 +375,7 @@ def _require_hmac(raw: bytes, header: str | None, host: str | None = None, team:
     if not header or not header.startswith("sha256="):
         raise HTTPException(status_code=401, detail="fail closed: missing signature")
     digest = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(header.removeprefix("sha256="), digest):
+    if not hmac.compare_digest(header.removeprefix("sha256=").encode("utf-8", "replace"), digest.encode()):
         raise HTTPException(status_code=401, detail="fail closed: bad signature")
     return None
 
@@ -463,7 +483,7 @@ def setup_status(request: Request, principal: str = "", repo: str = "") -> dict:
 
 @app.post("/api/v1/setup/phone-hello")
 def setup_phone_hello(request: Request) -> dict:
-    """The paired phone says hello. Always 200, so a page never treats a bad token as a crash."""
+    """The paired phone says hello. 200 with ok true or false, so a page never treats a bad token as a crash (429 when rate limited)."""
     from shipgate import device_auth, setup_checks
 
     if not device_auth.required():
@@ -476,7 +496,7 @@ def setup_phone_hello(request: Request) -> dict:
 
 @app.post("/api/v1/setup/ci-ping")
 async def setup_ci_ping(request: Request) -> dict:
-    """CI proves it holds the signing secret. Signed exactly like the gate webhook."""
+    """CI proves it holds the signing secret. Signed exactly like the gate webhook (so, like the webhook, a loopback call is accepted unsigned when no secret is set)."""
     from shipgate import setup_checks
 
     body = await _signed_json(request, limit=2048)
@@ -812,17 +832,26 @@ def latency_bench(n: int = 12) -> dict:
 async def utterance(session_id: str, request: Request) -> dict:
     from shipgate.identity import principal_from
 
-    body = UtteranceIn.model_validate(await request.json())
+    try:
+        body = UtteranceIn.model_validate(await request.json())
+    except (ValueError, TypeError):
+        # Not JSON, not an object, or a field of the wrong type (pydantic's error is a ValueError).
+        # Review 6 Dec 2026, M1: this was a 500. Nothing is recorded; the gate stays as it is.
+        raise HTTPException(status_code=400, detail="body must be a JSON object with text as a string; gate stays held") from None
     identified = principal_from(request.headers)
     from shipgate.decision_signals import note_utterance
 
+    from shipgate.config import scripted_intents_allowed
+
     channel = "typed" if body.channel == "typed" else "http"
+    _mark_unpaired_demo(request, "utterance")
     note_utterance(session_id, body.text, body.timing, channel=channel)
     result = engine.speak(
         session_id,
         body.text,
         body.artefact_sha256,
-        body.scripted_intent,
+        # A client-named intent counts only with SHIPGATE_ALLOW_SCRIPTED_INTENT=1 (review 6 Dec 2026, C1).
+        body.scripted_intent if scripted_intents_allowed() else None,
         channel=channel,
         speaker=identified.get("principal") or None,
     )
@@ -1071,8 +1100,10 @@ def tool_ship(
 @app.post("/api/v1/gates/{gate_id}/tools/widen")
 def tool_widen(
     gate_id: str,
+    request: Request,
     x_shipgate_voice_session: str | None = Header(default=None),
 ) -> JSONResponse:
+    _mark_unpaired_demo(request, "widen")
     return _run_tool(gate_id, x_shipgate_voice_session, engine.widen)
 
 
@@ -1155,50 +1186,63 @@ async def voice_ws(websocket: WebSocket, session_id: str) -> None:
             for task in pending:
                 task.cancel()
             if incoming in done:
-                message = incoming.result()
-                kind = message.get("type")
-                if kind == "clock_pong":
-                    result = engine.record_clock_sample(
-                        session_id,
-                        int(message.get("client_ts_ns") or 0),
-                        int(message.get("server_ns") or 0),
-                    )
-                    await websocket.send_json({"type": "clock", **result})
-                elif kind == "alert_ack":
-                    result = engine.alert_ack(session_id, int(message.get("client_ts_ns") or 0))
-                    await websocket.send_json({"type": "alert_ack", **result})
-                elif kind == "barge_in":
-                    result = engine.barge_in(session_id, message.get("text") or "")
-                    await websocket.send_json({"type": "barge_in", **result})
-                elif kind == "silence":
-                    result = engine.silence_transition(session_id, source="explicit") or {"effect": "unchanged"}
-                    await websocket.send_json({"type": "silence", **result})
-                elif kind == "stop_speaking":
-                    result = engine.stop_speaking(session_id, int(message.get("client_ts_ns") or 0))
-                    await websocket.send_json({"type": "stop_speaking", **result})
-                elif kind == "prompt_spoken":
-                    result = engine.prompt_spoken(session_id)
-                    await websocket.send_json({"type": "prompt_spoken", **result})
-                elif kind not in SPEECH_TYPES:
-                    await websocket.send_json({"type": "error", "text": "unknown message"})
+                try:
+                    message = incoming.result()
+                except (ValueError, UnicodeDecodeError, KeyError):
+                    message = None
+                if not isinstance(message, dict):
+                    # Review 6 Dec 2026, M2: one bad frame dropped the socket. Answer and keep listening.
+                    await websocket.send_json({"type": "error", "text": "frame must be a JSON object"})
                 else:
-                    from shipgate.decision_signals import note_utterance
-                    from shipgate.limits import check
+                    try:
+                        kind = message.get("type")
+                        if kind == "clock_pong":
+                            result = engine.record_clock_sample(
+                                session_id,
+                                int(message.get("client_ts_ns") or 0),
+                                int(message.get("server_ns") or 0),
+                            )
+                            await websocket.send_json({"type": "clock", **result})
+                        elif kind == "alert_ack":
+                            result = engine.alert_ack(session_id, int(message.get("client_ts_ns") or 0))
+                            await websocket.send_json({"type": "alert_ack", **result})
+                        elif kind == "barge_in":
+                            result = engine.barge_in(session_id, message.get("text") or "")
+                            await websocket.send_json({"type": "barge_in", **result})
+                        elif kind == "silence":
+                            result = engine.silence_transition(session_id, source="explicit") or {"effect": "unchanged"}
+                            await websocket.send_json({"type": "silence", **result})
+                        elif kind == "stop_speaking":
+                            result = engine.stop_speaking(session_id, int(message.get("client_ts_ns") or 0))
+                            await websocket.send_json({"type": "stop_speaking", **result})
+                        elif kind == "prompt_spoken":
+                            result = engine.prompt_spoken(session_id)
+                            await websocket.send_json({"type": "prompt_spoken", **result})
+                        elif kind not in SPEECH_TYPES:
+                            await websocket.send_json({"type": "error", "text": "unknown message"})
+                        else:
+                            from shipgate.config import scripted_intents_allowed
+                            from shipgate.decision_signals import note_utterance
+                            from shipgate.limits import check
 
-                    peer = websocket.client.host if websocket.client else None
-                    allowed, limited, _retry = check("voice", websocket.headers, peer)
-                    if not allowed:
-                        await websocket.send_json({"type": "error", "code": "rate_limited", "text": limited + " Gate stays held."})
-                    else:
-                        note_utterance(session_id, message.get("text") or "", message.get("timing"), channel="voice-websocket")
-                        result = engine.speak(
-                            session_id,
-                            message.get("text") or "",
-                            message.get("artefact_sha256"),
-                            message.get("scripted_intent") or (message.get("decision") if kind == "scripted" else None),
-                            channel="voice-websocket",
-                        )
-                        await websocket.send_json({"type": "decision", **result})
+                            peer = websocket.client.host if websocket.client else None
+                            allowed, limited, _retry = check("voice", websocket.headers, peer)
+                            if not allowed:
+                                await websocket.send_json({"type": "error", "code": "rate_limited", "text": limited + " Gate stays held."})
+                            else:
+                                note_utterance(session_id, message.get("text") or "", message.get("timing"), channel="voice-websocket")
+                                result = engine.speak(
+                                    session_id,
+                                    message.get("text") or "",
+                                    message.get("artefact_sha256"),
+                                    (message.get("scripted_intent") or (message.get("decision") if kind == "scripted" else None))
+                                    if scripted_intents_allowed()
+                                    else None,
+                                    channel="voice-websocket",
+                                )
+                                await websocket.send_json({"type": "decision", **result})
+                    except (ValueError, TypeError, AttributeError):
+                        await websocket.send_json({"type": "error", "text": "bad message; gate stays as it is"})
             if outgoing in done:
                 await websocket.send_json(outgoing.result())
     except WebSocketDisconnect:

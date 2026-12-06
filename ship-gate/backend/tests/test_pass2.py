@@ -195,7 +195,7 @@ def test_run_bench_does_not_pass_on_empty_records(client):
     report = run_bench(10)
     assert report["result"] == "fail"
     assert report["cohorts"]["local-scripted-fake"]["complete_runs"] == 0
-    assert report["cohorts"]["live-gemini"]["note"] == "No live Gemini Live session has been run."
+    assert report["cohorts"]["live-gemini"]["note"] == "No run in this cohort. This older panel counts pipeline stage timings only; Gemini Live turn latency is in /api/v1/latency/decisions."
 
 
 def test_default_env_dials_no_google_host(client, monkeypatch):

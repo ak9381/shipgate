@@ -6,7 +6,8 @@ clears the per-client buckets; the global daily caps also restart, which is why 
 Rules:
 - Each limited route belongs to a bucket. A bucket has a short window (token bucket that refills
   steadily) and a UTC-day count. Either one empty means 429 with a plain message.
-- The client is the X-Forwarded-For hop that Cloud Run's front end adds (the rightmost one).
+- The client is the X-Forwarded-For hop that Cloud Run's front end adds (the rightmost one). Phone pairing
+  (/api/v1/devices/pair) keys its wrong-code lockout on the same hop.
   Hops to the left of it are written by the caller and can be faked, so they are not used.
 - A request with no X-Forwarded-For from loopback (local dev, tests) is not limited per client.
   Global daily caps still apply to it.
@@ -105,6 +106,7 @@ ROUTES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^/api/v1/voice/[^/]+/(utterance|silence)$"), "voice"),
     (re.compile(r"^/api/v1/gates/[^/]+/sandbox-(events|report)$"), "sandbox"),
     (re.compile(r"^/api/v1/setup/(phone-hello|ci-ping)$"), "setup"),
+    (re.compile(r"^/api/v1/devices/(pair|code)$"), "setup"),
 ]
 FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")
 
@@ -224,7 +226,7 @@ def public_limits() -> dict:
 
 
 class RateLimitMiddleware:
-    """Pure ASGI. Limits POST routes listed in ROUTES. Websockets check their own buckets."""
+    """Pure ASGI. Limits the POST routes listed in ROUTES and GET /api/v1/setup/status. Websockets check their own buckets."""
 
     def __init__(self, app) -> None:
         self.app = app

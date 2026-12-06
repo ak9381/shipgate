@@ -279,17 +279,17 @@ def test_run_url_without_run_id_not_ok(client):
 def test_per_client_budget_then_other_client_still_checked(monkeypatch):
     monkeypatch.setenv("SHIPGATE_SETUP_GITHUB", "1")
     fetch, calls = _fake()
-    for i in range(3):
+    for i in range(setup_checks.CLIENT_NEW_PER_HOUR):
         assert setup_checks.repo_status(f"o/r{i}", fetch, now=100.0, client="A")["state"] == "ok"
-    out = setup_checks.repo_status("o/r9", fetch, now=100.0, client="A")
+    out = setup_checks.repo_status("o/r98", fetch, now=100.0, client="A")
     assert out["state"] == "unknown" and "too many repo checks" in out["label"]
     n = len(calls)
-    assert setup_checks.repo_status("o/r9", fetch, now=100.0, client="B")["state"] == "ok"
+    assert setup_checks.repo_status("o/r98", fetch, now=100.0, client="B")["state"] == "ok"
     assert len(calls) > n
     # cached repos stay free for the exhausted client
     assert setup_checks.repo_status("o/r0", fetch, now=101.0, client="A")["state"] == "ok"
     # budget refills after an hour
-    assert setup_checks.repo_status("o/r10", fetch, now=100.0 + 3700, client="A")["state"] == "ok"
+    assert setup_checks.repo_status("o/r99", fetch, now=100.0 + 3700, client="A")["state"] == "ok"
 
 
 def test_total_time_cap_is_unknown(monkeypatch):

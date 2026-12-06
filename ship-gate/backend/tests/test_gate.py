@@ -488,7 +488,7 @@ def test_latency_cohort_and_economics(client):
     report = client.get("/api/v1/metrics/latency").json()
     assert report["live_gemini"] is False
     assert report["cohorts"]["local-scripted-fake"]["provider_label"] == "fake-LLM"
-    assert report["cohorts"]["live-gemini"]["note"] == "No live Gemini Live session has been run."
+    assert report["cohorts"]["live-gemini"]["note"] == "No run in this cohort. This older panel counts pipeline stage timings only; Gemini Live turn latency is in /api/v1/latency/decisions."
     assert report["cohorts"]["local-scripted-fake"]["stages"]["scan_ms"]["p50"] is not None
     gate = client.get(f"/api/v1/gates/{opened['gate_id']}").json()
     assert gate["latency"]["cohort"] == "local-scripted-fake"

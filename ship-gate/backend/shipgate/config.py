@@ -58,6 +58,13 @@ def fixture_mutation_allowed() -> bool:
     return os.environ.get("SHIPGATE_ALLOW_FIXTURE_MUTATION") == "1"
 
 
+def scripted_intents_allowed() -> bool:
+    """A client may name its decision ("scripted_intent", or a "scripted" socket frame) only with
+    SHIPGATE_ALLOW_SCRIPTED_INTENT=1, for local harnesses. Off by default: the server parses the words.
+    Even when on, the intent goes through the same reviewer, hash and approver checks as speech."""
+    return os.environ.get("SHIPGATE_ALLOW_SCRIPTED_INTENT") == "1"
+
+
 def readback_enabled() -> bool:
     """Digest readback step on the phone. Off until desk trials pass. Extra proof only, never a release path."""
     return os.environ.get("SHIPGATE_READBACK") == "1"

@@ -1,4 +1,4 @@
-"""Pairing on the paths the recording uses, from the Fable review of 4 Dec 2026.
+"""Pairing on the paths the recording uses, from the independent review of 4 Dec 2026.
 
 - An install gate (shipgate install) has no CODEOWNERS. With pairing on, any paired approver may decide it;
   an unpaired caller still cannot. Before, the owner's spoken go was refused as "not on the approver list".
@@ -47,7 +47,10 @@ def test_install_gate_still_needs_a_paired_speaker(client, live, paired_mode):  
 
 
 def test_refused_go_carries_no_bound_line(client, paired_mode):
-    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    from tests.test_gate import ci_body
+
+    # A CI gate: a demo gate takes any paired phone (review 6 Dec 2026, I1).
+    opened = client.post("/api/v1/ci/webhook", json=ci_body()).json()
     sid = opened["session_id"]
     store.get_session(sid).principal = "mallory"
     handle_live_tool("submit_reason", {}, sid, heard=GOOD)
@@ -105,7 +108,10 @@ def test_paid_cap_refusal_does_not_count_as_a_failed_answer(client, monkeypatch)
 
 
 def test_socket_takes_the_token_as_a_subprotocol(client, paired_mode):
-    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    from tests.test_gate import ci_body
+
+    # A CI gate: a paired phone does not claim a demo gate (review 6 Dec 2026, I1).
+    opened = client.post("/api/v1/ci/webhook", json=ci_body()).json()
     sid = opened["session_id"]
     token = device_auth.mint("payments-reviewers")
     with client.websocket_connect(f"/ws/voice/{sid}", subprotocols=["shipgate", "sgt." + token]) as ws:

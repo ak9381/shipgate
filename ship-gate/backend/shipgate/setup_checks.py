@@ -17,7 +17,8 @@ import urllib.request
 from datetime import datetime, timezone
 
 REPO_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
-USES_LINE = re.compile(r"(?:-\s*)?uses:\s*ak9381/shipgate/ship-gate/gate-action@")
+# Case-insensitive, with an optional quote: GitHub accepts both (review 6 Dec 2026, M5).
+USES_LINE = re.compile(r"(?:-\s*)?uses:\s*[\"']?ak9381/shipgate/ship-gate/gate-action@", re.IGNORECASE)
 HELLO_WINDOW_S = 15 * 60
 MAX_FILES = 10
 MAX_BYTES = 256 * 1024
@@ -25,7 +26,7 @@ TIMEOUT_S = 5
 PASS_TTL_S = 3600
 OTHER_TTL_S = 60
 GITHUB_PER_HOUR = 50
-CLIENT_NEW_PER_HOUR = 3
+CLIENT_NEW_PER_HOUR = 20  # new repo lookups per address per hour; the global GitHub cap above still holds
 TOTAL_TIME_S = 8.0
 _clock = time.monotonic
 
@@ -173,9 +174,15 @@ def _check(repo: str, fetch, now: float) -> dict:
         name = str(item.get("name") or "")
         if name.lower().endswith((".yml", ".yaml")) and re.fullmatch(r"[A-Za-z0-9._-]{1,100}", name):
             paths.append(f".github/workflows/{name}")
+    # Likely names first, so ten other workflows cannot hide the gate's file (review 6 Dec 2026, M3).
+    paths.sort(key=lambda p: not any(word in p.rsplit("/", 1)[-1].lower() for word in ("ship", "gate", "release")))
+    skipped = False
     for path in paths[:MAX_FILES]:
         status, body = call(f"https://raw.githubusercontent.com/{repo}/HEAD/{path}")
-        if status != 200 or len(body) > MAX_BYTES:
+        if status != 200:
+            skipped = True
+            continue
+        if len(body) > MAX_BYTES:
             continue
         for line in body.splitlines():
             stripped = line.strip()
@@ -183,6 +190,9 @@ def _check(repo: str, fetch, now: float) -> dict:
                 continue
             if USES_LINE.match(stripped):
                 return _result("ok", "a workflow uses the Ship Gate action")
+    if skipped:
+        # A file could not be read (429, 5xx, 404 after listing): not found would be a guess (review 6 Dec 2026, M4).
+        raise _Unknown("a workflow file could not be read")
     return _result("missing", "no workflow uses the Ship Gate action yet")
 
 
@@ -210,6 +220,8 @@ def repo_status(repo: str, fetch=None, now: float | None = None, client: str = "
         out = _check(repo, fetch or _default_fetch, now)
     except _Unknown:
         out = _result("unknown", "could not check right now")
+    # The console shows "checked <time>" from this (review 6 Dec 2026, M12). A cached answer keeps its own time.
+    out["last_checked"] = now
     ttl = PASS_TTL_S if out["state"] == "ok" else OTHER_TTL_S
     with _lock:
         if len(_cache) > 500:

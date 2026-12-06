@@ -26,8 +26,12 @@ def paired_mode(monkeypatch):
 
 
 def _open(client):
-    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
-    return opened["gate_id"], opened["session_id"]
+    # A CI gate: the owner rule applies there. A built-in demo gate takes any paired phone and is never
+    # claimed by one (review 6 Dec 2026, I1; tests/test_review_fixes.py).
+    from tests.test_gate import ci_body
+
+    opened = client.post("/api/v1/ci/webhook", json=ci_body()).json()
+    return opened["id"], opened["session_id"]
 
 
 def test_token_round_trip_and_tamper(monkeypatch):
@@ -76,7 +80,10 @@ def test_paired_owner_can_approve(client, paired_mode):
     response = client.post(f"/api/v1/voice/{sid}/activity", json={"kind": "tap"}, headers={"x-shipgate-device": token})
     assert response.status_code == 200
     assert store.get_session(sid).principal == "payments-reviewers"
-    assert handle_live_tool("submit_reason", {}, sid, heard=GOOD)["accepted"] is True
+    from tests.say import reason_text
+
+    heard = reason_text(client.get(f"/api/v1/voice/{sid}").json().get("gate") or {})
+    assert handle_live_tool("submit_reason", {}, sid, heard=heard)["accepted"] is True
     assert handle_live_tool("say_go", {}, sid, heard="okay go")["accepted"] is True
     gate = client.get(f"/api/v1/gates/{gid}").json()
     go = [e["payload"] for e in gate["audit_events"] if e["kind"] == "voice.decision" and e["payload"].get("accepted")]

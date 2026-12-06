@@ -109,9 +109,11 @@ def test_predicate_is_narrow(client, paired_mode):
     assert is_demo_gate(store.get_gate(dgid)) is True
     assert is_demo_gate(store.get_gate(cgid)) is False
     assert is_demo_gate(None) is False
-    # A missing speaker is still refused on a CI gate, and on a demo gate only the unpaired laptop path differs.
+    # A missing or unlisted speaker is still refused on a CI gate. A demo gate ships nothing, so any paired
+    # phone may answer it (review 6 Dec 2026, I1).
     assert approver_allows(store.get_gate(cgid), None, "go")[0] is False
-    assert approver_allows(store.get_gate(dgid), "mallory", "go")[0] is False
+    assert approver_allows(store.get_gate(cgid), "mallory", "go")[0] is False
+    assert approver_allows(store.get_gate(dgid), "mallory", "go")[0] is True
     for kind in ("ci", "cloud_deploy", "preinstall", "install"):
         gate = store.get_gate(dgid)
         saved = gate.kind

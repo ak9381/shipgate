@@ -259,6 +259,7 @@ async function api(path, opts = {}) {
   return { ok: res.ok, status: res.status, body };
 }
 
+// innerHTML is used only with string literals from this file, never with server or user text.
 function setIcon(svg, name) {
   svg.innerHTML = name ? ICONS[name] : "";
 }
@@ -1562,14 +1563,14 @@ function renderRunbar() {
       // Fictional data first, then what the voice is, so a replay never hides which voice ran.
       mode = "REPLAY";
       if (liveNow || (liveRan && !state.liveFailed)) note = "Gemini Live · fictional data";
-      else if (state.liveFailed) note = "fictional · browser speech";
+      else if (state.liveFailed || unpairedHere()) note = "fictional · browser speech";
       else if (h.live_enabled && state.mode !== "live") note = "fictional · Gemini Live ready";
       else if (state.mode === "live") note = "fictional · Live connecting";
       else if (/fake/i.test(label)) note = "fictional · fake model";
       else note = "fictional · not Gemini";
     }
     else if (liveNow || (liveRan && !state.liveFailed)) { mode = "REAL RUN"; note = `Gemini Live · turn ${turns}`; }
-    else if (state.liveFailed) { mode = "TEST RUN"; note = "browser speech, not Gemini"; }
+    else if (state.liveFailed || unpairedHere()) { mode = "TEST RUN"; note = "browser speech, not Gemini"; }
     else if (h.live_enabled && state.mode !== "live") { mode = "NOT STARTED"; note = "Gemini Live ready"; }
     else if (state.mode === "live") { mode = "NOT STARTED"; note = "Gemini Live connecting"; }
     else if (/fake/i.test(label)) { mode = "TEST RUN"; note = "fake model, not Gemini"; }
@@ -2069,6 +2070,7 @@ async function handleUtterance(heard, tag, timing = null) {
   if (!state.callStart && tag === "typed") state.callStart = performance.now();
   stopListening();
   setYou(heard, "", tag);
+  const phaseBefore = state.phase;
   setPhase("checking");
   const text = normalise(heard);
   const body = { text, artefact_sha256: state.boundSha };
@@ -2079,6 +2081,12 @@ async function handleUtterance(heard, tag, timing = null) {
     res = await api(`/api/v1/voice/${state.sessionId}/utterance`, { method: "POST", body: JSON.stringify(body) });
   } catch {
     res = { ok: false, status: 0, body: null };
+  }
+  if (res.status === 401) {
+    // Pairing is on and this gate is not a demo: the server refused the answer. The gate is still waiting.
+    setPhase(phaseBefore === "checking" ? "paged" : phaseBefore);
+    toast("This release needs the paired phone. Still held.", "amber");
+    return;
   }
   if (!res.ok || !res.body) {
     state.endKind = "error";
@@ -2723,9 +2731,15 @@ const live = {
   inLevel: 0, outLevel: 0, lastWho: "", gateText: "", youFinal: "", youInterim: "",
 };
 
+// Pairing is on and this page has no token: the server refuses /ws/live and /ws/voice, so this page never opens
+// them. A demo gate is answered over HTTP (browser speech or typing); any other gate asks for pairing.
+function unpairedHere() {
+  return Boolean(state.health && state.health.device_auth && !deviceToken);
+}
+
 function liveWanted() {
   const h = state.health;
-  return Boolean(h && h.live_enabled && !state.liveFailed && state.sessionId && window.AudioContext && window.AudioWorkletNode && navigator.mediaDevices);
+  return Boolean(h && h.live_enabled && !unpairedHere() && !state.liveFailed && state.sessionId && window.AudioContext && window.AudioWorkletNode && navigator.mediaDevices);
 }
 
 function renderVoiceMode() {
@@ -2847,7 +2861,7 @@ function onLiveMessage(m) {
       break;
     case "error":
       if (m.code === "cap") fallbackToBrowser("Voice cap reached. Type instead.", true);
-      else if (m.code === "unpaired") { endLive("fallback"); showPairing(m.text || ""); }
+      else if (m.code === "unpaired") { fallbackToBrowser("Browser voice here. Still held."); syncPairing(); }
       else fallbackToBrowser("Gemini Live failed. Browser voice now.");
       break;
     case "closed":
@@ -3157,7 +3171,7 @@ function leaveLiveForBrowser() {
 
 function openSocket() {
   closeSocket();
-  if (!state.sessionId) return;
+  if (!state.sessionId || unpairedHere()) return;
   const sid = state.sessionId;
   let ws;
   try { ws = openWs(`${wsBase()}/ws/voice/${sid}`); } catch { return; }
@@ -3352,7 +3366,10 @@ function personHeld(g) {
 }
 
 function pickGate(gates) {
+  // An unpinned page never takes a built-in demo gate: that is another visitor's laptop demo (review 6 Dec 2026).
+  // The console's panel and QR code pin ?gate=, so a demo is still answered there.
   if (PINNED_GATE) gates = gates.filter((g) => g.id === PINNED_GATE);
+  else gates = gates.filter((g) => !g.demo);
   const open = gates.filter((g) => {
     if (!g.session_id || !g.session || g.session.state === "closed") return false;
     if (urgent(g)) return true;
@@ -3490,6 +3507,7 @@ function lockOn(g) {
   clearCaptions();
   el.typed.hidden = !HARNESS && !el.typedInput.value;
   renderKbd();
+  syncPairing();
   openSocket();
   if (personHeld(g)) { showOnHold(); renderHeader(); return; }
   const gs = g.session || {};
@@ -3696,6 +3714,30 @@ function showPairing(why) {
   document.body.appendChild(card);
 }
 
+/* Pairing on and no token: a built-in demo gate takes an unpaired answer, so it gets a one-line note that leaves
+   the call controls free. Any other gate (or no gate yet on an unpinned page) gets the pairing card. */
+function syncPairing() {
+  const note = document.getElementById("demoNote");
+  if (!unpairedHere()) { if (note) note.remove(); return; }
+  if (PINNED_GATE && !state.gate) return; // wait for the pinned gate before choosing
+  if (state.gate && state.gate.demo) {
+    const card = document.getElementById("pairCard");
+    if (card) card.remove();
+    if (note) return;
+    const line = document.createElement("div");
+    line.id = "demoNote";
+    line.className = "connbox";
+    line.setAttribute("role", "note");
+    line.textContent = "Demo release: answer here, no pairing needed. A CI release needs the paired phone.";
+    const app = document.getElementById("app");
+    const bar = app && app.querySelector(".appbar");
+    if (bar) bar.after(line); else document.body.appendChild(line);
+    return;
+  }
+  if (note) note.remove();
+  showPairing("");
+}
+
 /* ---------- connection: tell the setup page this phone is paired; test it; forget it ---------- */
 
 // Bare fetch on purpose: api() wipes the stored token on a 401, and a hello must never do that.
@@ -3763,12 +3805,17 @@ if (deviceToken) {
   });
 }
 
+/* The setup page shows the phone green only for a hello in the last 15 minutes. Say hello again every
+   5 minutes while this page is open and visible, so an open phone stays green and a closed one goes grey. */
+const HELLO_EVERY_MS = 5 * 60 * 1000;
+setInterval(() => { if (deviceToken && document.visibilityState === "visible") sendHello(); }, HELLO_EVERY_MS);
+
 async function loadHealth() {
   try {
     const r = await api("/api/v1/health");
     if (r.ok && r.body) {
-      if (r.body.device_auth && !deviceToken) showPairing("");
       state.health = r.body;
+      syncPairing();
       readReviewerLabel(r.body);
       renderVoiceMode();
     }

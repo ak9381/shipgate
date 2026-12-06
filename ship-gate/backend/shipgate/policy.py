@@ -40,6 +40,12 @@ def approver_allows(gate, speaker: str | None, intent: str) -> tuple[bool, str]:
         if os.environ.get("SHIPGATE_DEVICE_AUTH") == "1" and is_demo_gate(gate):
             return True, "demo release: unpaired laptop answer, no approver"
         return False, "speaker missing"
+    from shipgate.services import is_demo_gate
+
+    if os.environ.get("SHIPGATE_DEVICE_AUTH") == "1" and is_demo_gate(gate):
+        # A built-in demo gate ships nothing real (a fixture digest, in-memory rollout). Any paired phone may answer
+        # it; its fixture CODEOWNERS are not real people (review 6 Dec 2026, I1). CI gates keep the owner rule.
+        return True, "demo release: paired phone, demo ships nothing"
     names = allow_list(gate)
     # An install (shipgate install) has no CODEOWNERS: any paired approver may decide it. A release always needs a
     # listed owner, and a release with an empty list refuses everyone (fail closed).

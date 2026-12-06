@@ -92,7 +92,12 @@ def transport():
 
 
 def parse_notification(message: dict) -> dict:
-    attributes = (message.get("message") or {}).get("attributes") or message.get("attributes") or {}
+    # Review 6 Dec 2026, M1: a non-object "message" or "attributes" raised a 500. Anything malformed is refused.
+    inner = message.get("message") if isinstance(message, dict) else None
+    inner = inner if isinstance(inner, dict) else {}
+    attributes = inner.get("attributes") or (message.get("attributes") if isinstance(message, dict) else None) or {}
+    if not isinstance(attributes, dict):
+        return {"ok": False, "reason": "notification attributes are not an object"}
     action = attributes.get("Action") or ""
     rollout = attributes.get("Rollout") or ""
     if action != "Required":

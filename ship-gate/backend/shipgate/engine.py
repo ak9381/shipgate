@@ -145,9 +145,14 @@ def _fleet_public(gate: Gate) -> dict:
 
 
 def public_gate(gate: Gate) -> dict:
+    from shipgate.services import is_demo_gate
+
     return {
         "id": gate.id,
         "kind": gate.kind,
+        # A built-in demo release: ships nothing real, may be answered unpaired over HTTP. The phone page uses it
+        # to skip the pairing card and to keep an unpinned phone off other visitors' demos (e2e review, 6 Dec 2026).
+        "demo": is_demo_gate(gate),
         "repo": gate.repo,
         "ref": gate.ref,
         "status": gate.status,
@@ -1233,6 +1238,35 @@ def _first_headline(*results: dict | None) -> str:
     return ""
 
 
+# Every intent parse_intent can return. A scripted intent outside this list is treated as "unknown"
+# (review 6 Dec 2026, C1: a made-up intent counted as accepted and cleared the silence rollback).
+KNOWN_INTENTS = frozenset(
+    {
+        "barge", "start_release", "hold", "rollback", "swap", "allow_once", "go", "widen", "load_it",
+        "block_install", "allow_install", "reason", "unknown",
+    }
+)
+
+# A go is one of these whole phrases (after punctuation is dropped), or a Hindi "go kar do" / "go karo".
+# "go back", "go no further" and "confirm nothing" are not a go (review 6 Dec 2026, I5).
+GO_PHRASES = frozenset(
+    {
+        "go", "go ahead", "go for it", "go go", "go now", "go please", "go ahead please", "go ahead now",
+        "go ahead and ship", "go ahead and ship it", "confirm", "confirm it", "confirmed", "confirm go",
+    }
+)
+
+
+def _go_with_digest(cleaned: str) -> bool:
+    """"go 5b84" or "go e3dac0fe...": go followed only by hex characters (at least 4), the digest read aloud.
+    The hash check still decides; this only keeps "go back" or "go home" from counting as a go."""
+    head, _, tail = cleaned.partition(" ")
+    if head not in {"go", "confirm"} or not tail:
+        return False
+    tokens = tail.split()
+    return all(re.fullmatch(r"[0-9a-f]+", token) for token in tokens) and len("".join(tokens)) >= 4
+
+
 def parse_intent(text: str) -> tuple[str, str]:
     cleaned = " ".join(text.strip().lower().replace(".", " ").replace(",", " ").split())
     if cleaned in {"ruk jao", "ruko", "wait wait"} or "ruk jao" in cleaned:
@@ -1253,7 +1287,7 @@ def parse_intent(text: str) -> tuple[str, str]:
         return "swap", ""
     if "allow once kar" in cleaned or cleaned == "allow once" or cleaned.startswith("allow once"):
         return "allow_once", ""
-    if "go kar do" in cleaned or "go karo" in cleaned or cleaned in {"go", "go ahead", "confirm", "confirm it"} or cleaned.startswith("go ") or cleaned.startswith("confirm "):
+    if "go kar do" in cleaned or "go karo" in cleaned or cleaned in GO_PHRASES or _go_with_digest(cleaned):
         return "go", ""
     if any(phrase in cleaned for phrase in ("hold karo", "hold kar do", "ise rok", "rok do")) or cleaned.startswith("hold") or cleaned in {
         "no",
@@ -1275,7 +1309,22 @@ def parse_intent(text: str) -> tuple[str, str]:
     return "unknown", ""
 
 
+def _shipped(gate: Gate) -> bool:
+    """True once the ship tool has run for this gate (a tool.go event)."""
+    return any(event.get("kind") == "tool.go" for event in store.events_for(gate.id))
+
+
 def barge_in(session_id: str, text: str = "") -> dict:
+    """Takes the gate lock, like speak and ship (review 6 Dec 2026, I10)."""
+    session = store.get_session(session_id)
+    gate_id = session.gate_id if session is not None else ""
+    if not gate_id:
+        return _barge_in(session_id, text)
+    with gate_lock(gate_id):
+        return _barge_in(session_id, text)
+
+
+def _barge_in(session_id: str, text: str = "") -> dict:
     """Cancel a spoken go or widen that the ship tool has not run yet.
 
     Silence and this interruption take the safe route. No latency mark is added.
@@ -1773,6 +1822,13 @@ def _speak(
     if _sandbox_running(gate):
         # The approver is not asked until the sandbox reports. Nothing spoken counts before that.
         return {"accepted": False, "fail_closed": True, "reason": "sandbox still running; held", "status": gate.status, "shipped": False}
+    if scripted_intent is not None and scripted_intent not in KNOWN_INTENTS:
+        scripted_intent = "unknown"
+    intent_now = scripted_intent or parse_intent(text)[0]
+    if intent_now == "rollback":
+        # Tightening is always allowed, on a closed session too, and before a pause or stop's "why"
+        # (review 6 Dec 2026, I3: the first "roll back" after a pause was saved as the reason).
+        return rollback(gate.id, session_id, text or "roll back", channel)
     if session.state == "asking_why":
         replay = _save_replay(gate, session, "why", text, "", artefact_sha256 or "", True)
         session.state = "closed"
@@ -1781,10 +1837,6 @@ def _speak(
         store.append_event(gate.id, "voice.why", {"text": text}, _now())
         _publish_gate(gate)
         return {"accepted": True, "intent": "why", "status": gate.status, "replay": replay, "shipped": False}
-    intent_now = scripted_intent or parse_intent(text)[0]
-    if intent_now == "rollback":
-        # Tightening is always allowed, on a closed session too.
-        return rollback(gate.id, session_id, text or "roll back", channel)
     if session.state == "closed":
         # Audit only. Do not append a decision: the ship tool still reads the earlier go.
         intent, _arg = (scripted_intent, "") if scripted_intent else parse_intent(text)
@@ -1891,8 +1943,11 @@ def _speak(
         pass
     elif intent == "unknown":
         accepted = False
-        gate.status = "held"
-        gate.decision = "hold"
+        # An unrecognised sentence never moves a shipped gate (review 6 Dec 2026, I4): "okay thanks" on an open
+        # call turned a healthy rollout into held, which the deploy job reads as roll back. Before ship it holds.
+        if gate.status not in {"rolling_out", "clear"} and not _shipped(gate):
+            gate.status = "held"
+            gate.decision = "hold"
     elif intent == "hold" or not matched:
         if intent == "go" and not matched:
             gate.status = "rejected"
@@ -2008,7 +2063,8 @@ def activity(session_id: str, kind: str) -> dict | None:
     if session is None:
         return None
     store.touch(session)
-    if session.deadline is not None and session.state not in {"closed"}:
+    # A health-spike alert is not pushed out: typing must not defer the rollback (review 6 Dec 2026, M8).
+    if session.deadline is not None and session.state not in {"closed"} and session.alert_reason != "health_spike":
         session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
     return {"ok": True, "kind": kind, "silence_remaining_s": round(session.deadline - time.monotonic(), 1) if session.deadline else None}
 
@@ -2211,6 +2267,16 @@ def _save_replay(gate: Gate, session: Session, kind: str, text: str, intent: str
 
 
 def silence_transition(session_id: str, source: str) -> dict | None:
+    """Takes the gate lock, like speak and ship (review 6 Dec 2026, I10)."""
+    session = store.get_session(session_id)
+    gate_id = session.gate_id if session is not None else ""
+    if not gate_id:
+        return _silence_transition(session_id, source)
+    with gate_lock(gate_id):
+        return _silence_transition(session_id, source)
+
+
+def _silence_transition(session_id: str, source: str) -> dict | None:
     session = store.get_session(session_id)
     if session is None or session.silence_consumed:
         return None
@@ -2523,6 +2589,11 @@ def rollback(gate_id: str, session_id: str, text: str = "roll back", channel: st
 
 
 def stop(gate_id: str) -> dict:
+    with gate_lock(gate_id):
+        return _stop(gate_id)
+
+
+def _stop(gate_id: str) -> dict:
     gate = store.get_gate(gate_id)
     if gate is None:
         return {"ok": False, "status_code": 404}
@@ -2540,9 +2611,20 @@ def stop(gate_id: str) -> dict:
 
 
 def pause(gate_id: str) -> dict:
+    with gate_lock(gate_id):
+        return _pause(gate_id)
+
+
+def _pause(gate_id: str) -> dict:
     gate = store.get_gate(gate_id)
     if gate is None:
         return {"ok": False, "status_code": 404}
+    if gate.status in FINAL_STATES or (_shipped(gate) and gate.status not in {"rolling_out", "clear"}):
+        # Pause only tightens (review 6 Dec 2026, I2). A stopped, rolled back, blocked or rejected gate, or a shipped
+        # gate the deploy job is rolling back (held after ship), keeps its state: "paused" would turn roll back into freeze.
+        store.append_event(gate.id, "console.pause", {"paused": False, "effect": "unchanged", "status": gate.status}, _now())
+        _publish_gate(gate)
+        return {"ok": True, "asked_phone": False, "session_id": gate.session_id, "status": gate.status, "effect": "unchanged"}
     gate.status = "paused"
     gate.rollout["paused"] = True
     session = store.get_session(gate.session_id) if gate.session_id else None
@@ -2701,7 +2783,10 @@ def compliance(gate_id: str) -> dict:
     if jdk:
         lines.append("")
         lines.append(
-            "CVE-2026-114938 is High, CVSS 8.1, from NVD, OpenJDK, and CERT-EU. "
+            "CVE-2026-114938 is High, CVSS 8.1, from NVD, OpenJDK and CERT-EU. "
+            "Sources: https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=CVE-2026-114938 , "
+            "https://cert.europa.eu/publications/security-advisories/2026-021/ , "
+            "https://openjdk.org/groups/vulnerability/advisories/2026-11-17 . "
             "It was not in OSV.dev as of 19 Nov 2026. Severity stays High."
         )
     lines.append("")
@@ -2712,7 +2797,7 @@ def compliance(gate_id: str) -> dict:
 def latency_report() -> dict:
     cohorts: dict[str, dict] = {
         "local-scripted-fake": {"records": [], "live_gemini": False},
-        "live-gemini": {"records": [], "live_gemini": True, "note": "No live Gemini Live session has been run."},
+        "live-gemini": {"records": [], "live_gemini": True, "note": "No run in this cohort. This older panel counts pipeline stage timings only; Gemini Live turn latency is in /api/v1/latency/decisions."},
     }
     labels = set()
     for gate in store.list_gates():
@@ -2741,7 +2826,7 @@ def latency_report() -> dict:
             "note": row.get("note") if not records else None,
         }
     if not rendered["live-gemini"]["n"]:
-        rendered["live-gemini"]["note"] = "No live Gemini Live session has been run."
+        rendered["live-gemini"]["note"] = "No run in this cohort. This older panel counts pipeline stage timings only; Gemini Live turn latency is in /api/v1/latency/decisions."
         rendered["live-gemini"]["live_gemini"] = False
     provider_label = labels.pop() if len(labels) == 1 else ("mixed" if labels else None)
     return {
