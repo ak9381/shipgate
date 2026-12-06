@@ -27,6 +27,7 @@ import { PairPanel } from "./PairPanel";
 import { PhonePanel, type BeforeRelease, type PanelHandle } from "./PhonePanel";
 import { Digest, Hash } from "./Receipt";
 import { SandboxPanel } from "./Sandbox";
+import { SetupView } from "./Setup";
 import { ApproversView } from "./Signals";
 import { cohortLabel, heldSummary } from "./cohorts";
 import type { AuditExport, Economics, Meter, ReleaseLine, Timeline, Verify } from "./types";
@@ -80,11 +81,17 @@ function mmss(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-type Route = { view: "canvas" } | { view: "node"; id: PageId };
+type Route = { view: "canvas" } | { view: "node"; id: PageId } | { view: "setup" } | { view: "demo" };
 
+/* Setup is the front door only for a bare URL: an empty hash and no ?gate= link. "#/" stays the canvas,
+   so every existing canvas, card-page and gate link keeps working. */
 function readRoute(): Route {
-  const match = /^#\/node\/([\w-]+)/.exec(window.location.hash);
+  const hash = window.location.hash;
+  const match = /^#\/node\/([\w-]+)/.exec(hash);
   if (match && isPageId(match[1])) return { view: "node", id: match[1] };
+  if (hash === "#/setup") return { view: "setup" };
+  if (hash === "#/demo") return { view: "demo" };
+  if (hash === "" && !new URLSearchParams(window.location.search).has("gate")) return { view: "setup" };
   return { view: "canvas" };
 }
 
@@ -393,7 +400,14 @@ export default function App() {
 
   /* One title per page, so tabs and history say where you are. */
   useEffect(() => {
-    document.title = route.view === "node" ? `${TITLES[route.id]} · Ship Gate` : "Ship Gate console";
+    document.title =
+      route.view === "node"
+        ? `${TITLES[route.id]} · Ship Gate`
+        : route.view === "setup"
+          ? "Set up · Ship Gate"
+          : route.view === "demo"
+            ? "chai-shop demo · Ship Gate"
+            : "Ship Gate console";
   }, [route]);
 
   const dockRef = useRef<HTMLElement>(null);
@@ -1041,7 +1055,16 @@ export default function App() {
   ) : null;
   const showReceipt = Boolean(shown) && (j.outcome === "released" || j.outcome === "refused" || j.sub === "bound");
 
-  const onPage = route.view === "node";
+  /* Card pages and the setup views both hide the canvas and the dock. */
+  const onPage = route.view !== "canvas";
+  const onSetup = route.view === "setup" || route.view === "demo";
+
+  /* The demo's "Try a release now": back to the canvas, then the same start as the dock's Start button. */
+  function tryRelease() {
+    window.location.hash = "#/";
+    setLine(DEMO_LINE);
+    void openLine(DEMO_LINE).then(() => wordRef.current?.focus({ preventScroll: true }));
+  }
   const stepName = STEP_NAMES[j.step - 1];
   const followOffscreen = !onPage && !follow && !atStart && !inView(active, cam, area);
 
@@ -1114,9 +1137,20 @@ export default function App() {
             <Icon name="phone" />
             Pair a phone
           </button>
+          {onSetup ? (
+            <a className="pillbtn glass sm" href="#/">
+              <Icon name="right" />
+              Skip to canvas
+            </a>
+          ) : (
+            <a className="pillbtn glass sm" href="#/setup">
+              <Icon name="check" />
+              Setup
+            </a>
+          )}
           <a className="pillbtn glass sm" href="#/node/judges">
             <Icon name="scale" />
-            Judges’ evidence
+            <span className="judges-word">Judges’ evidence</span>
           </a>
         </div>
       </header>
@@ -1266,6 +1300,12 @@ export default function App() {
               testLink: j.outcome === "released" && firstRun ? testControl("released") : null,
             }}
           />
+        </div>
+      ) : null}
+
+      {onSetup ? (
+        <div className="pg-scroll">
+          <SetupView key={route.view} demo={route.view === "demo"} onPair={() => setPairOpen(true)} onTry={tryRelease} />
         </div>
       ) : null}
 

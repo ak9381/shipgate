@@ -15,7 +15,7 @@ function phonePageUrl(): string {
   return base.startsWith("http") ? base : `${window.location.origin}${base}`;
 }
 
-function PairQr({ text }: { text: string }) {
+export function PairQr({ text }: { text: string }) {
   const code = useMemo(() => {
     try {
       return qrPath(text);

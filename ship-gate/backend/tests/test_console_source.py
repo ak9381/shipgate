@@ -34,3 +34,50 @@ def test_console_has_no_release_controls():
         assert not HANDLER.search(text), path.name
         for button in BUTTON.findall(text):
             assert not FORBIDDEN.search(button), button
+
+
+def test_setup_only_on_empty_hash():
+    app = (SRC / "App.tsx").read_text(encoding="utf-8")
+    # Setup is the front door only for a bare URL: empty hash and no ?gate= link. "#/" stays the canvas.
+    assert 'hash === ""' in app
+    assert '.has("gate")' in app
+    assert '"#/setup"' in app and '"#/demo"' in app
+    assert re.search(r"\^#\\/node\\/", app), "the #/node/* route must stay"
+    assert 'href="#/setup"' in app
+    assert "Skip to canvas" in app
+    assert '<a className="pillbtn glass sm" href="#/"' in app
+    assert "<SetupView" in app
+
+
+def test_demo_prefills_chai_shop():
+    text = (SRC / "Setup.tsx").read_text(encoding="utf-8")
+    assert 'DEMO_HANDLE = "ak9381"' in text
+    assert 'DEMO_REPO = "ak9381/chai-shop"' in text
+    assert "readOnly={demo}" in text
+    for url in (
+        "https://github.com/ak9381/chai-shop",
+        "https://github.com/ak9381/chai-shop/blob/main/.github/workflows/release.yml",
+        "https://github.com/ak9381/chai-shop/actions/workflows/release.yml",
+        "https://github.com/ak9381/chai-shop/actions/runs/47617354468",
+    ):
+        assert url in text
+    assert "Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online." in text
+    assert "Open the live canvas" in text
+    assert "Try a release now (no phone needed)" in text
+    assert "The CI test proves a holder of the signing secret called." in text
+    assert "The phone test proves that handle's phone is online." in text
+    api = (SRC / "setupApi.ts").read_text(encoding="utf-8")
+    assert "/api/v1/setup/status" in api
+
+
+def test_canvas_button_gated_on_three():
+    text = (SRC / "Setup.tsx").read_text(encoding="utf-8")
+    assert "of 3 connected" in text
+    assert "Go to the live canvas" in text
+    # A link, not a button (buttons never say go), and it has no target until all three are green.
+    assert "aria-disabled={connected < 3}" in text
+    assert 'href={connected === 3 ? "#/" : undefined}' in text
+    # No polling loop faster than every 10 s; polling stops after about two minutes.
+    api = (SRC / "setupApi.ts").read_text(encoding="utf-8")
+    assert "POLL_MS = 10_000" in api or "POLL_MS = 15_000" in api
+    assert "POLL_FOR_MS = 120_000" in api
