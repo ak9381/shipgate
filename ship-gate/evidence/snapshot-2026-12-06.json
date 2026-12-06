@@ -1,0 +1,376 @@
+{
+  "captured_at": "2026-12-06T07:03:31+00:00",
+  "chain": {
+    "count": 499,
+    "file": "snapshot-2026-12-06.chain.jsonl",
+    "service_report": {
+      "count": 499,
+      "index": null,
+      "ok": true,
+      "unverified_count": 0
+    },
+    "verified_at_capture": {
+      "count": 499,
+      "index": null,
+      "ok": true
+    }
+  },
+  "cost_per_decision": {
+    "label": "measured",
+    "mean_usd": 0.03390975,
+    "median_usd": 0.02437125,
+    "n": 8,
+    "note": "Measured usage x list price on the date above. Not a bill.",
+    "price_pages": [
+      "https://cloud.google.com/model-garden/pricing (redirected from https://cloud.google.com/vertex-ai/generative-ai/pricing), Gemini 3.8 Live API and Gemini 3.8 Flash rows, read 2 Dec 2026"
+    ],
+    "price_source": "measured usage x list price read 2026-12-02",
+    "prices_read_on": "2026-12-02",
+    "total_usd": 0.271278
+  },
+  "date": "2026-12-06",
+  "gates": [
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": "b7b45054406e03c4cdb2d11eebb330f1c59d879b2129d88447e6975e14eb7f5c",
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-06T06:48:55.385819+00:00",
+      "decision": "hold",
+      "gate_events": 22,
+      "id": "g_7d79f89ad418",
+      "kind": "ci",
+      "outcome": "held",
+      "package": "chai-pay-sdk@1.4.0, moment@2.29.1",
+      "provider_label": "gemini",
+      "ref": "release/payments-day",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": null,
+        "verdict": null
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47619774252",
+      "status": "stopped",
+      "summary": "Held at 06:49 UTC: chai-shop. Nothing ships."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": "a89629e5ca6ea384cc7b8fd424a542eb29e850ca585bcd3c39d8819ec3987d1d",
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-06T06:44:12.971500+00:00",
+      "decision": "hold",
+      "gate_events": 42,
+      "id": "g_1afeb7760c05",
+      "kind": "ci",
+      "outcome": "rolled_back",
+      "package": "chai-pay-sdk@1.4.0",
+      "provider_label": "gemini",
+      "ref": "feature/payments-flaky",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": "gemini-reviewer",
+        "verdict": "pass"
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47619378642",
+      "status": "rolled_back",
+      "summary": "Rolled back at 06:47 UTC: chai-shop. Back on the last good build."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": "3f7b8084bd067df27d0d69dfeb01c4b20d625eed3c82783989623cfff561e167",
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-06T06:20:02.457384+00:00",
+      "decision": "hold",
+      "gate_events": 160,
+      "id": "g_d26499b14e63",
+      "kind": "ci",
+      "outcome": "bound",
+      "package": "chai-pay-sdk@1.4.0",
+      "provider_label": "gemini",
+      "ref": "feature/payments",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": "gemini-reviewer",
+        "verdict": "pass"
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47617354468",
+      "status": "rolling_out",
+      "summary": "Approved by ak9381 at 06:22 UTC: chai-shop; It adds card payments. Reviewer passed (Gemini). Bound to 5b84 fb8d."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": null,
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-05T17:04:08.733594+00:00",
+      "decision": "hold",
+      "gate_events": 22,
+      "id": "g_56c51bc6f4d9",
+      "kind": "ci",
+      "outcome": "held",
+      "package": "chai-pay-sdk@1.4.0, moment@2.29.1",
+      "provider_label": "gemini",
+      "ref": "release/payments-day",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": null,
+        "verdict": null
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47545628316",
+      "status": "stopped",
+      "summary": "Held at 17:05 UTC: chai-shop. Nothing ships."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": null,
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-05T16:55:59.292763+00:00",
+      "decision": "hold",
+      "gate_events": 47,
+      "id": "g_366dbf7034ed",
+      "kind": "ci",
+      "outcome": "rolled_back",
+      "package": "chai-pay-sdk@1.4.0",
+      "provider_label": "gemini",
+      "ref": "feature/payments-flaky",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": "gemini-reviewer",
+        "verdict": "pass"
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47544838837",
+      "status": "rolled_back",
+      "summary": "Rolled back at 17:02 UTC: chai-shop. Back on the last good build."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": null,
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-05T16:46:13.732813+00:00",
+      "decision": "hold",
+      "gate_events": 89,
+      "id": "g_caff76d51031",
+      "kind": "ci",
+      "outcome": "bound",
+      "package": "chai-pay-sdk@1.4.0",
+      "provider_label": "gemini",
+      "ref": "feature/payments",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": "gemini-reviewer",
+        "verdict": "pass"
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47543909964",
+      "status": "rolling_out",
+      "summary": "Approved by ak9381 at 16:48 UTC: chai-shop; It adds card payments. Reviewer passed (Gemini). Bound to 5b84 fb8d."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": null,
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-05T16:42:05.418206+00:00",
+      "decision": "hold",
+      "gate_events": 79,
+      "id": "g_dab4ea209ebd",
+      "kind": "ci",
+      "outcome": "held",
+      "package": "chai-pay-sdk@1.4.0",
+      "provider_label": "gemini",
+      "ref": "feature/payments",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": "gemini-reviewer",
+        "verdict": "pass"
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47543521310",
+      "status": "stopped",
+      "summary": "Held at 16:44 UTC: chai-shop. Nothing ships."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": null,
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-05T16:38:35.646867+00:00",
+      "decision": "hold",
+      "gate_events": 22,
+      "id": "g_d52d309979b7",
+      "kind": "ci",
+      "outcome": "held",
+      "package": "chai-pay-sdk@1.4.0, moment@2.29.1",
+      "provider_label": "gemini",
+      "ref": "release/payments-day",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": null,
+        "verdict": null
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47543189895",
+      "status": "stopped",
+      "summary": "Held at 16:39 UTC: chai-shop. Nothing ships."
+    },
+    {
+      "chain_verified": true,
+      "cloud_logging_insert_id": null,
+      "cloud_logging_log": "projects/ship-gate/logs/shipgate-audit",
+      "created_at": "2026-12-05T16:37:34.674007+00:00",
+      "decision": "block",
+      "gate_events": 16,
+      "id": "g_d9ed0822cfe9",
+      "kind": "ci",
+      "outcome": "blocked",
+      "package": "chai-pay-sdk@1.4.1",
+      "provider_label": "gemini",
+      "ref": "feature/payments-tampered",
+      "repo": "chai-shop",
+      "reviewer": {
+        "label": null,
+        "verdict": null
+      },
+      "run_url": "https://github.com/ak9381/chai-shop/actions/runs/47543099330",
+      "status": "blocked",
+      "summary": "Blocked at 16:42 UTC: chai-shop. Nothing ships."
+    }
+  ],
+  "held_to_verdict": {
+    "definition": "audit log held to verdict, not voice latency",
+    "label": "measured",
+    "median_ms": 139238.69400000002,
+    "n": 5,
+    "p95_ms": 220722.64759999997
+  },
+  "label": "Recorded snapshot",
+  "latency_cohorts": {
+    "gemini-text": {
+      "complete_runs": 0,
+      "live_gemini": false,
+      "n": 9,
+      "note": null,
+      "provider_label": "gemini",
+      "stages": {
+        "human_turn_ms": {
+          "n": 5,
+          "p50": 102383.291,
+          "p95": 110032.718
+        },
+        "release_commit_ms": {
+          "n": 5,
+          "p50": 1164.93,
+          "p95": 1747.303
+        },
+        "scan_ms": {
+          "n": 9,
+          "p50": 205.727,
+          "p95": 685.471
+        },
+        "total_e2e_ms": {
+          "n": 5,
+          "p50": 139482.532,
+          "p95": 239477.467
+        },
+        "voice_dispatch_ms": {
+          "n": 8,
+          "p50": 32648.793,
+          "p95": 129136.875
+        }
+      }
+    },
+    "live-gemini": {
+      "complete_runs": 0,
+      "live_gemini": false,
+      "n": 0,
+      "note": "No live Gemini Live session has been run.",
+      "provider_label": null,
+      "stages": {
+        "human_turn_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "release_commit_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "scan_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "total_e2e_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "voice_dispatch_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        }
+      }
+    },
+    "local-scripted-fake": {
+      "complete_runs": 0,
+      "live_gemini": false,
+      "n": 0,
+      "note": null,
+      "provider_label": null,
+      "stages": {
+        "human_turn_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "release_commit_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "scan_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "total_e2e_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        },
+        "voice_dispatch_ms": {
+          "n": 0,
+          "p50": null,
+          "p95": null
+        }
+      }
+    }
+  },
+  "models": {
+    "live_model": "gemini-3.8-live",
+    "live_voice": "Despina",
+    "llm": "gemini",
+    "provider_label": "gemini",
+    "reviewer_label": "gemini-reviewer",
+    "text_model": "gemini-3.8-flash"
+  },
+  "schema": "shipgate.evidence.snapshot/1",
+  "service": {
+    "commit": null,
+    "note": "The service does not expose its revision or commit.",
+    "revision": null
+  },
+  "source_url": "https://ship-gate-387831123481.us-central1.run.app",
+  "voice_latency": {
+    "after_check": {
+      "definition": "After a check: includes the Gemini reviewer or a gate tool",
+      "label": "measured",
+      "median_ms": 2893.35,
+      "n": 14,
+      "p95_ms": 10700.289999999995
+    },
+    "reply": {
+      "definition": "Gemini's reply: end of your voice to its first audio",
+      "label": "measured",
+      "median_ms": 1373.7,
+      "n": 4,
+      "p95_ms": 1406.3
+    },
+    "source": "/api/v1/latency/decisions live_turns, server side"
+  }
+}
