@@ -412,6 +412,50 @@ async def sandbox_report(gate_id: str, request: Request) -> dict:
     return result["gate"]
 
 
+@app.get("/api/v1/setup/status")
+def setup_status(principal: str = "", repo: str = "") -> dict:
+    """The three setup checks. An empty param leaves that check waiting. Never returns a secret."""
+    from shipgate import setup_checks
+
+    waiting = {"state": "waiting", "label": "not checked yet"}
+    phone = setup_checks.phone_status(principal) if principal.strip() else dict(waiting, last_seen=None)
+    repo_check = setup_checks.repo_status(repo) if repo.strip() else dict(waiting)
+    if not repo.strip():
+        ci = dict(waiting, last_signed=None)
+    elif setup_checks.REPO_RE.fullmatch(repo):
+        ci = setup_checks.ci_status(repo)
+    else:
+        ci = {"state": "invalid", "label": "repo must look like owner/name", "last_signed": None}
+    parts = {"phone": phone, "repo": repo_check, "ci": ci}
+    return parts | {"connected": sum(1 for part in parts.values() if part["state"] == "ok")}
+
+
+@app.post("/api/v1/setup/phone-hello")
+def setup_phone_hello(request: Request) -> dict:
+    """The paired phone says hello. Always 200, so a page never treats a bad token as a crash."""
+    from shipgate import device_auth, setup_checks
+
+    if not device_auth.required():
+        return {"ok": False, "principal": "", "reason": "pairing is off"}
+    result = device_auth.verify(device_auth.token_from(request.headers, request.query_params))
+    if result["ok"]:
+        setup_checks.record_phone_hello(result["principal"])
+    return {"ok": bool(result["ok"]), "principal": result["principal"], "reason": result["reason"]}
+
+
+@app.post("/api/v1/setup/ci-ping")
+async def setup_ci_ping(request: Request) -> dict:
+    """CI proves it holds the signing secret. Signed exactly like the gate webhook."""
+    from shipgate import setup_checks
+
+    body = await _signed_json(request, limit=2048)
+    repo = body.get("repo") if isinstance(body, dict) else None
+    if not isinstance(repo, str) or not setup_checks.REPO_RE.fullmatch(repo):
+        raise HTTPException(status_code=400, detail="fail closed: repo must look like owner/name")
+    setup_checks.record_ci_ping(repo)
+    return {"ok": True}
+
+
 @app.get("/api/v1/gates")
 def list_gates(status: str | None = None) -> dict:
     gates = [engine.public_gate(gate) for gate in store.list_gates()]
