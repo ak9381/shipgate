@@ -17,7 +17,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 REPO_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
-USES = "uses: ak9381/shipgate/ship-gate/gate-action@"
+USES_LINE = re.compile(r"(?:-\s*)?uses:\s*ak9381/shipgate/ship-gate/gate-action@")
 HELLO_WINDOW_S = 15 * 60
 MAX_FILES = 10
 MAX_BYTES = 256 * 1024
@@ -25,12 +25,16 @@ TIMEOUT_S = 5
 PASS_TTL_S = 3600
 OTHER_TTL_S = 60
 GITHUB_PER_HOUR = 50
+CLIENT_NEW_PER_HOUR = 3
+TOTAL_TIME_S = 8.0
+_clock = time.monotonic
 
 _lock = threading.Lock()
 _hellos: dict[str, float] = {}
 _pings: dict[str, float] = {}
 _cache: dict[str, tuple[float, dict]] = {}
 _github_calls: list[float] = []
+_client_checks: dict[str, list[float]] = {}
 
 
 def reset() -> None:
@@ -39,6 +43,7 @@ def reset() -> None:
         _pings.clear()
         _cache.clear()
         _github_calls.clear()
+        _client_checks.clear()
 
 
 def _iso(ts: float) -> str:
@@ -83,7 +88,7 @@ def ci_status(repo: str) -> dict:
     from shipgate.store import store
 
     key = repo.lower()
-    prefix = f"https://github.com/{key}/actions/runs/"
+    run_url = re.compile(rf"https://github\.com/{re.escape(key)}/actions/runs/[0-9]{{1,20}}", re.IGNORECASE)
     seen: list[datetime] = []
     ping = _pings.get(key)
     if ping is not None:
@@ -91,8 +96,8 @@ def ci_status(repo: str) -> dict:
     for gate in store.list_gates():
         if gate.kind != "ci":
             continue
-        url = str((gate.ci or {}).get("run_url") or "").lower()
-        if url.startswith(prefix):
+        url = str((gate.ci or {}).get("run_url") or "")
+        if run_url.fullmatch(url):
             try:
                 when = datetime.fromisoformat(gate.created_at)
                 seen.append(when if when.tzinfo else when.replace(tzinfo=timezone.utc))
@@ -139,7 +144,11 @@ def _budget(now: float) -> None:
 
 
 def _check(repo: str, fetch, now: float) -> dict:
+    deadline = _clock() + TOTAL_TIME_S
+
     def call(url: str) -> tuple[int, str]:
+        if _clock() > deadline:
+            raise _Unknown("took too long")
         _budget(now)
         try:
             return fetch(url)
@@ -172,12 +181,12 @@ def _check(repo: str, fetch, now: float) -> dict:
             stripped = line.strip()
             if stripped.startswith("#"):
                 continue
-            if USES in stripped:
+            if USES_LINE.match(stripped):
                 return _result("ok", "a workflow uses the Ship Gate action")
     return _result("missing", "no workflow uses the Ship Gate action yet")
 
 
-def repo_status(repo: str, fetch=None, now: float | None = None) -> dict:
+def repo_status(repo: str, fetch=None, now: float | None = None, client: str = "") -> dict:
     repo = str(repo or "")
     if not REPO_RE.fullmatch(repo):
         return _result("invalid", "repo must look like owner/name")
@@ -188,6 +197,15 @@ def repo_status(repo: str, fetch=None, now: float | None = None) -> dict:
     hit = _cache.get(key)
     if hit and hit[0] > now:
         return dict(hit[1])
+    with _lock:
+        mine = [t for t in _client_checks.get(client, []) if t > now - 3600]
+        if len(mine) >= CLIENT_NEW_PER_HOUR:
+            _client_checks[client] = mine
+            return _result("unknown", "too many repo checks from here, try again later")
+        mine.append(now)
+        _client_checks[client] = mine
+        if len(_client_checks) > 2000:
+            _client_checks.clear()
     try:
         out = _check(repo, fetch or _default_fetch, now)
     except _Unknown:

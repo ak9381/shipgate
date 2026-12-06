@@ -110,6 +110,8 @@ FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")
 
 
 def bucket_for(method: str, path: str) -> str | None:
+    if method.upper() == "GET" and path == "/api/v1/setup/status":
+        return "setup"
     if method.upper() != "POST":
         return None
     for pattern, name in ROUTES:

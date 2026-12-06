@@ -413,13 +413,13 @@ async def sandbox_report(gate_id: str, request: Request) -> dict:
 
 
 @app.get("/api/v1/setup/status")
-def setup_status(principal: str = "", repo: str = "") -> dict:
+def setup_status(request: Request, principal: str = "", repo: str = "") -> dict:
     """The three setup checks. An empty param leaves that check waiting. Never returns a secret."""
-    from shipgate import setup_checks
+    from shipgate import limits, setup_checks
 
     waiting = {"state": "waiting", "label": "not checked yet"}
     phone = setup_checks.phone_status(principal) if principal.strip() else dict(waiting, last_seen=None)
-    repo_check = setup_checks.repo_status(repo) if repo.strip() else dict(waiting)
+    repo_check = setup_checks.repo_status(repo, client=limits.client_ip(request.headers, request.client.host if request.client else None)[0]) if repo.strip() else dict(waiting)
     if not repo.strip():
         ci = dict(waiting, last_signed=None)
     elif setup_checks.REPO_RE.fullmatch(repo):

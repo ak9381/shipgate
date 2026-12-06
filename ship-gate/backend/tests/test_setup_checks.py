@@ -256,4 +256,66 @@ def test_ci_ping_has_a_rate_bucket():
 
     assert limits.bucket_for("POST", "/api/v1/setup/ci-ping") == "setup"
     assert limits.bucket_for("POST", "/api/v1/setup/phone-hello") == "setup"
-    assert limits.bucket_for("GET", "/api/v1/setup/status") is None
+    assert limits.bucket_for("GET", "/api/v1/setup/status") == "setup"
+    assert limits.bucket_for("GET", "/api/v1/setup/other") is None
+
+
+# Fix round 1
+
+def test_run_echo_uses_is_missing(monkeypatch):
+    monkeypatch.setenv("SHIPGATE_SETUP_GITHUB", "1")
+    body = 'steps:\n  - run: echo "uses: ak9381/shipgate/ship-gate/gate-action@v1"\n  - name: x # uses: ak9381/shipgate/ship-gate/gate-action@v1\n'
+    fetch, _ = _fake(files={"ci.yml": body})
+    assert setup_checks.repo_status("ak9381/chai-shop", fetch)["state"] == "missing"
+
+
+def test_run_url_without_run_id_not_ok(client):
+    for url in ("https://github.com/ak9381/chai-shop/actions/runs/", "https://github.com/ak9381/chai-shop/actions/runs/1/../x", "https://github.com/ak9381/chai-shop/actions/runs/abc"):
+        store.reset()
+        store.add_gate(_gate("ci", "chai-shop", {"run_url": url}))
+        assert setup_checks.ci_status("ak9381/chai-shop")["state"] != "ok", url
+
+
+def test_per_client_budget_then_other_client_still_checked(monkeypatch):
+    monkeypatch.setenv("SHIPGATE_SETUP_GITHUB", "1")
+    fetch, calls = _fake()
+    for i in range(3):
+        assert setup_checks.repo_status(f"o/r{i}", fetch, now=100.0, client="A")["state"] == "ok"
+    out = setup_checks.repo_status("o/r9", fetch, now=100.0, client="A")
+    assert out["state"] == "unknown" and "too many repo checks" in out["label"]
+    n = len(calls)
+    assert setup_checks.repo_status("o/r9", fetch, now=100.0, client="B")["state"] == "ok"
+    assert len(calls) > n
+    # cached repos stay free for the exhausted client
+    assert setup_checks.repo_status("o/r0", fetch, now=101.0, client="A")["state"] == "ok"
+    # budget refills after an hour
+    assert setup_checks.repo_status("o/r10", fetch, now=100.0 + 3700, client="A")["state"] == "ok"
+
+
+def test_total_time_cap_is_unknown(monkeypatch):
+    monkeypatch.setenv("SHIPGATE_SETUP_GITHUB", "1")
+    ticks = iter(range(0, 1000, 5))
+    monkeypatch.setattr(setup_checks, "_clock", lambda: float(next(ticks)))
+    fetch, calls = _fake(files={f"w{i}.yml": "a: b\n" for i in range(10)})
+    assert setup_checks.repo_status("o/slow", fetch)["state"] == "unknown"
+    assert len(calls) < 11
+
+
+def test_cache_key_is_lowercase(monkeypatch):
+    monkeypatch.setenv("SHIPGATE_SETUP_GITHUB", "1")
+    fetch, calls = _fake()
+    setup_checks.repo_status("Ak9381/Chai-Shop", fetch, now=10.0, client="A")
+    n = len(calls)
+    setup_checks.repo_status("ak9381/chai-shop", fetch, now=11.0, client="A")
+    assert len(calls) == n
+
+
+def test_status_get_is_rate_limited(client, monkeypatch):
+    from shipgate import limits
+
+    monkeypatch.setenv("SHIPGATE_RL_SETUP_PER_MIN", "2")
+    limits.limiter.reset()
+    h = {"x-forwarded-for": "203.0.113.9"}
+    codes = [client.get("/api/v1/setup/status", headers=h).status_code for _ in range(4)]
+    limits.limiter.reset()
+    assert codes[:2] == [200, 200] and codes[-1] == 429
