@@ -674,6 +674,15 @@ button:disabled {
   color: var(--ink);
   white-space: normal;
 }
+@media (max-width: 720px) {
+  .honesty-note {
+    position: fixed;
+    top: 64px;
+    left: 16px;
+    right: 16px;
+    width: auto;
+  }
+}
 
 .tabs {
   display: flex;

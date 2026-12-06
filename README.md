@@ -108,7 +108,7 @@ Open **https://ship-gate-387831123481.us-central1.run.app**. A plain visit opens
 <td width="72%"><img src="docs/images/setup-landing.jpg" alt="The Setup page: Connect your repo, the approver's GitHub handle and repo fields, Test all three, the Approver's phone, Your repo and CI/CD pipeline steps, and 0 of 3 connected"></td>
 <td width="28%"><img src="docs/images/setup-mobile.jpg" alt="The Setup page at phone width"></td>
 </tr>
-<tr><td colspan="2"><sub>The Setup page on a laptop and at phone width. Local run with the stub model.</sub></td></tr>
+<tr><td colspan="2"><sub>The Setup page on the live service, 6 Dec 2026, on a laptop and at phone width. <b>See the chai-shop demo</b> is the judges' way in. The <b>i</b> next to the top-left label explains what it means.</sub></td></tr>
 </table>
 
 You need a Ship Gate service URL, its signing key (`SHIPGATE_CI_HMAC_SECRET`, the same value on the server and in your CI), and an approver with the phone page or app open. The step-by-step guide is [ship-gate/docs/CONNECT.md](ship-gate/docs/CONNECT.md); the full reference (CircleCI, Cloud Build, the canary contract, per-team keys, limits) is [docs/CONNECT.md](docs/CONNECT.md).
