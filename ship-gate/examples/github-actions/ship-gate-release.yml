@@ -6,6 +6,11 @@
 #
 # Written by ship-gate/scripts/shipgate_connect.py (or copied by hand from
 # ship-gate/examples/github-actions/). Edit the build and deploy steps for your project.
+# Copied by hand: first replace the three placeholders, each SHIPGATE_<NAME> with two underscores on
+# both sides (the connect script fills them for you), or the job fails at the build step:
+#   SHIPGATE_BUILD     your build command; it must write the artefact below
+#   SHIPGATE_SERVICE   the service name shown on the phone
+#   SHIPGATE_ARTEFACT  the artefact path the gate binds to, e.g. dist/my-service.tgz
 #
 # Needs, in Settings > Secrets and variables > Actions:
 #   variable SHIPGATE_API_URL         your Ship Gate URL (https)

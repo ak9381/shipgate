@@ -55,6 +55,8 @@ export type Health = {
   /* Optional link to the demo video. Hidden when absent. */
   video_url?: string;
   limits?: { fixture_flip_needs_demo_key?: boolean };
+  /* True when only a paired phone may answer a non-demo gate (SHIPGATE_DEVICE_AUTH=1). */
+  device_auth?: boolean;
 };
 
 /* /api/v1/health first; /healthz is reserved on Cloud Run but still works locally. */

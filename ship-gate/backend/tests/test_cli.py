@@ -432,3 +432,52 @@ def test_ping_maps_failures(cli, monkeypatch, capsys, status, words):
     assert cli.main(["ping", "--repo", "ak9381/chai-shop"]) == 1
     out = capsys.readouterr().out
     assert "fail closed:" in out and words in out
+
+
+def _git_repo_with_codeowners(tmp_path, owners_path, text):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    run = lambda *a: subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True)
+    run("init", "-q", "-b", "main")
+    run("config", "user.email", "ci")
+    run("config", "user.name", "ci")
+    target = repo / owners_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text)
+    run("add", "-A")
+    run("commit", "-q", "-m", "owners")
+    return repo
+
+
+def test_release_sends_base_branch_codeowners_like_the_action(cli, monkeypatch, tmp_path, capsys):
+    repo = _git_repo_with_codeowners(tmp_path, ".github/CODEOWNERS", "* @octocat\n")
+    # A working-tree edit must not count: the base branch decides who may approve.
+    (repo / ".github" / "CODEOWNERS").write_text("* @octocat @mallory\n")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    fake = FakeGate([{"status": "awaiting", "session": {"state": "listening"}}])
+    monkeypatch.setattr(cli, "call", fake)
+    code = cli.main(["release", "--service", "demo-payments", "--artefact", str(_artefact(tmp_path)), "--base-ref", "main", "--open-only"])
+    assert code == 0
+    body = json.loads(fake.posts[0][0])
+    assert body["codeowners"] == "* @octocat\n"
+    assert "CODEOWNERS from main" in capsys.readouterr().out
+
+
+def test_release_without_codeowners_says_so_and_sends_none(cli, monkeypatch, tmp_path, capsys):
+    repo = _git_repo_with_codeowners(tmp_path, "README", "no owners here\n")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    fake = FakeGate([{"status": "awaiting", "session": {"state": "listening"}}])
+    monkeypatch.setattr(cli, "call", fake)
+    code = cli.main(["release", "--service", "demo-payments", "--artefact", str(_artefact(tmp_path)), "--base-ref", "main", "--open-only"])
+    assert code == 0
+    assert "codeowners" not in json.loads(fake.posts[0][0])
+    assert "nobody can approve" in capsys.readouterr().out
+
+
+def test_codeowners_paths_match_the_ci_script(cli):
+    action = _load(ROOT / "scripts" / "ci_release_gate.py", "ci_release_gate_for_owners")
+    assert cli.CODEOWNERS_PATHS == action.CODEOWNERS_PATHS

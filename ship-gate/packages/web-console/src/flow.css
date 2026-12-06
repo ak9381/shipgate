@@ -1565,7 +1565,7 @@ summary.pg-row:hover .pg-name {
     clip-path: inset(50%);
   }
 }
-@media (max-width: 1360px) {
+@media (max-width: 1480px) {
   .jm:not(.jm-now) .jm-name {
     position: absolute;
     width: 1px;
@@ -1909,4 +1909,17 @@ summary.pg-row:hover .pg-name {
   .pair-out {
     grid-template-columns: 1fr;
   }
+}
+
+/* The phone panel before a release is selected: no phone page, so no other visitor's call. */
+.pp-empty {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+}
+.pp-empty p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
 }

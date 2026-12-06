@@ -176,6 +176,16 @@ function Card({ n, icon, title, honest, check, when, polling, busy, disabled, on
   );
 }
 
+/* What the connect script needs: the gate URL and its signing key in the environment, then the script itself.
+   `shown` is always a validated owner/name or the placeholder. */
+function connectCommand(shown: string): string {
+  return [
+    "export SHIPGATE_API_URL=https://<your-gate>",
+    "export SHIPGATE_CI_HMAC_SECRET=...   # the gate's signing key",
+    `python3 ship-gate/scripts/shipgate_connect.py --repo ${shown}`,
+  ].join("\n");
+}
+
 /* `shown` is always a validated owner/name or the placeholder, never raw typed text. */
 function CiTabs({ shown }: { shown: string }) {
   const [tab, setTab] = useState<"gha" | "shell">("gha");
@@ -192,8 +202,9 @@ function CiTabs({ shown }: { shown: string }) {
   const shell = [
     "export SHIPGATE_API_URL=https://<your-gate>",
     "export SHIPGATE_CI_HMAC_SECRET=...   # from your CI's secret store",
-    `python ship-gate/cli/shipgate.py ping --repo ${shown}`,
-    `python ship-gate/cli/shipgate.py release --service ${name} --artefact dist/${name}.tgz`,
+    `python3 ship-gate/cli/shipgate.py ping --repo ${shown}`,
+    "# Approvers come from CODEOWNERS on --base-ref (default origin/main).",
+    `python3 ship-gate/cli/shipgate.py release --service ${name} --artefact dist/${name}.tgz`,
   ].join("\n");
   const order = ["gha", "shell"] as const;
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
@@ -328,9 +339,12 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
     };
   }, [poll, run, handle, cleanRepo]);
 
+  /* A filled but invalid field gets its own words, so the message matches what was typed. */
   function needField(which: "handle" | "repo") {
+    const filled = which === "handle" ? handle.trim() !== "" : cleanRepo !== "";
     setEmpty(which);
-    setError(which === "handle" ? "Type a GitHub handle first." : "Type the repo as owner/name first.");
+    if (which === "handle") setError(filled ? "That is not a GitHub handle." : "Type a GitHub handle first.");
+    else setError(filled ? "The repo must look like owner/name." : "Type the repo as owner/name first.");
     (which === "handle" ? handleInput : repoInput).current?.focus();
   }
 
@@ -339,6 +353,15 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
     setPoll(null);
     const parts: Part[] = part === "all" ? ["phone", "repo", "ci"] : part === "phone" ? ["phone"] : ["repo", "ci"];
     const asked = parts.filter((name) => (name === "phone" ? handleValid : repoValid));
+    /* Test all three with a typo in one field: say so instead of quietly testing only the other one. */
+    if (part === "all" && handle.trim() !== "" && !handleValid) {
+      needField("handle");
+      return;
+    }
+    if (part === "all" && cleanRepo !== "" && !repoValid) {
+      needField("repo");
+      return;
+    }
     if (!asked.length) {
       needField(part === "phone" || (part === "all" && !handleValid) ? "handle" : "repo");
       return;
@@ -527,8 +550,15 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           hide="Hide command"
           more={
             <>
-              <p>Run this from a Ship Gate checkout, with the GitHub CLI signed in. It opens a pull request that adds the release workflow and sets the Actions secret and variable.</p>
-              <CopyLine text={`shipgate connect --repo ${shown}`} label="Connect command" />
+              <p>
+                Run this from the root of a clone of{" "}
+                <a className="link" href="https://github.com/ak9381/shipgate" target="_blank" rel="noreferrer">
+                  github.com/ak9381/shipgate
+                </a>
+                , with the GitHub CLI signed in. It opens a pull request that adds the release workflow and sets the Actions secret and variable. Add{" "}
+                <span className="mono">--dry-run</span> to check first and change nothing.
+              </p>
+              <CopyLine text={connectCommand(shown)} label="Connect command" />
               <p>The test reads your public workflow files.</p>
             </>
           }

@@ -353,6 +353,23 @@ def collect_changes(config_files: str, content_files: str, reader: str, rollout:
     return out
 
 
+CODEOWNERS_PATHS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
+
+
+def base_codeowners(base_ref: str) -> str:
+    """CODEOWNERS from the base branch, the same file GitHub reads. Same as ci_release_gate.base_codeowners.
+
+    Read from base_ref, never from the working tree, so a release cannot add its own author as an approver.
+    """
+    if not base_ref:
+        return ""
+    for path in CODEOWNERS_PATHS:
+        text = git_show(base_ref, path)
+        if text:
+            return text
+    return ""
+
+
 def flip_one_bit(path: str) -> None:
     """TEST ONLY (--tamper-test-flip-bit): change one bit of the local artefact before the ship call."""
     data = bytearray(Path(path).read_bytes())
@@ -533,6 +550,16 @@ def cmd_release(args) -> int:
     }
     if changes:
         body["changes"] = changes
+    # Who may approve: only an owner listed here can say go or widen when the gate runs with paired phones.
+    owners = base_codeowners(args.base_ref)
+    if owners:
+        body["codeowners"] = owners
+        say(f"approvers: CODEOWNERS from {args.base_ref}")
+    else:
+        say(
+            f"note: no CODEOWNERS at {args.base_ref} ({', '.join(CODEOWNERS_PATHS)}). If the gate needs a paired "
+            "phone, nobody can approve this release: commit a CODEOWNERS to the base branch, or point --base-ref at it."
+        )
     if args.sandbox:
         body["sandbox_expected"] = True
     run_url = run_url_from_env()
@@ -765,7 +792,7 @@ def build_parser() -> argparse.ArgumentParser:
     release.add_argument("--content-files", default="", help="space-separated changed content files to field-check")
     release.add_argument("--content-reader", default="", help="reader manifest for the content files")
     release.add_argument("--content-rollout", default="", help="rollout plan for the content files")
-    release.add_argument("--base-ref", default="origin/main", help="git ref with the last good version (default origin/main)")
+    release.add_argument("--base-ref", default="origin/main", help="git ref with the last good version and the CODEOWNERS that names approvers (default origin/main)")
     release.add_argument("--tamper-test-seconds", type=float, default=0, help="TEST: pause this long after the go, before ship")
     release.add_argument("--tamper-test-flip-bit", action="store_true", help="TEST: change one bit of the local artefact before ship")
     release.set_defaults(func=cmd_release)
@@ -800,7 +827,7 @@ def cmd_connect(argv: list[str]) -> int:
     """Run ship-gate/scripts/shipgate_connect.py. It needs a checkout of the repo (the template and pairing code live there)."""
     script = Path(__file__).resolve().parents[1] / "scripts" / "shipgate_connect.py"
     if not script.is_file():
-        say("connect needs a checkout of github.com/ak9381/shipgate: run python ship-gate/scripts/shipgate_connect.py there")
+        say("connect needs a checkout of github.com/ak9381/shipgate: run python3 ship-gate/scripts/shipgate_connect.py --repo owner/name there")
         return ERROR
     import importlib.util
 

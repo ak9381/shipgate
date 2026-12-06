@@ -358,6 +358,15 @@ function ReplicaView({ base }: { base: Gate | null }) {
   );
 }
 
+/* The phone page on this origin keeps its device token under this key (phone.js DEVICE_KEY). */
+function laptopPaired(): boolean {
+  try {
+    return Boolean(window.localStorage.getItem("shipgate.phone.device"));
+  } catch {
+    return false;
+  }
+}
+
 /* ---------------------------------------------------------------- the app */
 
 export default function App() {
@@ -443,7 +452,8 @@ export default function App() {
            Someone else's ringing gate never takes over this console. */
         const linked = new URLSearchParams(window.location.search).get("gate");
         const moving = ordered.find((gate) => mine.current.has(gate.id) && !outcomeOf(gate) && Date.now() - Date.parse(gate.created_at ?? "") < 15 * 60 * 1000);
-        const pick = linked && ids.has(linked) ? linked : (moving?.id ?? null);
+        /* A linked id not in the list is still tried: the detail read below says plainly when it is gone. */
+        const pick = linked ? linked : (moving?.id ?? null);
         if (pick) {
           setSelected(pick);
           setFollow(true);
@@ -486,7 +496,9 @@ export default function App() {
       return;
     }
     let stop = false;
+    let missing = 0;
     const take = (gate: Gate) => {
+      missing = 0;
       setDetail(gate);
       const left = gate.session?.silence_remaining_s;
       if (typeof left === "number") setSilence({ gate: gate.id, at: Date.now() + left * 1000 });
@@ -504,8 +516,17 @@ export default function App() {
           setAuditExport(exported);
           setVerify(verified);
         }
-      } catch {
-        /* The list poll owns the offline state. */
+      } catch (error) {
+        /* The list poll owns the offline state. A 404 twice in a row means the gate is gone (a restart drops
+           memory state): stop showing it as held and ringing, and say so. */
+        if (stop || !(error instanceof Error) || error.message !== "404") return;
+        missing += 1;
+        if (missing < 2) return;
+        stop = true;
+        setSelected(null);
+        setDetail(null);
+        setPanelOpen(false);
+        setNotice({ text: "That release is gone. The server may have restarted. Nothing ships from it.", bad: true });
       }
     };
     void pull();
@@ -695,6 +716,9 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [shown, armed]);
 
+  /* With pairing on, only a paired phone may answer a gate that is not the built-in demo (kind "release").
+     This laptop counts as paired when the phone page here holds a device token. The server decides either way. */
+  const needsPhone = health?.device_auth === true && !!shown && shown.kind !== "release" && !laptopPaired();
   const testAvailable = health?.fixture_mutation_enabled === true && !(health?.limits?.fixture_flip_needs_demo_key === true && !demoKeyHeader());
 
   /* ------------------------------------------------ journey, with a short dwell on finished automatic steps */
@@ -966,6 +990,18 @@ export default function App() {
         {j.outcome === "refused" && flipTag ? <p className="dk-fine mono">{flipTag === "after" ? "you flipped one bit (test)" : "one bit changed before the yes (test)"}</p> : null}
       </div>
     );
+  } else if ((ringingNow || (callStep && j.sub !== "bound" && j.sub !== "readback")) && !panelOpen && needsPhone) {
+    /* A CI release with pairing on: this unpaired laptop can watch, not answer. */
+    action = (
+      <div className="dk-act">
+        <button ref={answerRef} type="button" className="solid big" onClick={() => openPanel(true)}>
+          <Icon name="phone" />
+          Answer on the paired phone
+        </button>
+        <p className="dk-fine">A CI release needs the paired phone. This laptop is not paired; scan the code with that phone.</p>
+        {startLink}
+      </div>
+    );
   } else if (ringingNow && !panelOpen) {
     action = (
       <div className="dk-act">
@@ -990,8 +1026,16 @@ export default function App() {
   } else if (callStep && panelOpen) {
     action = (
       <div className="dk-act dk-turn">
-        <p className="dk-turnhead">Your turn.</p>
-        <p>{j.sub === "passed" ? "Say go, or type it." : j.step === 5 ? "Say why, or type it." : "Speak, or type."}</p>
+        <p className="dk-turnhead">{needsPhone ? "Answer on the paired phone." : "Your turn."}</p>
+        <p>
+          {needsPhone
+            ? "This laptop is not paired. Scan the code with the paired phone."
+            : j.sub === "passed"
+              ? "Say go, or type it."
+              : j.step === 5
+                ? "Say why, or type it."
+                : "Speak, or type."}
+        </p>
         {j.sub === "passed" && firstRun ? testControl("passed") : null}
         {startLink}
       </div>
@@ -1235,7 +1279,7 @@ export default function App() {
 
       <PairPanel open={pairOpen} onClose={closePair} />
 
-      <PhonePanel open={panelOpen && !onPage} gate={shown} qrOpen={qrOpen} onClose={closePanel} beforeRelease={beforeRelease} handle={panel} />
+      <PhonePanel open={panelOpen && !onPage} gate={shown} needsPhone={needsPhone} qrOpen={qrOpen} onClose={closePanel} beforeRelease={beforeRelease} handle={panel} />
 
       {atStart && !onPage ? (
         <div className="start-hint">

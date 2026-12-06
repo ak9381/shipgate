@@ -9,6 +9,10 @@
 // `shipgate.py release` exits 0 only when a person's spoken go is bound to this artefact's digest and
 // the ship call re-hashed the same bytes. 1 setup or network error, 2 refused, 3 timed out while held.
 // A non-zero exit fails the stage, so Deploy never runs.
+//
+// Approvers: with paired phones on, only a handle in CODEOWNERS on main may say go. The CLI reads it with
+// `git show origin/main:CODEOWNERS` (also .github/ and docs/). The CLI sends CODEOWNERS from commits after
+// c4d22e2: move the pin below to a newer commit of ak9381/shipgate when you use paired phones.
 
 pipeline {
   agent any
@@ -36,7 +40,8 @@ pipeline {
         withCredentials([string(credentialsId: 'shipgate-hmac', variable: 'SHIPGATE_CI_HMAC_SECRET')]) {
           sh '''
             curl -fsSL -o shipgate.py "$SHIPGATE_CLI_URL"
-            python3 shipgate.py release --service "$SERVICE" --artefact "$ARTEFACT" --wait 600
+            git fetch origin +refs/heads/main:refs/remotes/origin/main
+            python3 shipgate.py release --service "$SERVICE" --artefact "$ARTEFACT" --base-ref origin/main --wait 600
           '''
         }
       }

@@ -8,6 +8,9 @@
 # Uses `shipgate` if it is installed (pipx install "git+https://github.com/ak9381/shipgate#subdirectory=ship-gate/cli"),
 # else the CLI file in this checkout, else $SHIPGATE_CLI (path to shipgate.py).
 #
+# Approvers: with paired phones on, only a handle in CODEOWNERS at $SHIPGATE_BASE_REF (default origin/main;
+# the CLI also looks in .github/ and docs/) may say go. Run it inside the repo's checkout.
+#
 # Exit codes are the CLI's: 0 bound to this digest, 1 setup or network error, 2 refused, 3 timed out
 # while held. 4 means the artefact changed between the go and the deploy. The deploy command runs only
 # after exit 0 and only if the file still has the digest it had before the gate opened.
@@ -41,7 +44,7 @@ before="$(sha "$artefact")"
 echo "artefact $artefact sha256:$before"
 
 # Exit 0 only when bound. set -e stops here on 1, 2 or 3 and nothing below runs.
-"${cli[@]}" release --service "$service" --artefact "$artefact" --wait "$wait_s"
+"${cli[@]}" release --service "$service" --artefact "$artefact" --base-ref "${SHIPGATE_BASE_REF:-origin/main}" --wait "$wait_s"
 
 after="$(sha "$artefact")"
 if [ "$after" != "$before" ]; then

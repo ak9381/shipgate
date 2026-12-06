@@ -46,14 +46,20 @@ function Qr({ text }: { text: string }) {
 }
 
 type FrameWindow = Window & { fetch: typeof fetch; __shipgateWrapped?: boolean };
-type Spoken = { accepted?: boolean; reason?: string; intent?: string } | null;
+type Spoken = { accepted?: boolean; reason?: string; intent?: string; detail?: unknown } | null;
 type Note = { text: string; bad: boolean; checking?: boolean };
 
-/* What the gate said back to a typed line. Only the "still checking" refusal changes the words; the rest keep
-   the plain "sent" note, because the phone page shows the gate's own answer. */
+/* What the gate said back to a typed line. A refusal (accepted false, or an HTTP error body with a detail) is
+   shown in the gate's own words, never as "sent". */
 function noteFor(text: string, result: Spoken, viaPhone: boolean): Note {
   if (result && result.accepted === false && /still checking/i.test(String(result.reason ?? ""))) {
     return { text: "Still checking. Say go again in a moment.", bad: true, checking: true };
+  }
+  if (result && typeof result.detail === "string" && result.detail) {
+    return { text: `Not taken: ${result.detail}`, bad: true };
+  }
+  if (result && result.accepted === false) {
+    return { text: `Not taken${result.reason ? `: ${result.reason}` : ""}. Nothing moved.`, bad: true };
   }
   return { text: viaPhone ? `Sent as typed: “${text}”.` : `Sent as typed: “${text}”. The phone makes the release call after a go.`, bad: false };
 }
@@ -67,8 +73,11 @@ export function PhonePanel({
   onClose,
   beforeRelease,
   handle,
+  needsPhone = false,
 }: {
   open: boolean;
+  /* A CI gate while pairing is on and this laptop is not paired: only the paired phone can answer it. */
+  needsPhone?: boolean;
   gate: Gate | null;
   qrOpen: boolean;
   onClose: () => void;
@@ -160,11 +169,12 @@ export function PhonePanel({
   }, [open, onClose]);
 
   const sessionOpen = Boolean(gate?.session_id && gate.session?.state !== "closed");
+  const canType = sessionOpen && !needsPhone;
 
   async function send(event: FormEvent) {
     event.preventDefault();
     const text = typed.trim();
-    if (!text || !gate?.session_id) return;
+    if (!text || !gate?.session_id || needsPhone) return;
     setBusy(true);
     setNote(null);
     /* First choice: the phone page's own typed form, so the phone makes the release call after a go. */
@@ -206,6 +216,7 @@ export function PhonePanel({
         setTyped("");
         setNote(noteFor(text, result.body, false));
       } else if (result.status === 429) setNote({ text: result.body?.detail || "Too many requests from this address. Wait a minute.", bad: true });
+      else if (result.status === 401) setNote({ text: "Only the paired phone can answer this release. Nothing moved.", bad: true });
       else setNote({ text: result.status === 404 ? "This session is gone. Start another." : "The gate did not take it. Nothing moved.", bad: true });
     } catch {
       setNote({ text: "Gate unreachable. Nothing moved.", bad: true });
@@ -218,7 +229,7 @@ export function PhonePanel({
   function typing(value: string) {
     setTyped(value);
     const sid = gate?.session_id;
-    if (!sid || !sessionOpen || !value.trim()) return;
+    if (!sid || !canType || !value.trim()) return;
     const at = Date.now();
     if (at - lastTyping.current < TYPING_EVERY_MS) return;
     lastTyping.current = at;
@@ -243,7 +254,14 @@ export function PhonePanel({
         </button>
         <p className="pp-sub mono">same call as the phone · Esc closes</p>
       </header>
-      <iframe ref={frame} className="pp-frame" src={phonePath(gate?.id)} title="Approver phone page" allow="microphone; autoplay" onLoad={wrapFetch} />
+      {/* Only a selected gate loads the phone page: an unpinned page would pick up another visitor's ringing call. */}
+      {gate?.id ? (
+        <iframe ref={frame} className="pp-frame" src={phonePath(gate.id)} title="Approver phone page" allow="microphone; autoplay" onLoad={wrapFetch} />
+      ) : (
+        <div className="pp-frame pp-empty">
+          <p>Start a release and its call shows here.</p>
+        </div>
+      )}
       <form className="pp-typed" onSubmit={send}>
         <label className="vh" htmlFor="pp-typed-input">
           Type your answer
@@ -257,18 +275,23 @@ export function PhonePanel({
             placeholder="or type your answer"
             autoComplete="off"
             spellCheck={false}
-            disabled={!sessionOpen}
+            disabled={!canType}
             aria-describedby="pp-typed-note"
           />
         </span>
-        <button type="submit" className="tonal" disabled={busy || !typed.trim() || !sessionOpen}>
+        <button type="submit" className="tonal" disabled={busy || !typed.trim() || !canType}>
           Send typed
         </button>
       </form>
       <p id="pp-typed-note" className={`pp-note${shownNote?.bad ? " is-bad" : ""}`} role={shownNote?.bad ? "alert" : undefined}>
-        {shownNote?.text ?? (sessionOpen ? "Typed answers are labelled typed. Same rules as speech." : "No call is open right now.")}
+        {shownNote?.text ??
+          (needsPhone
+            ? "A CI release needs the paired phone. This laptop is not paired: scan the code with that phone."
+            : sessionOpen
+              ? "Typed answers are labelled typed. Same rules as speech."
+              : "No call is open right now.")}
       </p>
-      <details className="pp-scan" open={qrOpen || undefined}>
+      <details className="pp-scan" open={qrOpen || needsPhone || undefined}>
         <summary>or scan a code with your phone</summary>
         <Qr text={phoneUrl(gate?.id)} />
         <a className="link mono" href={phonePath(gate?.id)} target="_blank" rel="noreferrer">

@@ -1263,14 +1263,18 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   padding: 18px 16px 16px;
   border-radius: 20px;
   display: grid;
+  /* One shrinkable column: the code input's default width must not set the card's width (cut at 390 px). */
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
+.paircard > * { min-width: 0; }
 .paircard h2 { margin: 0; font-size: 1.0625rem; font-weight: 650; color: var(--ink); }
 .paircard p { margin: 0; font-size: 0.9375rem; color: var(--muted); line-height: 1.45; }
 .paircard form { display: flex; gap: 8px; }
 .paircard input {
   flex: 1;
   min-width: 0;
+  width: 100%;
   min-height: 48px;
   padding: 0 14px;
   border-radius: 12px;

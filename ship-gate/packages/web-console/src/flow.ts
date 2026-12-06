@@ -87,6 +87,11 @@ function sandboxBlocks(gate: Gate): boolean {
   return Boolean(sb(gate).state) && sb(gate).route === "block" && gate.status === "blocked";
 }
 
+/* A spoken widen moved the rollout past its first step, so "started at" would be wrong. */
+function widened(gate: Gate | null | undefined): boolean {
+  return (gate?.audit_events ?? []).some((event) => event.kind === "tool.widen");
+}
+
 function readbackMismatch(gate: Gate): boolean {
   return events(gate).some((event) => event.kind === "voice.readback" && payload(event).held === true);
 }
@@ -317,7 +322,12 @@ export function journey(gate: Gate | null, pending: boolean, dwell = false, read
         ...base,
         step: 6,
         marks: marksFor(6, gate, "outcome"),
-        sentence: typeof pct === "number" ? `Same bytes. Rollout started at ${pct}%.` : "Same bytes. Rollout started.",
+        sentence:
+          typeof pct === "number"
+            ? widened(gate)
+              ? `Same bytes. Rollout widened to ${pct}%.`
+              : `Same bytes. Rollout started at ${pct}%.`
+            : "Same bytes. Rollout started.",
         now: typeof pct === "number" ? `Rolling out at ${pct}%.` : "Rolling out.",
         next: "Wider only by the approver’s voice.",
       };
@@ -749,7 +759,7 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
     }
     const pct = gate?.rollout?.percent;
     if (j.outcome === "rolled_back") set(id, { state: "no", word: "Rolled back", line: "Errors rose. Back on the last good build." });
-    else if (id === "released") set(id, { state: "ok", word: "Now", line: typeof pct === "number" ? `rollout started at ${pct}%` : "rollout started", fact: "same bytes" });
+    else if (id === "released") set(id, { state: "ok", word: "Now", line: typeof pct === "number" ? (widened(gate) ? `rollout widened to ${pct}%` : `rollout started at ${pct}%`) : "rollout started", fact: "same bytes" });
     else if (id === "canary") set(id, { state: "ok", word: "Now", line: typeof pct === "number" ? `in the ${pct}% ring` : "in the canary ring" });
     else if (id === "refused") set(id, { state: "no", word: "Now", line: goBound(gate as Gate) ? "build changed after the yes" : "build changed before the go", fact: "nothing shipped" });
     else if (id === "held") set(id, { state: "held", word: "Now", line: j.why || "nothing shipped", fact: "nothing shipped" });

@@ -9,6 +9,11 @@
 # `shipgate release` exits 0 only when a person's spoken go is bound to this artefact's digest and the
 # ship call re-hashed the same bytes. 1 setup or network error, 2 refused, 3 timed out while held.
 # Any non-zero exit fails the job, so the deploy job never runs.
+#
+# Approvers: with paired phones on, only a handle in CODEOWNERS on the default branch may say go. The CLI
+# reads it with `git show <base-ref>:CODEOWNERS` (also .github/ and docs/), so the gate job needs git and
+# the default branch fetched. The CLI sends CODEOWNERS from commits after c4d22e2: move the pin below to a
+# newer commit of ak9381/shipgate when you use paired phones.
 
 stages:
   - build
@@ -35,11 +40,12 @@ build:
 
 ship-gate:
   stage: gate
-  image: python:3.12-slim
+  image: python:3.12 # has git, for CODEOWNERS on the default branch
   timeout: 20m # above --wait
   script:
     - pip install --quiet "$SHIPGATE_CLI"
-    - shipgate release --service "$SERVICE" --artefact "$ARTEFACT" --commit "$CI_COMMIT_SHA" --ref "$CI_COMMIT_REF_NAME" --wait 600
+    - git fetch --depth=1 origin "+refs/heads/$CI_DEFAULT_BRANCH:refs/remotes/origin/$CI_DEFAULT_BRANCH"
+    - shipgate release --service "$SERVICE" --artefact "$ARTEFACT" --commit "$CI_COMMIT_SHA" --ref "$CI_COMMIT_REF_NAME" --base-ref "origin/$CI_DEFAULT_BRANCH" --wait 600
 
 deploy:
   stage: deploy
