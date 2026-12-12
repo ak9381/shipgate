@@ -3,7 +3,7 @@
 
 import { sentence, type Gate } from "./derive.ts";
 import type { NodeId, NState, NView } from "./flow";
-import { isInstallGate } from "./installs.ts";
+import { isInstallGate, sourceLabel } from "./installs.ts";
 
 export type Lane = "release" | "install";
 
@@ -46,17 +46,11 @@ const RANK: Record<string, number> = { block: 3, hold: 2, allow: 1 };
 const STATE: Record<string, NState> = { allow: "ok", hold: "held", block: "no" };
 const WORD: Record<string, string> = { allow: "Pass", hold: "Held", block: "Blocked" };
 
-export function sourceLabel(gate: Gate | null): string {
-  if (!gate) return "";
-  if (gate.source) return gate.source;
-  return gate.kind === "preinstall" ? "shipgate install" : "install guard";
-}
-
 export function installNodes(gate: Gate | null): Record<InstallNodeId, NView> {
   const out = {} as Record<InstallNodeId, NView>;
   const name = gate ? String(gate.package || gate.repo || "unknown package") : "";
   out.package = gate
-    ? { state: "ok", word: "In", line: gate.ref ? `${name}@${gate.ref}` : name, fact: sourceLabel(gate) || undefined, active: false }
+    ? { state: "ok", word: "In", line: gate.ref ? `${name}@${gate.ref}` : name, fact: gate.laptop ? `${sourceLabel(gate)} · ${gate.laptop}` : sourceLabel(gate), active: false }
     : { state: "todo", word: "Waiting", line: INSTALL_DOES.package, active: false };
   const lead: Partial<Record<InstallNodeId, { decision: string; reason: string }>> = {};
   for (const check of gate?.checks ?? []) {

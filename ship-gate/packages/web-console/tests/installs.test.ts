@@ -1,7 +1,7 @@
 /* Run: npm test. Which tab a URL opens, and the install findings in the order the call says them. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allFindings, findingGroups, osvUrl, spokenRisks, tabFromUrl, verdictLine } from "../src/installs.ts";
+import { allFindings, findingGroups, laptopLine, osvUrl, sourceLabel, spokenRisks, tabFromUrl, verdictLine } from "../src/installs.ts";
 import type { Gate } from "../src/derive.ts";
 
 test("a hash picks the tab", () => {
@@ -126,4 +126,13 @@ test("one package with two advisories counts as one dependency, as the backend s
   assert.deepEqual(spokenRisks(g).lines, ["One dependency has a known advisory, GHSA-a."]);
   assert.equal(verdictLine(g), "Held. 1 dependency has a known advisory.");
   assert.equal(findingGroups(g)[0].rows.length, 2, "the screen still lists both advisories");
+});
+
+test("install source and laptop line", () => {
+  assert.equal(sourceLabel({ source: "registry proxy" } as Gate), "registry proxy");
+  assert.equal(sourceLabel({} as Gate), "source not recorded");
+  assert.equal(laptopLine({ laptop: "dev-mac", guard: "proxy", last_seen: "2026-12-13T08:00:00Z",
+    last_decision: { package: "demo-young@1.0.0", decision: "held" } }), "dev-mac · proxy · held demo-young@1.0.0");
+  // A laptop that has not asked for anything yet says so.
+  assert.equal(laptopLine({ laptop: "dev-mac", guard: "on", last_seen: "2026-12-13T08:00:00Z" }), "dev-mac · on · no install yet");
 });
