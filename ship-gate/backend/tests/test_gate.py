@@ -168,7 +168,10 @@ def test_tarball_traversal_symlink_and_cap(client):
 
 
 def test_allow_once_is_single_use(client):
-    first = client.post("/api/v1/install/check", json=suspicious()).json()
+    # One body for every call: suspicious() stamps the time to the second, and a grant is bound to the exact
+    # artefact, so a second tick between calls made a new artefact and the test flaked on CI (12 Dec 2026).
+    body = suspicious()
+    first = client.post("/api/v1/install/check", json=body).json()
     rules = " ".join(item["rule_id"] for item in first["findings"])
     client.post(
         f"/api/v1/voice/{first['session_id']}/utterance",
@@ -181,10 +184,10 @@ def test_allow_once_is_single_use(client):
     ).json()
     assert spoken["accepted"] is True
     assert spoken["intent"] == "allow_once"
-    second = client.post("/api/v1/install/check", json=suspicious()).json()
+    second = client.post("/api/v1/install/check", json=body).json()
     assert second["decision"] == "allow"
     assert second["status"] == "allowed_once"
-    third = client.post("/api/v1/install/check", json=suspicious()).json()
+    third = client.post("/api/v1/install/check", json=body).json()
     assert third["decision"] == "hold"
 
 
@@ -421,8 +424,9 @@ def test_jdk_advisory_stays_high_and_out_of_osv_fixture(client):
 
 
 def test_campaign_memory_and_chain(client):
-    first = client.post("/api/v1/install/check", json=suspicious()).json()
-    second = client.post("/api/v1/install/check", json=suspicious()).json()
+    body = suspicious()  # one body: suspicious() stamps the time to the second, so two calls can differ
+    first = client.post("/api/v1/install/check", json=body).json()
+    second = client.post("/api/v1/install/check", json=body).json()
     assert first["gate_id"] != second["gate_id"]
     rules = {item["rule_id"] for item in second["findings"]}
     assert "campaign-memory" in rules
@@ -637,13 +641,14 @@ def test_fixture_flip_hidden_by_default(client):
 
 
 def test_re_releasing_an_approved_change_is_not_a_campaign(client, monkeypatch):
+    body = suspicious()  # one body: suspicious() stamps the time to the second, so two calls can differ
     """4 Dec 2026: Chai Shop re-released the same approved vendored SDK all day; 'matches earlier campaign' made
     the reviewer demand an explanation for our own approved release. A campaign is a repeat of something not
     approved, or from another repo."""
     from shipgate import engine
     from shipgate.store import store
 
-    first = client.post("/api/v1/install/check", json=suspicious()).json()
+    first = client.post("/api/v1/install/check", json=body).json()
     store.append_event(first["gate_id"], "tool.go", {"artefact_sha256": "x"}, engine._now())
-    second = client.post("/api/v1/install/check", json=suspicious()).json()
+    second = client.post("/api/v1/install/check", json=body).json()
     assert "campaign-memory" not in {item["rule_id"] for item in second["findings"]}
