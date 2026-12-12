@@ -255,7 +255,8 @@ def test_phone_card_renders_label_and_five_stats(tmp_path):
         + "\nconst stats = measureDelivery([...Array(60)].map((_, i) => ({ t: i * 40, db: -20, hz: 120 + i })), 40);\n"
         + "console.log('STATS ' + JSON.stringify(stats));\n"
         + "const sine = new Int16Array(640).map((_, i) => 8000 * Math.sin(2 * Math.PI * 150 * i / 16000));\n"
-        + "console.log('PITCH ' + framePitch(sine) + ' ' + framePitch(new Int16Array(640)));\n"
+        + "console.log('PITCH ' + framePitch(sine) + ' ' + framePitch(new Int16Array(640)));\n",
+        encoding="utf-8"
     )
     out = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     assert "Hedging" in out
