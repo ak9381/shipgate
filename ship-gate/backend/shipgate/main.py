@@ -517,9 +517,11 @@ def registry_npm(rest: str, request: Request) -> Response:
         return _registry_refusal(400, "not an npm package path")
     try:
         if kind == "packument":
-            return JSONResponse(registry_proxy.rewrite_packument(registry_proxy.read_packument(name), name, _public_url(request)))
+            return Response(registry_proxy.packument_body(name, _public_url(request)), media_type="application/json")
         url, integrity = registry_proxy.npm_dist(name, version)
         decision = registry_proxy.decide(team, laptop, "npm", name, version, integrity)
+    except registry_proxy.Busy:
+        return _registry_refusal(503, registry_proxy.BUSY)
     except NotFound:
         return _registry_refusal(404, "not on npm")
     except RegistryError:
@@ -535,7 +537,7 @@ def registry_npm(rest: str, request: Request) -> Response:
     try:
         # The first chunk is read here, so a refused host, a 404 or a small bad file is a clean status, not a cut body.
         first = next(stream, b"")
-    except registry_proxy.StreamBusy:
+    except registry_proxy.Busy:
         return _registry_refusal(503, registry_proxy.BUSY)
     except NotFound:
         return _registry_refusal(404, "not on npm")

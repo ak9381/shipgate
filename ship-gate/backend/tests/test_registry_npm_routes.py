@@ -291,3 +291,84 @@ def test_token_never_reaches_the_log(client, live, auth, caplog):
     secret = TOKEN.rsplit(".", 1)[1]
     assert secret not in caplog.text
     assert all(secret not in str(e) for g in store.list_gates() for e in store.events_for(g.id))
+
+
+# ---- review fixes: bounded packument reads (M1) and a thread-safe dist cache (M2) ----
+
+def _hold_packument_slot(monkeypatch):
+    monkeypatch.setenv("SHIPGATE_PROXY_PACKUMENTS_MAX", "1")
+    monkeypatch.setenv("SHIPGATE_PROXY_PACKUMENT_WAIT_S", "0.05")
+    slots = registry_proxy._packument_semaphore()
+    assert slots.acquire(blocking=False)
+    return slots
+
+
+def test_packument_read_is_503_when_its_slots_are_full(client, live, auth, monkeypatch):
+    log = registry_fakes.install([clean])
+    slots = _hold_packument_slot(monkeypatch)
+    try:
+        r = client.get("/registry/npm/demo-clean", headers=auth)
+        t = client.get("/registry/npm/demo-clean/-/demo-clean-1.0.0.tgz", headers=auth)
+        p = client.post("/registry/npm/-/shipgate/burst", json={"packages": [{"name": "demo-clean", "version": "1.0.0"}]}, headers=auth)
+    finally:
+        slots.release()
+    for resp in (r, t, p):
+        assert resp.status_code == 503 and resp.json()["error"] == "gate busy; try again"
+    assert log == [] and log.streamed == [] and store.list_gates() == []
+
+
+def test_preflight_uses_the_dist_cache_for_names_it_has(client, live, auth, monkeypatch):
+    log = registry_fakes.install([clean])
+    assert client.get("/registry/npm/demo-clean", headers=auth).status_code == 200
+    reads = log.count(f"{registry_fakes.REGISTRY}/demo-clean")
+    # A cached name works even with every packument slot taken: the preflight does not read it again.
+    slots = _hold_packument_slot(monkeypatch)
+    try:
+        body = client.post("/registry/npm/-/shipgate/burst", json={"packages": [{"name": "demo-clean", "version": "1.0.0"}]}, headers=auth).json()
+    finally:
+        slots.release()
+    assert body["held"] == 1
+    assert log.count(f"{registry_fakes.REGISTRY}/demo-clean") == reads + 1  # only decide's own read
+
+
+def test_npm_dist_survives_a_clear_right_after_its_read(live, monkeypatch):
+    registry_fakes.install([clean])
+    real = registry_proxy._remember
+
+    def remember_then_cleared(name, doc):
+        found = real(name, doc)
+        registry_proxy._dist.clear()  # another thread filled the cache to its cap
+        return found
+
+    monkeypatch.setattr(registry_proxy, "_remember", remember_then_cleared)
+    assert registry_proxy.npm_dist("demo-clean", "1.0.0") == (clean["version_doc"]["dist"]["tarball"], clean["integrity"])
+
+
+def test_dist_cache_under_threads(live, monkeypatch):
+    import threading
+
+    monkeypatch.setattr(registry_proxy, "NAMES_MAX", 3)
+    registry_fakes.install([clean])
+    errors: list[BaseException] = []
+    docs = [{"versions": {"1.0.0": {"dist": {"tarball": f"https://registry.npmjs.org/n{i}/-/n{i}-1.0.0.tgz", "integrity": "sha512-x"}}}} for i in range(50)]
+
+    def churn():
+        try:
+            for i in range(300):
+                registry_proxy._remember(f"n{i % 50}", docs[i % 50])
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    def ask():
+        try:
+            for _ in range(100):
+                assert registry_proxy.npm_dist("demo-clean", "1.0.0")[1] == clean["integrity"]
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=churn) for _ in range(4)] + [threading.Thread(target=ask) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []

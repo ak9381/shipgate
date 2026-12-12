@@ -129,7 +129,8 @@ FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")
 def bucket_for(method: str, path: str) -> str | None:
     if method.upper() == "GET" and path == "/api/v1/setup/status":
         return "setup"
-    # Starlette answers HEAD on GET routes, so HEAD counts too. POST is the burst preflight.
+    # GET is the proxy read and POST the burst preflight. FastAPI's @app.get answers HEAD with 405; HEAD is listed
+    # anyway so a HEAD route added later never skips the limit.
     if method.upper() in ("GET", "HEAD", "POST") and path.startswith("/registry/"):
         return "registry"
     if method.upper() != "POST":

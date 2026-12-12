@@ -24,6 +24,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timezone
 
@@ -164,11 +165,13 @@ def _semaphore() -> threading.BoundedSemaphore:
 
 
 def clear_caches() -> None:
-    global _slots, _stream_slots
+    global _slots, _stream_slots, _packument_slots
     with _slots_lock:
         _slots = None
         _stream_slots = None
-    _dist.clear()
+        _packument_slots = None
+    with _dist_lock:
+        _dist.clear()
 
 
 def decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file_hash: str, packument: dict | None = None) -> Decision:
@@ -259,21 +262,32 @@ def parse_npm_path(rest: str) -> tuple[str, str, str]:
 
 
 # name -> (expires at, {version: (upstream tarball url, integrity)}). Never the whole packument (memory).
+# _dist_lock guards every read and write, so a concurrent insert or clear never raises mid-iteration.
 _dist: dict[str, tuple[float, dict[str, tuple[str, str]]]] = {}
+_dist_lock = threading.Lock()
 
 
-def _remember(name: str, doc: dict) -> None:
-    """Keep {version: (upstream tarball url, integrity)} for one name, for SHIPGATE_PROXY_DIST_TTL_S (default 300, policy)."""
+def _remember(name: str, doc: dict) -> dict[str, tuple[str, str]]:
+    """Keep {version: (upstream tarball url, integrity)} for one name, for SHIPGATE_PROXY_DIST_TTL_S (default 300, policy).
+    Returns that dict, so a caller never needs to read it back from the shared cache."""
     versions = doc.get("versions") if isinstance(doc.get("versions"), dict) else {}
     found = {str(v): (str(d.get("tarball") or ""), str(d.get("integrity") or ""))
              for v, item in versions.items() if isinstance(item, dict) and isinstance(d := item.get("dist"), dict)}
     now = time.monotonic()
-    for key in [k for k, (expires, _) in _dist.items() if expires <= now]:
-        _dist.pop(key, None)
-    if len(_dist) >= NAMES_MAX:
-        # shortcut: drop the whole cache when full; a miss only costs one more packument read.
-        _dist.clear()
-    _dist[name] = (now + _env_number("SHIPGATE_PROXY_DIST_TTL_S", 300), found)
+    with _dist_lock:
+        for key in [k for k, (expires, _) in _dist.items() if expires <= now]:
+            del _dist[key]
+        if len(_dist) >= NAMES_MAX:
+            # shortcut: drop the whole cache when full; a miss only costs one more packument read.
+            _dist.clear()
+        _dist[name] = (now + _env_number("SHIPGATE_PROXY_DIST_TTL_S", 300), found)
+    return found
+
+
+def _cached(name: str) -> dict[str, tuple[str, str]] | None:
+    with _dist_lock:
+        entry = _dist.get(name)
+    return entry[1] if entry and entry[0] > time.monotonic() else None
 
 
 def rewrite_packument(doc: dict, name: str, gate_base: str) -> dict:
@@ -289,8 +303,43 @@ def rewrite_packument(doc: dict, name: str, gate_base: str) -> dict:
     return doc
 
 
+class Busy(Exception):
+    """A proxy cap is full (packument reads or streams): the route answers 503 "gate busy; try again"."""
+
+
+_packument_slots: tuple[int, threading.BoundedSemaphore] | None = None
+
+
+def _packument_semaphore() -> threading.BoundedSemaphore:
+    global _packument_slots
+    cap = int(_env_number("SHIPGATE_PROXY_PACKUMENTS_MAX", 2))
+    with _slots_lock:
+        if _packument_slots is None or _packument_slots[0] != cap:
+            _packument_slots = (cap, threading.BoundedSemaphore(cap))
+        return _packument_slots[1]
+
+
+@contextmanager
+def packument_slot():
+    """One of SHIPGATE_PROXY_PACKUMENTS_MAX (default 2, policy) packument reads at a time: a packument is up to
+    PACKUMENT_MAX raw and more once parsed, on a 512 MiB instance. Waits SHIPGATE_PROXY_PACKUMENT_WAIT_S (default 2,
+    policy) for a slot, then raises Busy. Hold the slot until the parsed packument is dropped."""
+    slots = _packument_semaphore()
+    try:
+        wait = max(0.0, float(os.environ.get("SHIPGATE_PROXY_PACKUMENT_WAIT_S", "2")))
+    except ValueError:
+        wait = 2.0
+    if not slots.acquire(timeout=wait):
+        raise Busy(BUSY)
+    try:
+        yield
+    finally:
+        slots.release()
+
+
 def read_packument(name: str) -> dict:
-    """The upstream packument for one name, parsed. Fills the dist cache (the tarball URLs are left as npm wrote them)."""
+    """The upstream packument for one name, parsed. Fills the dist cache (the tarball URLs are left as npm wrote them).
+    Call it inside packument_slot()."""
     import json
     from urllib.parse import quote
 
@@ -307,19 +356,27 @@ def read_packument(name: str) -> dict:
         raise RegistryError(type(exc).__name__) from exc
     if not isinstance(doc, dict) or doc.get("name") != name:
         raise RegistryError("registry reply is not the packument asked for")
-    _remember(name, doc)
     return doc
 
 
+def packument_body(name: str, gate_base: str) -> bytes:
+    """The packument the gate serves, as JSON bytes. The parsed copy lives only inside the slot."""
+    import json
+
+    with packument_slot():
+        return json.dumps(rewrite_packument(read_packument(name), name, gate_base)).encode()
+
+
 def npm_dist(name: str, version: str) -> tuple[str, str]:
-    """(upstream tarball url, integrity) for one version, from the dist cache or a fresh packument read."""
+    """(upstream tarball url, integrity) for one version, from the dist cache or a fresh packument read (Busy when the
+    packument slots are full)."""
     from shipgate.registry_live import NotFound, RegistryError
 
-    cached = _dist.get(name)
-    if cached is None or cached[0] <= time.monotonic():
-        read_packument(name)
-        cached = _dist.get(name)
-    entry = (cached[1] if cached else {}).get(version)
+    found = _cached(name)
+    if found is None:
+        with packument_slot():
+            found = _remember(name, read_packument(name))
+    entry = found.get(version)
     if entry is None:
         raise NotFound(f"{name}@{version} is not on npm")
     url, integrity = entry
@@ -328,10 +385,6 @@ def npm_dist(name: str, version: str) -> tuple[str, str]:
     if not integrity:
         raise RegistryError("the registry lists no integrity for this file; fail closed")
     return url, integrity
-
-
-class StreamBusy(Exception):
-    """The streams cap is full (503)."""
 
 
 def _streams_max() -> int:
@@ -363,7 +416,7 @@ def http_stream(url: str, max_bytes: int) -> Iterator[bytes]:
 
     slots = _stream_semaphore()
     if not slots.acquire(blocking=False):
-        raise StreamBusy(BUSY)
+        raise Busy(BUSY)
     try:
         read = _env_number("SHIPGATE_PROXY_READ_TIMEOUT_S", 30)
         timeout = httpx.Timeout(connect=5, read=read, write=5, pool=5)
@@ -391,6 +444,7 @@ def set_streamer(fn: Streamer | None) -> None:
 
 
 def _expected_digest(expected: str) -> tuple[str, bytes]:
+    # Old npm tarballs list only sha1 (or nothing). They are never streamed: the route answers 502 (fail closed).
     from shipgate.registry_live import RegistryError
 
     for part in str(expected or "").split():
@@ -452,19 +506,20 @@ def preflight(team: str, laptop: str, pairs: list[tuple[str, str]]) -> tuple[int
     held = approved = 0
     blocked: list[dict] = []
     gate_id = ""
-    last: tuple[str, dict | None] = ("", None)  # only the last packument is kept (memory)
     for name, version in pairs:
         try:
-            if last[0] != name:
-                last = (name, read_packument(name))
+            # The dist cache first; a miss reads the packument inside a slot and drops it. The preflight never holds one.
             _url, integrity = npm_dist(name, version)
+        except Busy:
+            return 503, {"error": BUSY}
         except NotFound:
             blocked.append({"name": name, "version": version, "reason": f"{name}@{version} is not on npm. Blocked."})
             continue
         except RegistryError as exc:
             blocked.append({"name": name, "version": version, "reason": f"registry read failed ({str(exc)[:120]}); fail closed"})
             continue
-        decision = decide(team, laptop, "npm", name, version, integrity, last[1])
+        # decide reads the packument itself, bounded by the decide cap (SHIPGATE_PROXY_DECIDE_MAX).
+        decision = decide(team, laptop, "npm", name, version, integrity)
         if decision.action == "busy":
             return 503, {"error": BUSY}
         if decision.action == "serve":
