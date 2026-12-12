@@ -96,10 +96,10 @@ Open a new gate the same way and ship it with a different digest (bash: `-H "X-S
 
 *The local console after `ship demo-payments` (12 Dec 2026, stub model). The footer says what is fake.*
 
-**3. Rebuild the data from what is in the repo** (no network). The fixtures in `ship-gate/fixtures/` are committed. These replay them, the package eval and the recorded evidence. Same in both shells, from `ship-gate/backend`, with the server from step 2 still up:
+**3. Rebuild the data from what is in the repo.** The fixtures in `ship-gate/fixtures/` are committed. These replay them, the package eval and the recorded evidence. Same in both shells, from `ship-gate/backend`, with the server from step 2 still up. The eval and the snapshot check need no network. The replays go through the server, which asks OSV.dev about the lodahs@9.9.9 lookalike. OSV lists it as malicious (MAL-2025-25502), so that gate is blocked and takes no voice decision. With no network the lookup fails closed and blocks it too:
 ```bash
 uv run python ../scripts/seed_replays.py           # 0.99 s on this Mac
-# - poisoned npm: decision hold status swap_recommended chain True voice.decision True
+# - poisoned npm: decision block status blocked chain True block recorded True
 # - fleet canary: decision hold status held chain True voice.decision True
 # - mismatched transaction: decision hold status held chain True voice.decision True
 # - jdk image: decision hold status held chain True voice.decision True

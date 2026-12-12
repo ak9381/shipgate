@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Local CI replays for the payments demo. Each one is a voice decision on a hash.
+"""Local CI replays for the payments demo. A held replay needs a voice decision on a hash; a blocked one
+needs the block in its audit chain.
 
 Built to catch exactly those moments. This is not a claim about any past incident.
 """
@@ -87,6 +88,23 @@ CI_REPLAYS = [
 ]
 
 
+def replay_check(viewed: dict) -> tuple[str, bool]:
+    """A held gate needs voice.decision. A blocked gate takes no voice decision (live OSV lists
+    lodahs@9.9.9 as MAL-, and an unreachable OSV fails closed to block), so its audit chain must
+    record the block instead. Both need an intact chain."""
+    chain_ok = bool((viewed.get("chain") or {}).get("ok"))
+    events = viewed.get("audit_events") or []
+    line = f"decision {viewed.get('decision')} status {viewed.get('status')} chain {chain_ok}"
+    if viewed.get("decision") == "block":
+        recorded = any(
+            event.get("kind") == "verdict.ready" and (event.get("payload") or {}).get("decision") == "block"
+            for event in events
+        )
+        return f"{line} block recorded {recorded}", chain_ok and viewed.get("status") == "blocked" and recorded
+    voiced = any(event.get("kind") == "voice.decision" for event in events)
+    return f"{line} voice.decision {voiced}", chain_ok and voiced
+
+
 def main() -> int:
     api = os.environ.get("SHIPGATE_API_URL", "http://127.0.0.1:8741").rstrip("/")
     status, opened = request_json(
@@ -128,13 +146,9 @@ def main() -> int:
             {"text": spec["utterance"], "artefact_sha256": gate.get("artefact_sha256")},
         )
         _, viewed = request_json("GET", api + f"/api/v1/gates/{gate['id']}")
-        chain_ok = bool((viewed.get("chain") or {}).get("ok"))
-        kinds = [event.get("kind") for event in viewed.get("audit_events") or []]
-        print(
-            f"- {spec['name']}: decision {viewed.get('decision')} status {viewed.get('status')} "
-            f"chain {chain_ok} voice.decision {'voice.decision' in kinds}"
-        )
-        if not chain_ok or "voice.decision" not in kinds:
+        line, ok = replay_check(viewed)
+        print(f"- {spec['name']}: {line}")
+        if not ok:
             failed = True
         if spec["name"] == "jdk image":
             rules = [item.get("rule_id") for item in viewed.get("findings") or []]
