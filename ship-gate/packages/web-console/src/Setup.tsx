@@ -3,7 +3,7 @@
    The live canvas link opens only when all three are green; "Skip to canvas" is always one press away. The demo view is the same page, prefilled with chai-shop, read only, and
    leads with a release you can try without a phone. */
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { apiUrl } from "./api";
 import { Icon } from "./icons";
 import { PairQr } from "./PairPanel";
@@ -14,8 +14,16 @@ import {
   UNREACHABLE,
   cleanHandle,
   handleOk,
+  installCommand,
+  linkConnectCommand,
+  parseRepoLink,
   readSetupStatus,
   repoOk,
+  requestTrial,
+  TEMPLATE_URL,
+  trialSteps,
+  tryLine,
+  type TrialResult,
   serviceOf,
   shortWhen,
   stateWord,
@@ -69,7 +77,59 @@ function save(handle: string, repo: string) {
 
 /* ---------------------------------------------------------------- small parts */
 
-function CopyLine({ text, label }: { text: string; label: string }) {
+type Shell = "bash" | "powershell";
+
+/* bash or PowerShell for the installer line. Two toggle buttons; the choice is shared by both cards. */
+function ShellToggle({ shell, onShell }: { shell: Shell; onShell: (shell: Shell) => void }) {
+  return (
+    <div className="shell-toggle" role="group" aria-label="Shell">
+      {(["bash", "powershell"] as const).map((item) => (
+        <button key={item} type="button" aria-pressed={shell === item} onClick={() => onShell(item)}>
+          {item === "bash" ? "bash" : "PowerShell"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* Paste a GitHub link: the installer for this gate and the connect command, built only from the parsed owner/name. */
+function LinkConnect({ shell, onShell, trial }: { shell: Shell; onShell: (shell: Shell) => void; trial: boolean }) {
+  const [link, setLink] = useState("");
+  const repo = parseRepoLink(link);
+  const bad = link.trim() !== "" && !repo;
+  return (
+    <div className="link-connect">
+      <label htmlFor="su-link">Paste a GitHub link</label>
+      <input
+        id="su-link"
+        className="mono"
+        value={link}
+        onChange={(event) => setLink(event.target.value)}
+        placeholder="https://github.com/owner/repo"
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        aria-invalid={bad}
+        aria-describedby={bad ? "su-link-err" : undefined}
+      />
+      {bad ? (
+        <p id="su-link-err" className="su-err link-err" role="alert">
+          That is not a GitHub repo. Use a link like https://github.com/owner/repo, or owner/repo.
+        </p>
+      ) : null}
+      {repo ? (
+        <>
+          <ShellToggle shell={shell} onShell={onShell} />
+          <CopyLine text={installCommand(window.location.origin, shell)} label="Install the shipgate command from this gate" />
+          <CopyLine text={linkConnectCommand(repo, trial)} label="Connect the repo" />
+          <p className="su-fine">Run the connect command in a new terminal after the installer.</p>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+export function CopyLine({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState<"" | "ok" | "no">("");
   useEffect(() => {
     if (!copied) return;
@@ -259,12 +319,184 @@ function CiTabs({ shown }: { shown: string }) {
   );
 }
 
+/* ---------------------------------------------------------------- quick start and the 24 h trial */
+
+function QuickStart({ onTry, onTrial, live }: { onTry: () => void; onTrial: (() => void) | null; live: boolean }) {
+  return (
+    <section className="su-quick" aria-labelledby="su-quick-title">
+      <h2 id="su-quick-title">Google Cloud judge? Try it yourself</h2>
+      <ol>
+        <li>
+          <span className="su-n" aria-hidden="true">1</span>
+          <button type="button" className="su-qlink" onClick={onTry}>
+            {tryLine(live)}
+          </button>
+        </li>
+        <li>
+          <span className="su-n" aria-hidden="true">2</span>
+          {onTrial ? (
+            <button type="button" className="su-qlink" onClick={onTrial}>
+              Run it on your own copy of Chai Shop (24 hours).
+            </button>
+          ) : (
+            <span>
+              Run it on your own copy of Chai Shop (24 hours). <span className="su-off">Trials are off on this server.</span>
+            </span>
+          )}
+        </li>
+        <li>
+          <span className="su-n" aria-hidden="true">3</span>
+          <a className="su-qlink" href="#/node/judges">
+            See the proof.
+          </a>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
+function localWhen(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/* The key lives only in this component's state: shown once, never stored, logged or put in a URL. */
+function Trial({ first }: { first: RefObject<HTMLInputElement | null> }) {
+  const [handle, setHandle] = useState("");
+  const [repo, setRepo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<TrialResult | null>(null);
+  const done = useRef<HTMLHeadingElement>(null);
+  const phoneUrl = phonePageUrl();
+
+  useEffect(() => {
+    if (result) done.current?.focus();
+  }, [result]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (!handleOk(handle)) return setError(handle.trim() ? "That is not a GitHub handle." : "Type your GitHub handle first.");
+    if (!repoOk(repo)) return setError("The repo must look like owner/name.");
+    setBusy(true);
+    setError(null);
+    const answer = await requestTrial(handle, repo, apiUrl(""));
+    setBusy(false);
+    if ("error" in answer) setError(answer.error);
+    else setResult(answer);
+  }
+
+  return (
+    <section id="su-trial" className="su-trial" aria-labelledby="su-trial-title">
+      <h2 id="su-trial-title">Try it on your own repo (24 hours)</h2>
+      {result ? (
+        <div className="su-trial-out">
+          <h3 ref={done} tabIndex={-1}>
+            Trial ready for <span className="mono">{result.repo}</span>
+          </h3>
+          <div className="su-trial-keys">
+            <div>
+              <p className="su-trial-name mono">SHIPGATE_TEAM_KEY (secret)</p>
+              <CopyLine text={result.key} label="SHIPGATE_TEAM_KEY" />
+              <p className="su-fine">Shown once. It stops working on {localWhen(result.expires_at)}.</p>
+            </div>
+            <div>
+              <p className="su-trial-name mono">SHIPGATE_TEAM_ID (variable)</p>
+              <CopyLine text={result.team_id} label="SHIPGATE_TEAM_ID" />
+            </div>
+            <div>
+              <p className="su-trial-name mono">SHIPGATE_API_URL (variable)</p>
+              <CopyLine text={result.api_url} label="SHIPGATE_API_URL" />
+            </div>
+          </div>
+          <ol className="su-trial-steps">
+            {trialSteps(result).map((step, index) => (
+              <li key={index}>
+                {index === 0 ? (
+                  <a className="link" href={TEMPLATE_URL} target="_blank" rel="noreferrer">
+                    {step}
+                  </a>
+                ) : (
+                  step
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className="su-phone">
+            <PairQr text={phoneUrl} />
+            <p>
+              Scan to open{" "}
+              <a className="link mono" href={phoneUrl} target="_blank" rel="noreferrer">
+                {phoneUrl.replace(/^https?:\/\//, "")}
+              </a>
+            </p>
+          </div>
+        </div>
+      ) : (
+        <form className="su-trial-form" onSubmit={(event) => void submit(event)} noValidate>
+          <p>A key and a phone code for one repo. Both stop working after 24 hours.</p>
+          <div className="su-field">
+            <label htmlFor="su-trial-handle">Your GitHub handle</label>
+            <input
+              id="su-trial-handle"
+              ref={first}
+              className="mono"
+              value={handle}
+              onChange={(event) => setHandle(event.target.value)}
+              placeholder="octocat"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+          </div>
+          <div className="su-field">
+            <label htmlFor="su-trial-repo">Your copy of Chai Shop</label>
+            <input
+              id="su-trial-repo"
+              className="mono"
+              value={repo}
+              onChange={(event) => setRepo(event.target.value)}
+              placeholder="octocat/chai-shop"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+          </div>
+          <button type="submit" className="solid" disabled={busy}>
+            {busy ? "Starting…" : "Start the trial"}
+          </button>
+          <p className="su-err" role="status" aria-live="polite">
+            {error ?? ""}
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /* ---------------------------------------------------------------- the view */
 
 type Poll = { part: "phone" | "ci"; until: number; round: number };
 
-export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () => void; onTry: () => void }) {
+export function SetupView({
+  demo,
+  onPair,
+  onTry,
+  trialEnabled,
+  liveEnabled,
+  blockedInstall = null,
+}: {
+  demo: boolean;
+  onPair: () => void;
+  onTry: () => void;
+  trialEnabled: boolean;
+  liveEnabled: boolean;
+  /* The newest blocked install on this server, for "See a blocked install". */
+  blockedInstall?: string | null;
+}) {
   const [first] = useState(() => (demo ? { handle: DEMO_HANDLE, repo: DEMO_REPO } : readSaved()));
+  const [shell, setShell] = useState<Shell>(() => (/win/i.test(navigator.userAgent) ? "powershell" : "bash"));
   const [handle, setHandle] = useState(first.handle);
   const [repo, setRepo] = useState(first.repo);
   const [checks, setChecks] = useState<Checks>(FRESH);
@@ -276,6 +508,7 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
   const handleInput = useRef<HTMLInputElement>(null);
   const repoInput = useRef<HTMLInputElement>(null);
   const auto = useRef(false);
+  const trialInput = useRef<HTMLInputElement>(null);
 
   const cleanRepo = repo.trim();
   const handleValid = handleOk(handle);
@@ -403,12 +636,70 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
 
   return (
     <div className={`su${demo ? " su-is-demo" : ""}`}>
-      <header className="su-hero">
-        <div className="su-intro">
-          <h1 ref={heading} tabIndex={-1}>
-            {demo ? "The chai-shop demo" : "Connect your repo"}
+      {demo ? null : (
+        <section className="paths" aria-labelledby="paths-h">
+          <h1 id="paths-h" ref={heading} tabIndex={-1} className="paths-h">
+            Two ways to start
           </h1>
+          <article className="path glass" aria-labelledby="path-release">
+            <span className="path-icon" aria-hidden="true">
+              <Icon name="pipe" size={18} width={1.4} />
+            </span>
+            <h2 id="path-release">Gate a release</h2>
+            <p>For CI and CD. Each release waits for a spoken reason and a spoken yes from a person.</p>
+            <LinkConnect shell={shell} onShell={setShell} trial={trialEnabled} />
+            <div className="su-actions">
+              <a className="solid big" href="#/demo">
+                <Icon name="play" />
+                See the chai-shop demo
+              </a>
+              <button
+                type="button"
+                className="tonal big"
+                onClick={() => {
+                  document.getElementById("su-setup")?.scrollIntoView({ block: "start" });
+                  handleInput.current?.focus({ preventScroll: true });
+                }}
+              >
+                Set up a repo
+              </button>
+            </div>
+            <p className="su-fine">Judging? Start with the demo. No setup, no phone needed.</p>
+          </article>
+          <article className="path glass" aria-labelledby="path-laptop">
+            <span className="path-icon" aria-hidden="true">
+              <Icon name="term" size={18} width={1.4} />
+            </span>
+            <h2 id="path-laptop">Guard a laptop</h2>
+            <p>Each npm install asks the gate first. A malicious dependency blocks the install and the phone is told why. Known advisories and new packages hold it until you answer on the phone.</p>
+            <ShellToggle shell={shell} onShell={setShell} />
+            <CopyLine text={installCommand(window.location.origin, shell)} label="Install the shipgate command from this gate" />
+            <CopyLine text="shipgate guard on" label="Make npm and npx ask the gate first" />
+            <p className="su-fine">Run shipgate guard on in a new terminal after the installer.</p>
+            <p className="path-then">
+              Then ask before an install: <span className="mono">shipgate install left-pad@1.3.0</span>
+            </p>
+            <div className="su-actions">
+              <a className="tonal big" href={blockedInstall ? `#/installs/${blockedInstall}` : "#/installs"}>
+                <Icon name="shield" />
+                See a blocked install
+              </a>
+            </div>
+            <p className="su-fine">{blockedInstall ? "Opens the newest blocked install on this server." : "No blocked install on this server yet. The page shows how to start."}</p>
+          </article>
+        </section>
+      )}
+      <header className={`su-hero${demo ? "" : " su-hero-card glass"}`} id="su-setup">
+        <div className="su-intro">
+          {demo ? (
+            <h1 ref={heading} tabIndex={-1}>
+              The chai-shop demo
+            </h1>
+          ) : (
+            <h2 className="su-h1">Connect your repo</h2>
+          )}
           <p className="su-lead">{demo ? "A small public repo. Every release waits for a spoken go." : "Every release waits for a spoken go from a paired phone."}</p>
+          {demo ? null : <p className="su-fine">Name the approver and the repo, then test the phone, the repo and CI below.</p>}
           {demo ? (
             <>
               <div className="su-actions">
@@ -422,17 +713,7 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
               </div>
               <p className="su-fine">Opens a demo release. Answer it here. CI releases need the phone.</p>
             </>
-          ) : (
-            <>
-              <div className="su-actions">
-                <a className="solid big" href="#/demo">
-                  <Icon name="play" />
-                  See the chai-shop demo
-                </a>
-              </div>
-              <p className="su-fine">Judging? Start here. No setup, no phone needed.</p>
-            </>
-          )}
+          ) : null}
         </div>
 
         <form className="su-ids" onSubmit={onSubmit} aria-label="What to check" noValidate>
@@ -475,6 +756,19 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           </button>
         </form>
       </header>
+
+      <QuickStart
+        onTry={onTry}
+        live={liveEnabled}
+        onTrial={
+          trialEnabled
+            ? () => {
+                document.getElementById("su-trial")?.scrollIntoView({ block: "start" });
+                trialInput.current?.focus({ preventScroll: true });
+              }
+            : null
+        }
+      />
 
       {demo ? (
         <>
@@ -625,6 +919,8 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           </div>
         )}
       </div>
+
+      {trialEnabled ? <Trial first={trialInput} /> : null}
 
       {demo ? (
         <nav className="su-gh" aria-labelledby="su-gh-title">

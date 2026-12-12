@@ -116,6 +116,139 @@
   height: 44px;
 }
 
+/* ---------------------------------------------------------------- quick start and the 24 h trial */
+
+.su-quick,
+.su-trial {
+  margin-top: 28px;
+  padding: 20px;
+  border-radius: var(--r-strip);
+  background: #ffffff;
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.su-quick h2,
+.su-trial h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.su-quick ol {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.su-quick li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+.su-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--well);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.su-qlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--hair);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.su-qlink:hover {
+  text-decoration-color: currentColor;
+}
+.su-off {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.su-trial-form {
+  display: grid;
+  gap: 14px;
+  max-width: 420px;
+  margin-top: 10px;
+}
+.su-trial-form p,
+.su-trial-steps {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.su-trial-form .solid {
+  height: 44px;
+}
+.su-trial-form .su-err {
+  color: var(--clay);
+}
+.su-trial-form .su-err:empty {
+  display: none;
+}
+.su-trial-out {
+  display: grid;
+  gap: 16px;
+  margin-top: 10px;
+  min-width: 0;
+}
+.su-trial-out h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.su-trial-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+.su-trial-keys > div {
+  min-width: 0;
+}
+/* One-line values: wrap instead of hiding the end of the key behind a scroll. */
+.su-trial-keys .su-code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.su-trial-name {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.su-trial-steps {
+  display: grid;
+  gap: 8px;
+  list-style: decimal;
+  padding-left: 22px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .su-quick ol,
+  .su-trial-keys {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------------------------------------------------------------- demo note and walk-through */
 
 .su-truth {
@@ -731,4 +864,176 @@
 .pair-again {
   grid-column: 1 / -1;
   justify-self: start;
+}
+
+/* ---------------------------------------------------------------- home: two paths */
+
+.paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 44px;
+}
+.paths-h {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  outline: none;
+}
+.path {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 24px;
+  border-radius: 28px;
+}
+.path-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.path h2 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.path > p {
+  margin: 8px 0 0;
+  font-size: 15.5px;
+  line-height: 23px;
+  color: var(--ink-2);
+}
+.path .su-code {
+  margin-top: 16px;
+}
+.path .su-code pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.path > .su-actions {
+  margin-top: auto;
+  padding-top: 18px;
+}
+.path p.path-then {
+  font-size: 14px;
+}
+.su-hero .su-h1 {
+  margin: 0;
+  font-size: 36px;
+  line-height: 40px;
+  font-weight: 600;
+  letter-spacing: -0.022em;
+}
+@media (max-width: 720px) {
+  .paths {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paths-h {
+    font-size: 34px;
+    line-height: 38px;
+  }
+  .path {
+    padding: 20px;
+  }
+}
+
+/* Home: the repo setup reads as one card, heading and text beside the form. */
+.su-hero-card {
+  padding: 28px;
+  border-radius: 28px;
+  gap: 40px;
+}
+.su-hero-card .su-ids {
+  background: var(--card-muted);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+@media (max-width: 720px) {
+  .su-hero-card {
+    padding: 20px;
+    gap: 20px;
+  }
+}
+
+/* Home: paste a GitHub link, and the bash or PowerShell toggle. */
+.link-connect {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.link-connect label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.link-connect input {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--hair-strong);
+  background: var(--field);
+  font-size: 14px;
+  color: var(--ink);
+  min-width: 0;
+}
+.link-connect input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.link-connect input[aria-invalid="true"] {
+  border-color: var(--sev-blocked);
+}
+.link-err {
+  margin: 0;
+  font-size: 13px;
+  color: var(--sev-blocked);
+}
+.link-connect .su-fine {
+  margin: 0;
+}
+.path .su-code + .su-code {
+  margin-top: 8px;
+}
+.shell-toggle {
+  display: inline-flex;
+  justify-self: start;
+  align-self: flex-start;
+  gap: 2px;
+  margin-top: 14px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.link-connect .shell-toggle {
+  margin-top: 4px;
+}
+.shell-toggle button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.shell-toggle button[aria-pressed="true"] {
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+.shell-toggle button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.link-connect .su-code {
+  margin-top: 0;
 }

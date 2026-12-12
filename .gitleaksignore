@@ -1,0 +1,2 @@
+# Fake test key in an old commit of the console trial test (replaced in 6f8c7b0). Not a real secret.
+f6e2a744f6201ba19e52486216121cd2b735408e:ship-gate/packages/web-console/tests/trial.test.ts:generic-api-key:8

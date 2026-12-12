@@ -57,6 +57,8 @@ export type Health = {
   limits?: { fixture_flip_needs_demo_key?: boolean };
   /* True when only a paired phone may answer a non-demo gate (SHIPGATE_DEVICE_AUTH=1). */
   device_auth?: boolean;
+  /* True when this server hands out 24 h trials (SHIPGATE_TRIAL=1). */
+  trial_enabled?: boolean;
 };
 
 /* /api/v1/health first; /healthz is reserved on Cloud Run but still works locally. */

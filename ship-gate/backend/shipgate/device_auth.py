@@ -44,7 +44,9 @@ def _unb64(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def mint(principal: str, days: float = 30, now: float | None = None, key: bytes | None = None) -> str:
+def mint(principal: str, days: float = 30, now: float | None = None, key: bytes | None = None, scope: str = "", exp: float | None = None) -> str:
+    """scope: a trial team id. A scoped token answers only that team's gates (main._paired). No scope, no "s" claim,
+    so tokens minted before scopes existed verify unchanged. exp, when given, overrides days."""
     key = _key() if key is None else key
     if len(key) < 32:
         raise ValueError("SHIPGATE_DEVICE_KEY must be at least 32 bytes")
@@ -52,13 +54,16 @@ def mint(principal: str, days: float = 30, now: float | None = None, key: bytes 
     if not name:
         raise ValueError("principal is empty")
     issued = time.time() if now is None else now
-    body = _b64(json.dumps({"v": 1, "p": name, "iat": int(issued), "exp": int(issued + days * 86400)}, separators=(",", ":")).encode())
+    claims = {"v": 1, "p": name, "iat": int(issued), "exp": int(issued + days * 86400 if exp is None else exp)}
+    if scope:
+        claims["s"] = scope
+    body = _b64(json.dumps(claims, separators=(",", ":")).encode())
     mac = hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{mac}"
 
 
 def verify(token: str, now: float | None = None) -> dict:
-    """{"ok": bool, "principal": str, "reason": str}. Never raises."""
+    """{"ok": bool, "principal": str, "reason": str} plus "scope" for a trial token. Never raises."""
     key = _key()
     if len(key) < 32:
         return {"ok": False, "principal": "", "reason": "device key is not set on the server"}
@@ -73,11 +78,12 @@ def verify(token: str, now: float | None = None) -> dict:
         claims = json.loads(_unb64(body))
     except (ValueError, UnicodeDecodeError):
         return {"ok": False, "principal": "", "reason": "phone token is unreadable"}
-    if claims.get("v") != 1 or not claims.get("p"):
+    if not isinstance(claims, dict) or claims.get("v") != 1 or not claims.get("p") or not isinstance(claims.get("s", ""), str):
         return {"ok": False, "principal": "", "reason": "phone token is unreadable"}
     if int(claims.get("exp") or 0) < (time.time() if now is None else now):
         return {"ok": False, "principal": "", "reason": "phone token expired; pair again"}
-    return {"ok": True, "principal": str(claims["p"]), "reason": "paired"}
+    # "scope" only when set: owner tokens return the exact shape they always did (callers read .get("scope", "")).
+    return {"ok": True, "principal": str(claims["p"]), "reason": "paired"} | ({"scope": claims["s"]} if claims.get("s") else {})
 
 
 SUBPROTOCOL = "shipgate"
@@ -118,7 +124,7 @@ PROOF_SKEW_S = 120
 MAX_FAILURES = 10  # wrong codes per 10 minutes from one client before that client is locked out
 MAX_FAILURES_ALL = 200  # across all clients: a spray from many addresses gets at most 200 guesses per 10 minutes against a million codes
 
-_codes: dict[str, tuple[str, float]] = {}
+_codes: dict[str, tuple[str, float, str, float]] = {}  # code -> (principal, code expiry, scope, token exp cap)
 _failures: dict[str, list[float]] = {}
 
 
@@ -128,8 +134,6 @@ def proof(principal: str, ts: int, key: bytes | None = None) -> str:
 
 
 def issue_code(principal: str, ts: int, given_proof: str, now: float | None = None) -> dict:
-    import secrets
-
     now = time.time() if now is None else now
     if len(_key()) < 32:
         return {"ok": False, "reason": "device key is not set on the server"}
@@ -137,14 +141,31 @@ def issue_code(principal: str, ts: int, given_proof: str, now: float | None = No
         return {"ok": False, "reason": "proof is too old; check the clock and try again"}
     if not hmac.compare_digest(proof(principal, ts).encode(), str(given_proof or "").encode("utf-8", "replace")):
         return {"ok": False, "reason": "proof is wrong"}
+    return _store_code(principal, "", 0.0, now)
+
+
+def issue_code_for(principal: str, scope: str, exp_cap: float, now: float | None = None) -> dict:
+    """A code for a trial phone, with no owner proof. Only trial.issue calls it; it never gets its own route.
+    The token it buys is scoped to the trial team and lives at most a day, and never past exp_cap."""
+    now = time.time() if now is None else now
+    if len(_key()) < 32:
+        return {"ok": False, "reason": "device key is not set on the server"}
+    if not scope:
+        return {"ok": False, "reason": "scope is empty"}
+    return _store_code(principal, scope, float(exp_cap), now)
+
+
+def _store_code(principal: str, scope: str, exp_cap: float, now: float) -> dict:
+    import secrets
+
     name = principal.strip().lstrip("@").lower()
     if not name:
         return {"ok": False, "reason": "principal is empty"}
-    for code, (_p, expires) in list(_codes.items()):
-        if expires < now:
+    for code, entry in list(_codes.items()):
+        if entry[1] < now:
             _codes.pop(code, None)
     code = f"{secrets.randbelow(10**6):06d}"
-    _codes[code] = (name, now + CODE_TTL_S)
+    _codes[code] = (name, now + CODE_TTL_S, scope, exp_cap)
     return {"ok": True, "code": code, "principal": name, "expires_in_s": CODE_TTL_S}
 
 
@@ -164,8 +185,12 @@ def redeem_code(code: str, now: float | None = None, client: str = "") -> dict:
     if entry is None or entry[1] < now:
         _failures.setdefault(client, []).append(now)
         return {"ok": False, "reason": "code is wrong or expired"}
-    principal = entry[0]
-    return {"ok": True, "principal": principal, "token": mint(principal, now=now)}
+    principal, _expires, scope, exp_cap = entry
+    if scope:
+        token = mint(principal, now=now, scope=scope, exp=min(now + 86400, exp_cap))
+    else:
+        token = mint(principal, now=now)
+    return {"ok": True, "principal": principal, "token": token, "scope": scope}
 
 
 def reset_codes() -> None:

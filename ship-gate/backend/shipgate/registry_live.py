@@ -340,6 +340,38 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
     return body
 
 
+DEP_TIME_READS = 50
+# Dependency packuments only need `time`; a small cap and few workers keep memory low on Cloud Run.
+DEP_PACKUMENT_MAX = 5 * 1024 * 1024
+DEP_TIME_WORKERS = 3
+# One total deadline for all the reads, so an anonymous preinstall cannot hold a server thread for long.
+DEP_TIME_DEADLINE_S = 10.0
+
+
+def publish_times(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], str | None]:
+    """Publish time of each (name, version) from its packument, for at most DEP_TIME_READS pairs.
+
+    None when the read or the time failed, the packument is over DEP_PACKUMENT_MAX, or DEP_TIME_DEADLINE_S passed first. Pairs past the cap are left out; the caller says so.
+    """
+    from concurrent.futures import ThreadPoolExecutor, wait
+
+    def one(pair: tuple[str, str]) -> str | None:
+        try:
+            times = json.loads(_fetch(f"{REGISTRY}/{quote(pair[0], safe='@')}", DEP_PACKUMENT_MAX)).get("time") or {}
+            value = times.get(pair[1])
+            return value if isinstance(value, str) else None
+        except Exception:
+            return None
+
+    capped = pairs[:DEP_TIME_READS]
+    pool = ThreadPoolExecutor(max_workers=DEP_TIME_WORKERS, thread_name_prefix="npm-dep-time")
+    futures = {pair: pool.submit(one, pair) for pair in capped}
+    wait(futures.values(), timeout=DEP_TIME_DEADLINE_S)
+    # Past the deadline: drop queued reads and do not wait for running ones. Unread pairs come back None.
+    pool.shutdown(wait=False, cancel_futures=True)
+    return {pair: future.result() if future.done() and not future.cancelled() else None for pair, future in futures.items()}
+
+
 def fenced_facts(body: dict) -> dict:
     """Short registry facts for the evidence bundle. build_bundle puts them inside the nonce fence."""
     return {

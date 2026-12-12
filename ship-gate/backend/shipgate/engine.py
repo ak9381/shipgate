@@ -211,6 +211,9 @@ def public_gate(gate: Gate) -> dict:
         "ci": dict(getattr(gate, "ci", None) or {}),
         # The team whose per-team key signed the CI webhook (SHIPGATE_TEAM_KEYS). "" for the single shared key.
         "team": getattr(gate, "team", "") or "",
+        # A laptop install after npm ran: lockfile and snapshot hashes, for the CLI's re-check and restore.
+        # Only what the CLI's restore needs. The package list and the advisory baseline stay on the server.
+        "installed": {k: v for k, v in (getattr(gate, "installed", None) or {}).items() if k in ("snapshot", "lockfile_sha256")},
     }
 
 
@@ -257,6 +260,8 @@ import threading as _threading
 _GATE_LOCKS: dict = {}
 _GATE_LOCKS_GUARD = _threading.Lock()
 DECISION_INTENTS = {"go", "allow_once", "allow_install", "load_it"}
+# Calls Ship Gate places after the go, where silence rolls back: a rollout's health alert, an install re-check.
+ALERT_REASONS = frozenset({"health_spike", "install_recheck"})
 # Final states (review 4 Dec 2026, S1, S4, S5). Nothing spoken, no Live tool, no silence and no ship call moves a
 # gate out of one of these back to held, awaiting or rolling out. A new release needs a new gate.
 FINAL_STATES = frozenset({"blocked", "rejected", "stopped", "paused", "rolled_back"})
@@ -675,7 +680,7 @@ def run_preinstall(body: dict) -> dict:
         # One source of truth: the same live lookup and checks as the spoken "install <name>@<version>".
         from shipgate.services import begin_dev_install
 
-        opened = begin_dev_install(*bare)
+        opened = begin_dev_install(*bare, dependencies=body.get("dependencies"))
         report = {
             "decision": opened.get("decision") or "block",
             "status": opened.get("status"),
@@ -823,7 +828,8 @@ def check_install(body: dict) -> dict:
     if scanned:
         findings.extend(scanned.findings)
     findings.extend(triage.triage_metadata({**body, "package_name": name}, dependencies))
-    findings.extend(advisories.package_advisories(dependencies, name, body.get("version")))
+    advised = advisories.package_advisories(dependencies, name, body.get("version"))
+    findings.extend(advised)
     marks["t1"] = time.perf_counter()
     t1_ns = time.time_ns()
     one_shot = store.consume_one_shot(announced)
@@ -843,6 +849,17 @@ def check_install(body: dict) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
     )
+    from shipgate.preinstall import advisory_items
+
+    # Dependency advisories are grouped into at most five spoken risks. The package's own stay as they are.
+    own = f"{name}@{body.get('version') or ''}"
+    pairs = [(str(dep.get("name") or ""), str(dep.get("version") or "")) for dep in dependencies] + [(name, str(body.get("version") or ""))]
+    items = [item for item in advisory_items(advised, pairs) if item["package"] != own]
+    if items:
+        blocks = any(item["kind"] in ("malicious", "unknown") for item in items)
+        gate.checks = [{"id": "deps", "name": "dependencies", "decision": "block" if blocks else "hold",
+                        "reason": " ".join(item["text"] for item in items[:4]), "items": items}]
+        store.persist_gate(gate.id)  # _finish already saved the gate; save it again with the deps check
     if one_shot:
         store.append_event(gate.id, "allow_once.consumed", {"artefact_sha256": announced}, _now())
     if scanned:
@@ -1075,7 +1092,8 @@ def _attach_change_checks(gate: Gate, changed: dict) -> None:
 def _note_run_url(gate: Gate, body: dict) -> None:
     """Keep the CI run link the route already validated, and the team whose key signed the webhook.
 
-    Both are labels, never evidence: they decide nothing.
+    The run link is a label. The team is not: it is set only from the verified x-shipgate-team header, and it
+    decides which trial phone may answer this gate (main._paired) and which trial key may act on it.
     """
     url = str(body.get("run_url") or "")
     team = str(body.get("team") or "")
@@ -1872,6 +1890,16 @@ def _speak(
             "reason": "session closed",
         }
     intent, arg = (scripted_intent, "") if scripted_intent else parse_intent(text)
+    if session.alert_reason == "install_recheck" and gate.status == "installed":
+        # This call can only roll the install back. A hold or barge-in takes that safe route; anything else
+        # (an allow, a go, a reason) changes nothing and the silence countdown keeps running.
+        if intent in {"hold", "barge"}:
+            return rollback(gate.id, session_id, text or intent, channel)
+        why = "install re-check alert: only roll back counts"
+        session.prompt = "This call only rolls the install back. Say roll it back, or stay quiet to roll it back."
+        store.append_event(gate.id, "voice.refused", {"intent": intent, "reason": why}, _now())
+        _publish_gate(gate)
+        return {"accepted": False, "intent": intent, "status": gate.status, "reason": why, "shipped": False}
     if intent == "barge":
         return barge_in(session_id, text)
     if intent == "start_release":
@@ -2069,7 +2097,7 @@ def activity(session_id: str, kind: str) -> dict | None:
         return None
     store.touch(session)
     # A health-spike alert is not pushed out: typing must not defer the rollback (review 6 Dec 2026, M8).
-    if session.deadline is not None and session.state not in {"closed"} and session.alert_reason != "health_spike":
+    if session.deadline is not None and session.state not in {"closed"} and session.alert_reason not in ALERT_REASONS:
         session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
     return {"ok": True, "kind": kind, "silence_remaining_s": round(session.deadline - time.monotonic(), 1) if session.deadline else None}
 
@@ -2309,12 +2337,12 @@ def _silence_transition(session_id: str, source: str) -> dict | None:
         store.append_event(gate.id, "voice.silence", {"source": source, "effect": "reason-unspoken"}, _now())
         _publish_gate(gate)
         return {"status": gate.status, "effect": "reason-unspoken"}
-    if gate.status == "rolling_out":
+    if gate.status == "rolling_out" or (gate.status == "installed" and session.alert_reason == "install_recheck"):
         gate.status = "rolled_back"
         gate.decision = "hold"
         gate.rollout["percent"] = 0
         effect = "rolled_back"
-    elif gate.status in FINAL_STATES or gate.status in {"clear", "allowed_once"}:
+    elif gate.status in FINAL_STATES or gate.status in {"clear", "allowed_once", "installed"}:
         effect = "unchanged"
     else:
         gate.status = "held"
@@ -2544,7 +2572,7 @@ def widen(gate_id: str, session_id: str) -> dict:
     return _tool(gate_id, session_id, "widen", apply)
 
 
-ROLLED_FORWARD = {"rolling_out", "paused", "clear"}
+ROLLED_FORWARD = {"rolling_out", "paused", "clear", "installed"}
 FINAL_HOLDS = {"rolled_back", "stopped", "blocked", "rejected"}
 
 
@@ -2575,13 +2603,16 @@ def rollback(gate_id: str, session_id: str, text: str = "roll back", channel: st
         gate.decision = "hold" if gate.status != "blocked" else gate.decision
         at = _now()
         session.decisions.append({"intent": "rollback", "text": text, "artefact_sha256": "", "accepted": True, "at": at})
-        if session.alert_reason == "health_spike" or effect == "rolled_back":
+        if session.alert_reason in ALERT_REASONS or effect == "rolled_back":
             session.silence_consumed = True
         if effect == "rolled_back":
             # Rolled back is final: this session can bind nothing more (review 4 Dec 2026, S4).
             session.state = "closed"
         store.clear_deadline(session)
-        session.prompt = "Rolled back. The rollout is at 0 percent." if effect == "rolled_back" else "Held. Nothing ships."
+        if effect == "rolled_back" and gate.installed:
+            session.prompt = "Rolled back. The laptop puts back its files from before the install."
+        else:
+            session.prompt = "Rolled back. The rollout is at 0 percent." if effect == "rolled_back" else "Held. Nothing ships."
         store.append_event(
             gate.id,
             "tool.rollback",
@@ -2689,6 +2720,123 @@ def rollout_health(gate_id: str, error_rate: float, baseline: float, failed: int
         )
     _publish_gate(gate)
     return {"ok": True, "spike": spike, "status": gate.status, "rollout": gate.rollout}
+
+
+INSTALL_KINDS = {"install", "preinstall"}
+
+
+def _osv_now(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], list]:
+    """Fresh OSV findings per (name, version). The cache is dropped for these pairs: a re-check must see new listings."""
+    for pair in pairs:
+        advisories._LIVE_CACHE.pop(pair, None)
+    return advisories._live_rows(pairs)
+
+
+def mark_installed(gate_id: str, lockfile_sha256: str, packages: list[tuple[str, str]], snapshot: dict[str, str], team: str = "") -> dict:
+    """npm ran after the phone allowed it. Record the lockfile, its packages and the snapshot hashes.
+
+    The advisory ids OSV lists right now are the baseline: a re-check calls only for a listing that is new.
+    An OSV read that fails here leaves the baseline short, so a later re-check may call for an older listing.
+    That errs toward calling."""
+    with gate_lock(gate_id):
+        gate = store.get_gate(gate_id)
+        if gate is None:
+            return {"ok": False, "status_code": 404, "reason": "unknown gate"}
+        if (getattr(gate, "team", "") or "") not in {"", team}:
+            return {"ok": False, "status_code": 401, "reason": "fail closed: this gate belongs to another team"}
+        if gate.kind not in INSTALL_KINDS or gate.status != "clear" or gate.decision != "allow" or gate.installed:
+            return {"ok": False, "status_code": 409, "reason": "only an allowed install not yet recorded can be marked installed"}
+        found = _osv_now(packages)
+        known = sorted({f.rule_id for items in found.values() for f in items if f.rule_id != "advisory-unknown"})
+        gate.status = "installed"
+        gate.installed = {
+            "package": f"{gate.package or gate.repo} at {gate.ref}" if gate.ref else (gate.package or gate.repo),
+            "lockfile_sha256": lockfile_sha256,
+            "packages": [list(pair) for pair in packages],
+            "snapshot": dict(snapshot),
+            "known": known,
+            # The signer that recorded the install ("" for the shared key or local mode). Only it may re-check.
+            "team": team,
+            "at": _now(),
+        }
+        store.append_event(gate.id, "install.installed", {"lockfile_sha256": lockfile_sha256, "packages": len(packages), "snapshot": dict(snapshot)}, _now())
+        _publish_gate(gate)
+        return {"ok": True, "status": gate.status}
+
+
+def _new_listings(gate: Gate) -> tuple[list[dict], str]:
+    """([{name, version, id, kind}], "") for new malicious or critical listings, or ([], why OSV could not be read)."""
+    pairs = [(str(name), str(version)) for name, version in gate.installed.get("packages") or []]
+    known = set(gate.installed.get("known") or [])
+    hits: list[dict] = []
+    for (name, version), found in _osv_now(pairs).items():
+        if any(f.rule_id == "advisory-unknown" for f in found):
+            return [], "OSV could not be read"
+        new = {f.rule_id for f in found} - known
+        hits += [{"name": name, "version": version, "id": vid, "kind": "malicious"} for vid in sorted(new) if vid.startswith("MAL-")]
+        rest = {vid for vid in new if not vid.startswith("MAL-")}
+        if not rest:
+            continue
+        # querybatch rows carry no severity; read the full records for the new ids only.
+        try:
+            rows = advisories.osv_query("npm", name, version)
+        except advisories.OSVError:
+            return [], "OSV could not be read"
+        for row in rows:
+            if rest & {row["id"], *row["aliases"]} and (row["malicious"] or row["severity"] == "critical"):
+                hits.append({"name": name, "version": version, "id": row["id"], "kind": "malicious" if row["malicious"] else "critical"})
+    return hits, ""
+
+
+def install_recheck_prompt(gate: Gate, hits: list[dict]) -> str:
+    first = hits[0]
+    kind = "as malicious" if first["kind"] == "malicious" else "as critical"
+    listed = f"listed {first['name']} at {first['version']} {kind}, {first['id']}"
+    more = f" It listed {len(hits) - 1} more." if len(hits) > 1 else ""
+    return f"Since you installed {gate.installed.get('package')}, OSV {listed}.{more} Roll it back? Silence rolls it back."
+
+
+def install_recheck(gate_id: str, team: str = "") -> dict:
+    """Ask OSV again about an allowed install. A new MAL- or critical listing calls the phone: roll it back, or
+    silence rolls it back. Never through allow-once or triage: only this gate's own lockfile packages."""
+    with gate_lock(gate_id):
+        gate = store.get_gate(gate_id)
+        if gate is None:
+            return {"ok": False, "status_code": 404, "reason": "unknown gate"}
+        session = store.get_session(gate.session_id) if gate.session_id else None
+        if gate.installed and gate.installed.get("team", "") != team:
+            return {"ok": False, "status_code": 401, "reason": "fail closed: another signer recorded this install"}
+        if gate.status != "installed" or not gate.installed:
+            return {"ok": True, "alerted": False, "status": gate.status}
+        if session is not None and session.alert_reason == "install_recheck" and not session.silence_consumed:
+            return {"ok": True, "alerted": True, "status": gate.status, "findings": gate.installed.get("alert") or []}
+        hits, problem = _new_listings(gate)
+        store.append_event(gate.id, "install.rechecked", {"findings": [h["id"] for h in hits], **({"error": problem} if problem else {})}, _now())
+        if problem:
+            return {"ok": False, "status_code": 503, "reason": f"fail closed: {problem}; not re-checked"}
+        if not hits:
+            return {"ok": True, "alerted": False, "status": gate.status, "findings": []}
+        prompt = install_recheck_prompt(gate, hits)
+        gate.installed["alert"] = hits
+        if session is None:
+            session = _open_session(gate, "awaiting_decision", prompt, "install_recheck", True)
+        else:
+            store.arm(session, "install_recheck", prompt, "awaiting_decision")
+        store.append_event(gate.id, "voice.alerted", {"reason": "install_recheck", "session_id": session.id, "findings": [h["id"] for h in hits]}, _now())
+        public = _public_session(session, gate.provider_label, gate.live_gemini)
+        store.publish(
+            "voice",
+            session.id,
+            {
+                "type": "alert",
+                "prompt": prompt,
+                "reason": "install_recheck",
+                "artefact_sha256": gate.announced_sha256,
+                "silence_remaining_s": public.get("silence_remaining_s") if public else None,
+            },
+        )
+        _publish_gate(gate)
+        return {"ok": True, "alerted": True, "status": gate.status, "findings": hits}
 
 
 def flip_artefact(gate_id: str) -> dict:

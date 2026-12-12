@@ -13,7 +13,7 @@ const el = {
   app: $("app"), board: $("board"), flap: $("flap"), flapbar: $("flapbar"),
   runMode: $("runMode"), runNote: $("runNote"),
   service: $("service"), timer: $("timer"), change: $("change"),
-  req: $("req"), reqText: $("reqText"),
+  req: $("req"), reqText: $("reqText"), finds: $("finds"), findsSum: $("findsSum"), findsList: $("findsList"),
   stepline: $("stepline"), stepNo: $("stepNo"), stepName: $("stepName"), segs: $("segs"),
   headline: $("headline"), nn: $("nn"), nowLine: $("nowLine"), nextLine: $("nextLine"),
   certChip: $("certChip"), certText: $("certText"),
@@ -52,14 +52,19 @@ const PINNED_GATE = (params.get("gate") || "").trim();
 // names the approver; the page keeps it on this device and sends it on every voice call. The hash never
 // reaches the server and is cleared from the address bar straight away.
 const DEVICE_KEY = "shipgate.phone.device";
+// A trial phone's team ("trial-..."), from the pair answer. Empty for an owner-paired phone.
+const SCOPE_KEY = "shipgate.phone.scope";
 let deviceToken = "";
+let deviceScope = "";
 try {
   const pair = new URLSearchParams(location.hash.slice(1)).get("pair");
   if (pair) {
     localStorage.setItem(DEVICE_KEY, pair);
+    localStorage.removeItem(SCOPE_KEY); // an owner link names no trial team
     history.replaceState(null, "", location.pathname + location.search);
   }
   deviceToken = localStorage.getItem(DEVICE_KEY) || "";
+  deviceScope = deviceToken ? localStorage.getItem(SCOPE_KEY) || "" : "";
 } catch { /* storage blocked: unpaired */ }
 const deviceHeaders = () => (deviceToken ? { "x-shipgate-device": deviceToken } : {});
 // Sockets carry the token as a subprotocol, never in the URL (URLs land in request logs).
@@ -252,8 +257,9 @@ async function api(path, opts = {}) {
   let body = null;
   try { body = await res.json(); } catch { body = null; }
   if (res.status === 401 && body && /pair|token/i.test(body.reason || "")) {
-    try { localStorage.removeItem(DEVICE_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(DEVICE_KEY); localStorage.removeItem(SCOPE_KEY); } catch { /* ignore */ }
     deviceToken = "";
+    deviceScope = "";
     showPairing(body.reason || "");
   }
   return { ok: res.ok, status: res.status, body };
@@ -581,6 +587,7 @@ function renderTimer() {
 /* ---------- request line: why it is held, while it rings ---------- */
 
 function renderReq() {
+  renderFinds();
   const show = ["paged", "connecting"].includes(state.phase) && Boolean(state.gate) && !sandboxRunning() && !asking();
   let text = "";
   if (show) {
@@ -594,6 +601,26 @@ function renderReq() {
   const dup = Boolean(text) && said.includes(text.toLowerCase());
   el.req.hidden = !show || !text || dup;
   if (el.reqText.textContent !== text) el.reqText.textContent = text;
+}
+
+// Every finding on the gate. The call speaks at most five grouped risks; the dependency check keeps each one in its items.
+function findingLines(g) {
+  if (!g || !Array.isArray(g.findings)) return [];
+  const deps = (g.checks || []).find((c) => c && c.id === "deps" && Array.isArray(c.items) && c.items.length);
+  return g.findings
+    .filter((f) => !["route", "saved reason", "undecided"].includes(String(f.detail || "").toLowerCase()))
+    .flatMap((f) => (deps && f.rule_id === "preinstall-deps" ? deps.items.map((i) => String(i.text || "")) : [String(f.summary || "")]))
+    .filter(Boolean);
+}
+
+function renderFinds() {
+  const lines = state.phase === "idle" ? [] : findingLines(state.gate);
+  el.finds.hidden = lines.length < 2;
+  if (el.finds.hidden) return;
+  setText(el.findsSum, `All findings (${lines.length})`);
+  if (el.findsList.dataset.key === lines.join("\n")) return;
+  el.findsList.dataset.key = lines.join("\n");
+  el.findsList.replaceChildren(...lines.map((line) => { const li = document.createElement("li"); li.textContent = line; return li; }));
 }
 
 /* ---------- status pane: Step n of 6, the six segments, headline, Now and Next ---------- */
@@ -676,6 +703,7 @@ function phoneView() {
   if (state.notFound) return { step: 0, h: "This release was not found.", now: "Nothing ships from this page.", next: "Open the link from the console again." };
   if (!g || p === "idle") return { step: 0, h: "Nothing is waiting.", now: "Nothing to do.", next: "It rings when one is held." };
   if (state.session && alertLive(state.gate, state.session) && !ENDED.includes(p)) {
+    if (state.session.alert_reason === "install_recheck") return { step: 0, h: "A new problem in an install.", now: "Say roll it back.", next: "Silence rolls it back." };
     return { step: 0, h: "Errors jumped.", now: "Say go to keep it.", next: "Silence rolls it back." };
   }
   if (asking() && !ENDED.includes(p)) {
@@ -1483,7 +1511,8 @@ function packageFacts(g) {
 function renderHeader() {
   const g = state.gate;
   const { name, version } = packageFacts(g);
-  el.service.textContent = g ? (g.repo || name || g.kind || "Release") : state.notFound ? "Release not found" : "No release waiting";
+  const label = g ? (g.repo || name || g.kind || "Release") : "";
+  el.service.textContent = g ? (String(g.team || "").startsWith("trial-") ? `${label} · Trial · repo not verified` : label) : state.notFound ? "Release not found" : "No release waiting";
   el.change.hidden = !g;
   if (g) {
     const parts = [];
@@ -3345,14 +3374,17 @@ function onAskWhy(m) {
 function alertLive(g, sess) {
   const se = sess || (g && g.session) || {};
   const status = g ? g.status : (state.gate && state.gate.status);
-  return se.alert_reason === "health_spike" && se.state !== "closed" && (!status || status === "rolling_out");
+  if (se.state === "closed") return false;
+  // An install re-check calls again about an allowed install: silence rolls it back, like a rollout alert.
+  if (se.alert_reason === "install_recheck") return !status || status === "installed";
+  return se.alert_reason === "health_spike" && (!status || status === "rolling_out");
 }
 
 /* ---------- gate polling ---------- */
 
 // A stop, pause or rollout alert is newer news than an older held gate, so it goes first.
 const urgent = (g) => (g.session && (g.session.state === "asking_why" || alertLive(g)) ? 1 : 0);
-const SETTLED_STATUS = new Set(["rejected", "rolling_out", "clear", "blocked", "rolled_back", "stopped", "paused"]);
+const SETTLED_STATUS = new Set(["rejected", "rolling_out", "clear", "installed", "blocked", "rolled_back", "stopped", "paused"]);
 
 // Held because the person said hold, not because a check or the model held it. The engine keeps that session
 // open so a later go continues, but it must not ring again. A fresh gate held because the model failed has no
@@ -3374,8 +3406,10 @@ function personHeld(g) {
 function pickGate(gates) {
   // An unpinned page never takes a built-in demo gate: that is another visitor's laptop demo (review 6 Dec 2026).
   // The console's panel and QR code pin ?gate=, so a demo is still answered there.
+  // A trial phone (deviceScope) rings only for its own team's gates; the server refuses the rest anyway.
+  // Any other phone never takes a trial gate (the server leaves them out of its list too).
   if (PINNED_GATE) gates = gates.filter((g) => g.id === PINNED_GATE);
-  else gates = gates.filter((g) => !g.demo);
+  else gates = gates.filter((g) => !g.demo && (deviceScope ? g.team === deviceScope : !String(g.team || "").startsWith("trial-")));
   const open = gates.filter((g) => {
     if (!g.session_id || !g.session || g.session.state === "closed") return false;
     if (urgent(g)) return true;
@@ -3422,7 +3456,7 @@ function syncFinal() {
     flapFromGate();
     if (changed && said && now && said !== now) showReceipt("changed", { said, now });
     setGateLine(copy(changed ? "changed" : "refused"));
-  } else if (st === "rolling_out" || st === "clear") {
+  } else if (st === "rolling_out" || st === "clear" || st === "installed") {
     setPhase("done");
     flapFromGate();
     const pct = rollPct();
@@ -3711,7 +3745,10 @@ function showPairing(why) {
     try { r = await api("/api/v1/devices/pair", { method: "POST", body: JSON.stringify({ code }) }); } catch { r = { ok: false, body: null }; }
     if (!r.ok || !r.body || !r.body.token) { err.textContent = (r.body && r.body.reason) || "Pairing failed. Still held."; return; }
     deviceToken = r.body.token;
-    try { localStorage.setItem(DEVICE_KEY, deviceToken); } catch { /* storage blocked: paired for this visit only */ }
+    deviceScope = typeof r.body.scope === "string" ? r.body.scope : "";
+    try { localStorage.setItem(DEVICE_KEY, deviceToken); localStorage.setItem(SCOPE_KEY, deviceScope); } catch { /* storage blocked: paired for this visit only */ }
+    // A gate picked before pairing may sit outside the new scope; drop it and let the next poll pick again.
+    if (!PINNED_GATE && state.gate && (deviceScope ? state.gate.team !== deviceScope : String(state.gate.team || "").startsWith("trial-"))) goIdle();
     card.remove();
     toast(`Paired as ${r.body.principal}.`);
     sendHello();
@@ -3762,8 +3799,9 @@ async function sendHello() {
 }
 
 function forgetPhone() {
-  try { localStorage.removeItem(DEVICE_KEY); } catch { /* storage blocked: nothing kept */ }
+  try { localStorage.removeItem(DEVICE_KEY); localStorage.removeItem(SCOPE_KEY); } catch { /* storage blocked: nothing kept */ }
   deviceToken = "";
+  deviceScope = "";
   renderConnection();
   showPairing("");
 }

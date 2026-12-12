@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from seed_replays import CI_REPLAYS
+from seed_replays import CI_REPLAYS, replay_check
 from shipgate.engine import parse_intent
 
 
@@ -501,3 +501,23 @@ def test_three_replays_and_jdk_image_are_voice_audited(client):
     assert rules.get("CVE-2026-114938") == "High"
     names = [spec["name"] for spec in CI_REPLAYS]
     assert names == ["poisoned npm", "fleet canary", "mismatched transaction", "jdk image"]
+
+
+def test_seed_replay_accepts_a_recorded_block_and_still_needs_voice_on_a_hold(client, monkeypatch):
+    from shipgate import advisories
+
+    poison = CI_REPLAYS[0]
+    held = client.post("/api/v1/ci/webhook", json=poison["body"]).json()
+    client.post(f"/api/v1/voice/{held['session_id']}/utterance", json={"text": poison["utterance"], "artefact_sha256": held["artefact_sha256"]})
+    assert replay_check(client.get(f"/api/v1/gates/{held['id']}").json())[1] is True
+    unvoiced = client.post("/api/v1/ci/webhook", json={**poison["body"], "commit_sha": "replay-poison-2"}).json()
+    assert replay_check(client.get(f"/api/v1/gates/{unvoiced['id']}").json())[1] is False
+    # Live OSV lists lodahs@9.9.9 as MAL-; a MAL- finding blocks and takes no voice decision.
+    monkeypatch.setitem(advisories.FIXTURE_OSV, ("lodahs", "9.9.9"), {"id": "MAL-2025-25502", "severity": "block", "source": "osv.dev"})
+    blocked = client.post("/api/v1/ci/webhook", json={**poison["body"], "commit_sha": "replay-poison-3"}).json()
+    assert blocked["decision"] == "block"
+    viewed = client.get(f"/api/v1/gates/{blocked['id']}").json()
+    line, ok = replay_check(viewed)
+    assert ok is True and "block recorded True" in line
+    viewed["audit_events"] = [event for event in viewed["audit_events"] if event["kind"] != "verdict.ready"]
+    assert replay_check(viewed)[1] is False

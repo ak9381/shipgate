@@ -1923,3 +1923,428 @@ summary.pg-row:hover .pg-name {
   font-size: 13px;
   color: var(--muted);
 }
+
+/* ---------------------------------------------------------------- page tabs and the step row */
+
+@media (min-width: 1101px) {
+  /* Equal side columns, so the tabs sit on the page centre line, above the step row. */
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+}
+.topbar > .tabs {
+  justify-self: center;
+}
+.topbar .view-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+}
+.view-tab[aria-current="page"] {
+  background: var(--tint-2);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.view-tab:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.jrow {
+  position: fixed;
+  z-index: 6;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.on-page .jrow {
+  display: none;
+}
+@media (max-width: 1280px) {
+  .topbar .pair-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 1100px) {
+  .topbar {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+  .topbar > .tabs {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: stretch;
+  }
+  .topbar > .tabs .view-tab {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .topbar::before {
+    height: 128px;
+  }
+  .topright {
+    display: flex;
+  }
+  .topright > :not(.pair-open) {
+    display: none;
+  }
+  .jrow {
+    display: none;
+  }
+  .pg-scroll {
+    top: 120px;
+  }
+  .start-hint {
+    top: 124px;
+  }
+}
+@media (max-width: 480px) {
+  /* Three rows: name and pair, the honesty pill in full, then the tabs. The pill is never cut. */
+  .topbar .brand {
+    display: contents;
+  }
+  .topbar .brand > b {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .topbar .honesty-wrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .topbar .topright {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .topbar > .tabs {
+    grid-row: 3;
+  }
+  .topbar::before {
+    height: 172px;
+  }
+  .pg-scroll {
+    top: 164px;
+  }
+  /* No room above the map on a phone: the dock below says the same. */
+  .start-hint {
+    display: none;
+  }
+  .topbar > .tabs .view-tab {
+    height: auto;
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: 13px;
+    line-height: 16px;
+    white-space: normal;
+  }
+  .brand {
+    gap: 8px;
+  }
+}
+
+/* ---------------------------------------------------------------- severity chips */
+
+.sev {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--sev-c);
+  background: var(--sev-s);
+}
+.sev::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sev-blocked {
+  --sev-c: var(--sev-blocked);
+  --sev-s: var(--sev-blocked-chip);
+}
+.sev-held {
+  --sev-c: var(--sev-held);
+  --sev-s: var(--sev-held-chip);
+}
+.sev-allowed {
+  --sev-c: var(--sev-allowed);
+  --sev-s: var(--sev-allowed-chip);
+}
+.sev-unchecked {
+  --sev-c: var(--sev-unchecked);
+  --sev-s: var(--sev-unchecked-chip);
+}
+
+/* ---------------------------------------------------------------- installs and security */
+
+.ins {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 18px 40px 56px;
+}
+.ins-head {
+  margin-bottom: 24px;
+}
+.ins-head h1 {
+  margin: 0;
+  font-size: 44px;
+  line-height: 48px;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.ins-head p {
+  max-width: 62ch;
+  margin: 10px 0 0;
+  font-size: 17px;
+  line-height: 25px;
+  color: var(--ink-2);
+}
+.ins-cols {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.ins-list {
+  position: sticky;
+  top: 0;
+  padding: 8px;
+  border-radius: 24px;
+}
+.ins-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ins-list a {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.ins-list a:hover {
+  background: var(--hover);
+}
+.ins-list a[aria-current="page"] {
+  background: var(--tint-2);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.ins-list a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.ins-row-pkg {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ins-row-meta,
+.ins-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ins-detail {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.ins-verdict,
+.ins-sec,
+.ins-pick,
+.ins-empty {
+  padding: 20px 24px;
+  border-radius: 24px;
+  overflow-wrap: anywhere;
+}
+.ins-verdict {
+  box-shadow: inset 4px 0 0 var(--state), var(--shadow);
+}
+.ins-verdict.tone-blocked {
+  --state: var(--sev-blocked);
+}
+.ins-verdict.tone-held {
+  --state: var(--sev-held);
+}
+.ins-verdict.tone-allowed {
+  --state: var(--sev-allowed);
+}
+.ins-verdict.tone-unchecked {
+  --state: var(--sev-unchecked);
+}
+.ins-pkg {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.ins-verdict h2 {
+  margin: 6px 0 12px;
+  font-size: 30px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  outline: none;
+}
+.ins-sec h3,
+.ins-empty h2 {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ins-empty h2 {
+  font-size: 22px;
+  color: var(--ink);
+}
+.ins-said {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+  font-size: 17px;
+  line-height: 25px;
+}
+.ins-fine,
+.ins-pick {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--muted);
+}
+.ins-pick {
+  margin: 0;
+}
+.ins-empty p {
+  max-width: 62ch;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink-2);
+}
+.ins-group + .ins-group {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+.ins-group-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.ins-group-h .mono {
+  color: var(--muted);
+}
+.ins-group ul,
+.ins-all ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 14.5px;
+  line-height: 21px;
+  color: var(--ink-2);
+}
+.ins-group li a {
+  margin-left: 8px;
+  font-size: 12.5px;
+}
+.ins-steps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ins-steps li {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.ins-steps li i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule-2);
+}
+.ins-steps li.is-done {
+  color: var(--ink);
+}
+.ins-steps li.is-done i {
+  background: var(--ink);
+}
+.ins-steps .mono {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.ins-kv {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.ins-kv div {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 12px;
+  font-size: 14px;
+}
+.ins-kv dt {
+  color: var(--muted);
+}
+.ins-kv dd {
+  margin: 0;
+  min-width: 0;
+}
+.ins-all summary {
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ins-all[open] summary {
+  margin-bottom: 12px;
+}
+@media (max-width: 1100px) {
+  .ins {
+    padding: 16px 16px 48px;
+  }
+  .ins-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ins-list {
+    position: static;
+  }
+  .ins-head h1 {
+    font-size: 34px;
+    line-height: 38px;
+  }
+  .ins-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 14px;
+  }
+  .ins-kv div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

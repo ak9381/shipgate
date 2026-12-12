@@ -24,10 +24,14 @@ def _load(path: Path, name: str):
 
 
 @pytest.fixture()
-def cli(monkeypatch):
+def cli(monkeypatch, tmp_path):
+    # install snapshots and re-checks read the working folder; keep them out of the repo.
+    monkeypatch.chdir(tmp_path)
     module = _load(ROOT / "cli" / "shipgate.py", "shipgate_cli_under_test")
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)
     monkeypatch.setattr(module, "_warm_in_background", lambda api: None)
+    # No real npm: the dry run adds nothing else (tests/test_install_dependencies.py covers the parse).
+    monkeypatch.setattr(module, "dry_run_packages", lambda npm, spec, npm_args: ([], ""))
     for key in ("SHIPGATE_CI_HMAC_SECRET", "SHIPGATE_TEAM_ID", "SHIPGATE_TEAM_KEY", "GITHUB_OUTPUT", "GITHUB_SERVER_URL"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("SHIPGATE_API_URL", "https://gate.example.test")
@@ -481,3 +485,38 @@ def test_release_without_codeowners_says_so_and_sends_none(cli, monkeypatch, tmp
 def test_codeowners_paths_match_the_ci_script(cli):
     action = _load(ROOT / "scripts" / "ci_release_gate.py", "ci_release_gate_for_owners")
     assert cli.CODEOWNERS_PATHS == action.CODEOWNERS_PATHS
+
+
+def _allowed_view(identity="f" * 64):
+    return {
+        "status": "clear",
+        "decision": "allow",
+        "identity_sha256": identity,
+        "audit_events": [
+            {"kind": "gate.opened", "ts": "1", "payload": {}},
+            {"kind": "voice.decision", "ts": "2", "payload": {"intent": "allow_install", "accepted": True, "identity_sha256": identity}},
+        ],
+    }
+
+
+def test_install_refuses_when_the_tree_changed_after_the_allow(cli, monkeypatch, capsys):
+    """npm re-resolves on the real install. A tree that differs from the checked one never installs."""
+    trees = iter([([{"name": "a", "version": "1.0.0"}], ""), ([{"name": "a", "version": "1.0.1"}], "")])
+    monkeypatch.setattr(cli, "dry_run_packages", lambda npm, spec, npm_args: next(trees))
+    monkeypatch.setattr(cli, "call", FakeGate([_allowed_view()]))
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: pytest.fail("installed a changed tree"))
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 2
+    out = capsys.readouterr().out
+    assert "changed since it was checked" in out and "Install scripts will now run" not in out
+
+
+def test_install_same_tree_says_scripts_run_then_installs(cli, monkeypatch, capsys):
+    tree = ([{"name": "a", "version": "1.0.0"}], "")
+    seen = []
+    monkeypatch.setattr(cli, "dry_run_packages", lambda npm, spec, npm_args: seen.append(spec) or tree)
+    monkeypatch.setattr(cli, "call", FakeGate([_allowed_view()]))
+    ran = []
+    monkeypatch.setattr(cli.subprocess, "call", lambda argv: ran.append(argv) or 0)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 0
+    assert len(seen) == 2 and ran == [["npm", "install", "left-pad@1.3.0"]]
+    assert "Install scripts will now run." in capsys.readouterr().out

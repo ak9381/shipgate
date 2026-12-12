@@ -20,6 +20,8 @@ import {
 } from "./derive";
 import { cameraIds, edgeList, edgeStates, flipTiming, journey, median, nodes, outcomeOf, STEP_NAMES, type Journey, type Lens, type Mark, type NodeId } from "./flow";
 import { Icon } from "./icons";
+import { InstallsView } from "./InstallsPage";
+import { isInstallGate, tabFromUrl, toneOf } from "./installs";
 import { JudgesView } from "./Judges";
 import { CardPage } from "./nodes/pages";
 import { isPageId, TITLES, type PageId } from "./nodes/meta";
@@ -28,6 +30,7 @@ import { PhonePanel, type BeforeRelease, type PanelHandle } from "./PhonePanel";
 import { Digest, Hash } from "./Receipt";
 import { SandboxPanel } from "./Sandbox";
 import { SetupView } from "./Setup";
+import { isTrialTeam, TRIAL_LABEL } from "./setupApi";
 import { ApproversView } from "./Signals";
 import { cohortLabel, heldSummary } from "./cohorts";
 import type { AuditExport, Economics, Meter, ReleaseLine, Timeline, Verify } from "./types";
@@ -36,7 +39,9 @@ type FlipResult = { ok: boolean; status: number; text: string };
 
 const SEGMENTS = ["scan_ms", "voice_dispatch_ms", "human_turn_ms", "release_commit_ms", "total_e2e_ms"] as const;
 const DEMO_LINE = "ship demo-payments";
-const TOP_H = 76;
+/* The top bar plus the step row under it (or the tab row on small screens). */
+const TOP_H = 124;
+const TOP_H_SMALL = 172;
 
 function flagFromUrl(name: string): boolean {
   const value = new URLSearchParams(window.location.search).get(name);
@@ -81,7 +86,7 @@ function mmss(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-type Route = { view: "canvas" } | { view: "node"; id: PageId } | { view: "setup" } | { view: "demo" };
+type Route = { view: "canvas" } | { view: "node"; id: PageId } | { view: "setup" } | { view: "demo" } | { view: "installs"; gate: string | null };
 
 /* Setup is the front door only for a bare URL: an empty hash and no ?gate= link. "#/" stays the canvas,
    so every existing canvas, card-page and gate link keeps working. */
@@ -91,9 +96,13 @@ function readRoute(): Route {
   if (match && isPageId(match[1])) return { view: "node", id: match[1] };
   if (hash === "#/setup") return { view: "setup" };
   if (hash === "#/demo") return { view: "demo" };
-  /* A bare URL opens Setup. A ?gate=, ?tour= or ?focus= link without a hash still opens the canvas. */
+  /* #/installs, #/installs/<id> or ?page=installs open Installs and security. A ?gate= link to an install
+     moves there once the list says its kind (see refreshList). */
+  const tab = tabFromUrl(window.location.search, hash);
+  if (tab?.tab === "installs") return { view: "installs", gate: tab.gate };
+  /* A bare URL opens Setup. A ?gate=, ?tour=, ?focus= or ?page= link without a hash still opens the canvas. */
   const query = new URLSearchParams(window.location.search);
-  if (hash === "" && !query.has("gate") && !query.has("tour") && !query.has("focus")) return { view: "setup" };
+  if (hash === "" && !query.has("gate") && !query.has("tour") && !query.has("focus") && !query.has("page")) return { view: "setup" };
   return { view: "canvas" };
 }
 
@@ -141,10 +150,12 @@ function Honesty({ gate, health, anyRun }: { gate: Gate | null; health: Health |
       text = /^fake-LLM · fake reviewer · not Gemini$/.test(truth) ? "fake model, not Gemini" : truth;
     }
   }
+  const trial = isTrialTeam(gate?.team);
   return (
     <span className="honesty-wrap">
-      <span className="honesty glass sm" aria-label={`What is real on this screen: ${mode}, ${text}`}>
+      <span className="honesty glass sm" aria-label={`What is real on this screen: ${mode}, ${text}${trial ? `, ${TRIAL_LABEL}` : ""}`}>
         <span className="tag dash">{mode}</span>
+        {trial ? <span className="tag warn">{TRIAL_LABEL}</span> : null}
         <span className="lb-model mono">{text}</span>
       </span>
       <HonestyInfo text={text} />
@@ -230,6 +241,28 @@ function JourneyBar({ j }: { j: Journey }) {
   );
 }
 
+/* ---------------------------------------------------------------- tabs */
+
+type TabId = "releases" | "installs" | "judges";
+const TABS: { id: TabId; label: string; href: string }[] = [
+  { id: "releases", label: "Releases", href: "#/" },
+  { id: "installs", label: "Installs and security", href: "#/installs" },
+  { id: "judges", label: "Judges’ evidence", href: "#/node/judges" },
+];
+
+/* Page tabs: plain links, since each one changes the page by hash. The current page has aria-current. */
+function Tabs({ current }: { current: TabId | null }) {
+  return (
+    <nav className="tabs glass sm" aria-label="Pages">
+      {TABS.map((item) => (
+        <a key={item.id} className="view-tab" href={item.href} aria-current={item.id === current ? "page" : undefined}>
+          {item.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 /* ---------------------------------------------------------------- legend */
 
 function Legend({ gate, health }: { gate: Gate | null; health: Health | null }) {
@@ -282,12 +315,12 @@ function LatencyPage({ gate, latest, gates, timeline }: { gate: Gate | null; lat
         </li>
       </ul>
 
-      <h3 className="pg-sub">Held to verdict, all gates (not voice latency)</h3>
+      <h3 className="pg-sub">Held to verdict (not voice latency)</h3>
       <ul className="pg-rows">
         <li>
           <div className="pg-row">
             <span />
-            <span className="pg-name">Every source</span>
+            <span className="pg-name">Every source, all gates</span>
             <span className="pg-line mono">{stat(timeline)}</span>
             <span className="pg-time mono">audit log</span>
           </div>
@@ -310,7 +343,7 @@ function LatencyPage({ gate, latest, gates, timeline }: { gate: Gate | null; lat
                 <span />
                 <span className="pg-name">{row.label} · held to verdict</span>
                 <span className="pg-line mono">{stat(row)}</span>
-                <span className="pg-time">audit log · cohort {row.cohort}</span>
+                <span className="pg-time">audit log · release gates · cohort {row.cohort}</span>
               </div>
             </li>
           ))}
@@ -425,7 +458,9 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [offline, setOffline] = useState(false);
   const [loading, setLoading] = useState(true);
+  /* Release gates drive the canvas. Install gates live on their own page. */
   const [gates, setGates] = useState<Gate[]>([]);
+  const [installGates, setInstallGates] = useState<Gate[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<Gate | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
@@ -470,6 +505,8 @@ export default function App() {
           ? "Set up · Ship Gate"
           : route.view === "demo"
             ? "chai-shop demo · Ship Gate"
+            : route.view === "installs"
+            ? "Installs and security · Ship Gate"
             : "Ship Gate console";
   }, [route]);
 
@@ -495,14 +532,23 @@ export default function App() {
     try {
       const [healthBody, list] = await Promise.all([readHealth(), readJson<{ gates: Gate[] }>("/api/v1/gates")]);
       setHealth(healthBody);
-      const ordered = newestFirst(Array.isArray(list.gates) ? list.gates : []);
+      const all = newestFirst(Array.isArray(list.gates) ? list.gates : []);
+      const ordered = all.filter((gate) => !isInstallGate(gate));
       setGates(ordered);
+      setInstallGates(all.filter(isInstallGate));
       setOffline(false);
       const ids = new Set(ordered.map((gate) => gate.id));
       if (seen.current === null) {
         /* First load: a ?gate= link, else your own release still moving from the last few minutes, else Start.
            Someone else's ringing gate never takes over this console. */
-        const linked = new URLSearchParams(window.location.search).get("gate");
+        let linked = new URLSearchParams(window.location.search).get("gate");
+        const linkedInstall = all.find((gate) => gate.id === linked && isInstallGate(gate));
+        if (linkedInstall) {
+          /* An install link opens Installs and security, unless the URL already names a tab. */
+          const tab = tabFromUrl(window.location.search, window.location.hash, linkedInstall.kind);
+          if (tab?.tab === "installs" && window.location.hash === "") window.location.replace(`#/installs/${linkedInstall.id}`);
+          linked = null;
+        }
         const moving = ordered.find((gate) => mine.current.has(gate.id) && !outcomeOf(gate) && Date.now() - Date.parse(gate.created_at ?? "") < 15 * 60 * 1000);
         /* A linked id not in the list is still tried: the detail read below says plainly when it is gone. */
         const pick = linked ? linked : (moving?.id ?? null);
@@ -842,7 +888,10 @@ export default function App() {
      Computed, not measured, so a hidden panel never reports 0. Under 1100 px the panel covers the canvas. */
   const panelLeft = panelOpen && viewport.w >= 1100 ? viewport.w - 32 - Math.min(410, Math.max(340, viewport.w * 0.27)) : null;
   const area: Area = useMemo(
-    () => ({ left: 0, top: TOP_H, right: panelLeft != null ? panelLeft - 12 : viewport.w, bottom: Math.max(TOP_H + 200, dockTop - 10) }),
+    () => {
+      const top = viewport.w <= 480 ? TOP_H_SMALL : TOP_H;
+      return { left: 0, top, right: panelLeft != null ? panelLeft - 12 : viewport.w, bottom: Math.max(top + 200, dockTop - 10) };
+    },
     [panelLeft, viewport.w, dockTop],
   );
 
@@ -1154,9 +1203,13 @@ export default function App() {
   ) : null;
   const showReceipt = Boolean(shown) && (j.outcome === "released" || j.outcome === "refused" || j.sub === "bound");
 
-  /* Card pages and the setup views both hide the canvas and the dock. */
+  /* Card pages, the installs page and the setup views all hide the canvas and the dock. */
   const onPage = route.view !== "canvas";
   const onSetup = route.view === "setup" || route.view === "demo";
+  const tab: TabId | null =
+    route.view === "installs" ? "installs" : route.view === "node" && (route.id === "judges" || route.id === "replica") ? "judges" : route.view === "canvas" || route.view === "node" ? "releases" : null;
+  const honestyGate = route.view === "installs" ? (installGates.find((gate) => gate.id === route.gate) ?? null) : shown;
+  const blockedInstall = installGates.find((gate) => toneOf(gate) === "blocked")?.id ?? null;
 
   /* The demo's "Try a release now": back to the canvas, then the same start as the dock's Start button. */
   function tryRelease() {
@@ -1215,9 +1268,9 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <b>Ship Gate</b>
-          <Honesty gate={shown} health={health} anyRun={gates.length > 0} />
+          <Honesty gate={honestyGate} health={health} anyRun={gates.length + installGates.length > 0} />
         </div>
-        {onPage ? <span /> : <JourneyBar j={j} />}
+        <Tabs current={tab} />
         <div className="topright">
           {onPage || focusMode ? null : (
             <>
@@ -1232,24 +1285,17 @@ export default function App() {
               </button>
             </>
           )}
-          {onSetup ? (
-            <>
-              <button type="button" ref={pairButton} className="pillbtn glass sm pair-open" aria-haspopup="dialog" aria-expanded={pairOpen} onClick={() => setPairOpen(true)}>
-                <Icon name="phone" />
-                Pair a phone
-              </button>
-              <a className="pillbtn glass sm" href="#/">
-                <Icon name="right" />
-                Skip to canvas
-              </a>
-            </>
-          ) : null}
-          <a className="pillbtn glass sm" href="#/node/judges">
-            <Icon name="scale" />
-            Judges’ evidence
-          </a>
+          <button type="button" ref={pairButton} className="pillbtn glass sm pair-open" aria-haspopup="dialog" aria-expanded={pairOpen} onClick={() => setPairOpen(true)}>
+            <Icon name="phone" />
+            <span className="pair-word">Pair a phone</span>
+          </button>
         </div>
       </header>
+      {onPage ? null : (
+        <div className="jrow">
+          <JourneyBar j={j} />
+        </div>
+      )}
 
       <section ref={dockRef} className={`dock2 glass strong tn-${j.tone}${j.outcome ? " is-outcome" : ""}`} aria-label="Where this release is" hidden={onPage}>
         <p className="vh" role="status" aria-live="polite" aria-atomic="true">
@@ -1344,7 +1390,7 @@ export default function App() {
       ) : null}
 
       {followOffscreen ? (
-        <button type="button" className="backto glass sm" style={{ top: Math.max(TOP_H + 8, dockTop - 52), left: (area.right - area.left) / 2 }} onClick={() => setFollow(true)}>
+        <button type="button" className="backto glass sm" style={{ top: Math.max(area.top + 8, dockTop - 52), left: (area.right - area.left) / 2 }} onClick={() => setFollow(true)}>
           <Icon name="target" size={14} />
           Back to step {j.step}
         </button>
@@ -1399,13 +1445,27 @@ export default function App() {
         </div>
       ) : null}
 
-      {onSetup ? (
+      {route.view === "installs" ? (
         <div className="pg-scroll">
-          <SetupView key={route.view} demo={route.view === "demo"} onPair={() => setPairOpen(true)} onTry={tryRelease} />
+          <InstallsView gates={installGates} selected={route.gate} />
         </div>
       ) : null}
 
-      {focusMode ? null : <Legend gate={shown} health={health} />}
+      {onSetup ? (
+        <div className="pg-scroll">
+          <SetupView
+            key={route.view}
+            demo={route.view === "demo"}
+            onPair={() => setPairOpen(true)}
+            onTry={tryRelease}
+            trialEnabled={health?.trial_enabled === true}
+            liveEnabled={health?.live_enabled === true}
+            blockedInstall={blockedInstall}
+          />
+        </div>
+      ) : null}
+
+      {focusMode ? null : <Legend gate={honestyGate} health={health} />}
       <p className="role mono">Demo: you play desk and approver</p>
       {loading ? <p className="vh">Reading the board.</p> : null}
     </div>

@@ -229,7 +229,8 @@ Rules:
 KICKOFF = (
     "The phone just opened for this held release. The hold reasons are below as fenced gate data. Tell the "
     "person why it is held: name every distinct risk in a few plain words each (at most five, most serious "
-    "first), then ask why they need it. Keep it to two or three short sentences."
+    "first), then ask why they need it. Keep it to two or three short sentences. If more_risks is above zero, "
+    "also say how many more are listed on the phone screen."
 )
 
 
@@ -252,6 +253,17 @@ ALERT_KICKOFF = (
     "one and the percent it serves, then ask: roll back now? Say that silence rolls it back. Never widen on "
     "this call. If they say roll back, call rollback. If they say hold or wait, call hold."
 )
+
+
+INSTALL_ALERT_KICKOFF = (
+    "Ship Gate called the person again about an install they allowed earlier. OSV now lists a problem in it. "
+    "The finding is below as fenced gate data. Say its line in plain words, then stop and listen. Never allow or "
+    "keep the install on this call. If they say roll it back, call rollback. If they say hold or wait, call hold."
+)
+
+
+def _install_alert_call(gate, session) -> bool:
+    return gate.status == "installed" and getattr(session, "alert_reason", "") == "install_recheck"
 
 
 def _alert_call(gate, session) -> bool:
@@ -301,6 +313,10 @@ def kickoff_text(gate, session, nonce: str) -> str:
     """
     if gate is None or session is None:
         return KICKOFF.replace(" The hold reasons are below as fenced gate data.", " Call get_hold_reasons first.")
+    if _install_alert_call(gate, session):
+        # Package names are untrusted: the spoken line goes inside the fence, never in the instruction.
+        data = {"line": session.prompt, "findings": (gate.installed or {}).get("alert") or []}
+        return INSTALL_ALERT_KICKOFF + "\n" + json.dumps(fenced(data, nonce), ensure_ascii=False)
     if _alert_call(gate, session):
         return ALERT_KICKOFF + "\n" + json.dumps(fenced(_rollout_state(gate), nonce), ensure_ascii=False)
     if _rollout_call(gate, session):
@@ -488,20 +504,68 @@ def _plain(item: dict) -> str:
     return names[0] if names else str(item.get("detail") or item.get("rule_id") or "")
 
 
+_COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+
+
+def _said(pkg: str) -> str:
+    name, _, version = pkg.rpartition("@")
+    return f"{name.lstrip('@').replace('/', ' slash ')} at {version}" if name else pkg
+
+
+def _dependency_risks(items: list) -> list[dict]:
+    """The dependency check's findings as at most five spoken lines, most serious first. Our words around
+    validated package names and advisory ids; the caller fences the result."""
+    out = []
+    for kind, risk, severity in (("malicious", "malicious dependency", "block"), ("unknown", "advisory state unknown", "block"),
+                                 ("advisory", "known vulnerability", "high"), ("young", "new dependency", "high"), ("unread", "publish time not read", "high")):
+        group = [item for item in items if isinstance(item, dict) and item.get("kind") == kind]
+        if not group:
+            continue
+        n = len({item.get("package") for item in group}) if kind == "advisory" else len(group)
+        many = n > 1
+        word = (_COUNT[n] if n < len(_COUNT) else str(n)).capitalize()
+        first = _said(str(group[0].get("package") or ""))
+        tail = "." if not first else f", including {first}." if many else f", {first}."
+        if kind == "malicious":
+            line = f"{word} {'dependencies are' if many else 'dependency is'} listed as malicious{tail}"
+        elif kind == "unknown":
+            line = f"The advisory state of {word.lower()} {'dependencies is' if many else 'dependency is'} unknown{tail}"
+        elif kind == "advisory":
+            ident = str(group[0].get("id") or "")
+            cves = all(str(item.get("id") or "").startswith("CVE-") for item in group)
+            label = ("known CVEs" if many else "a known CVE") if cves else ("known advisories" if many else "a known advisory")
+            line = f"{word} {'dependencies have' if many else 'dependency has'} {label}, {'including ' if many else ''}{ident}."
+        elif kind == "young":
+            line = f"{word} {'dependencies were' if many else 'dependency was'} published less than 72 hours ago{tail}"
+        else:
+            line = str(group[0].get("text") or "")
+        out.append({"risk": risk, "summary": line, "severity": severity})
+    return out
+
+
 def _hold_reasons(gate, session) -> dict:
     from shipgate.reviewer import PROCESS_CHECKS
 
+    deps = next((c for c in getattr(gate, "checks", None) or [] if c.get("id") == "deps" and c.get("items")), None)
+    grouped = _dependency_risks(deps["items"]) if deps else []
+    # Findings the groups already speak: the deps check itself, or each advisory finding (install/check path).
+    said = {str(item.get("text") or "") for item in deps["items"]} if deps else set()
     findings = [
-        {"risk": _plain(item), "summary": str(item.get("summary") or "")}
+        {"risk": _plain(item), "summary": str(item.get("summary") or ""), "severity": str(item.get("severity") or ""),
+         "malicious": str(item.get("rule_id") or "").startswith("MAL-")}
         for item in gate.findings or []
         if str(item.get("detail") or "").lower() not in PROCESS_CHECKS
+        and not (grouped and (item.get("rule_id") == "preinstall-deps" or str(item.get("summary") or "").rstrip(".") + "." in said))
     ]
+    # Most serious first: a malicious listing, then anything that blocks, then the rest. Five are spoken; the screen lists all.
+    risks = sorted(grouped + findings, key=lambda r: 0 if r["risk"] == "malicious dependency" or r.get("malicious") else 1 if r["severity"] == "block" else 2)
     review = session.review or {}
     return {
         "package": gate.package or gate.repo,
         "status": gate.status,
         "why_held": (gate.tier or {}).get("reason") or "",
-        "risks": findings,
+        "risks": [{"risk": r["risk"], "summary": r["summary"]} for r in risks[:5]],
+        "more_risks": max(0, len(risks) - 5),
         "hash_prefix": (gate.announced_sha256 or "")[:8],
         "reviewer": review.get("verdict") or "not yet",
         "reviewer_question": review.get("question") or "",

@@ -277,7 +277,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
         npm: "Reads the package from npm, live.",
         osv: "Looks up known flaws for this exact version.",
         install: "Finds code that runs at install.",
-        kind: "Sorts the change so the right rule applies.",
+        kind: "Runs every check and sorts the change so the right rule applies.",
       };
       const excerpts = id === "install" ? (gate?.findings ?? []).filter((finding) => /install/i.test(finding.detail ?? "")) : [];
       return (

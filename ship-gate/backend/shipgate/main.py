@@ -11,18 +11,20 @@ import hmac
 import json
 import os
 import re
+import time
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from shipgate import engine, state_store
+from shipgate import engine, state_store, trial
 from shipgate.config import advisory_mode, llm_mode, provider_label
 from shipgate.limits import RateLimitMiddleware
 from shipgate.llm import startup_banner
+from shipgate.preinstall import DEP_NAME
 from shipgate.store import store
 from shipgate.tools import adk_registration
 
@@ -74,6 +76,16 @@ def _paired(session_id: str, headers, query) -> dict:
     from shipgate import device_auth
 
     result = device_auth.check(headers, query)
+    if result["ok"] and result.get("scope"):
+        # A trial phone answers only gates its own trial team opened, checked before any principal is set.
+        from shipgate.services import is_demo_gate
+
+        session = store.get_session(session_id)
+        gate = store.get_gate(session.gate_id) if session is not None else None
+        if gate is not None and is_demo_gate(gate):
+            return result | {"principal": ""}  # like an unpaired laptop on the demo: no principal
+        if gate is None or getattr(gate, "team", "") != result["scope"]:
+            return {"ok": False, "principal": "", "reason": "this phone is paired for a trial repo only"}
     if result["ok"] and result["principal"]:
         session = store.get_session(session_id)
         if session is not None:
@@ -170,6 +182,12 @@ async def device_auth_guard(request: Request, call_next):
             return await call_next(request)
         if not result["ok"]:
             return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": result["reason"] + ". Gate stays held."})
+        if result.get("scope") and not result["principal"]:
+            # A trial phone on a demo gate (_paired) answers with no principal: audit it like the unpaired laptop.
+            request.state.unpaired_demo_sid = sid
+        if widen and result.get("scope") and getattr(store.get_session(sid), "gate_id", None) != parts[3]:
+            # The scope was checked on the session's gate; a trial phone may not widen a different one.
+            return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": "this phone is paired for a trial repo only. Gate stays held."})
         if widen:
             from shipgate.policy import approver_allows
 
@@ -186,6 +204,7 @@ class InstallIn(BaseModel):
     version: str | None = None
     description: str = ""
     scripts: dict[str, str] = Field(default_factory=dict)
+    scripts_inspected: bool = True
     file_names: list[str] = Field(default_factory=list)
     dependencies: list[dict] = Field(default_factory=list)
     previous_dependencies: list[dict] | None = None
@@ -294,7 +313,51 @@ def healthz() -> dict:
         **state_store.status(store.persist),
         "demo_package": registry_live.demo_package() if registry_live.enabled() else "",
         "note": startup_banner(),
+        "trial_enabled": trial.enabled(),
     }
+
+
+@app.post("/api/v1/trial")
+def trial_issue(request: Request, body: dict = Body(...)):
+    """A 24 h trial for one repo: team id, key and pairing code. Rate limited per client in limits.ROUTES.
+    The key goes back to the caller only: the audit gets team, repo and principal."""
+    from shipgate import limits
+
+    if not trial.enabled():
+        return JSONResponse(status_code=404, content={"ok": False, "reason": "trials are off"})
+    try:
+        issued = trial.issue(body.get("handle"), body.get("repo"), owner=limits.demo_key_ok(request.headers))
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"ok": False, "reason": str(exc)})
+    except trial.TrialCapReached as exc:
+        retry = limits._seconds_to_midnight(time.time())
+        return JSONResponse(
+            status_code=429,
+            content={"ok": False, "reason": str(exc), "retry_after_seconds": retry, "fail_closed": True},
+            headers={"Retry-After": str(int(retry))},
+        )
+    except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"ok": False, "reason": str(exc)})
+    store.append_event(
+        issued["team_id"],
+        "trial.issued",
+        # principal_claimed: the handle is self-declared, not verified against GitHub.
+        {"team_id": issued["team_id"], "repo": issued["repo"], "principal": issued["principal"], "principal_claimed": True},
+        engine._now(),
+    )
+    return {"ok": True, **issued, "api_url": _public_url(request)}
+
+
+def _public_url(request: Request) -> str:
+    """SHIPGATE_PUBLIC_URL when set. Else the request base, https when the TLS front end says so:
+    uvicorn on Cloud Run does not trust X-Forwarded-Proto, so base_url alone is http."""
+    configured = os.environ.get("SHIPGATE_PUBLIC_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+    base = request.base_url
+    if request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https":
+        base = base.replace(scheme="https")
+    return str(base).rstrip("/")
 
 
 @app.post("/api/v1/warm")
@@ -311,8 +374,79 @@ def preinstall(body: dict = Body(...)) -> dict:
     return engine.run_preinstall(body)
 
 
+SHA256_HEX = r"^[0-9a-f]{64}$"
+
+
+class InstalledPackage(BaseModel):
+    name: str = Field(min_length=1, max_length=214)
+    version: str = Field(min_length=1, max_length=64)
+
+    @field_validator("name")
+    @classmethod
+    def _package_name(cls, value: str) -> str:
+        # Same rule as preinstall.DEP_NAME (a pydantic pattern with it is over the Rust regex size limit).
+        if not DEP_NAME.match(value):
+            raise ValueError("not a package name")
+        return value
+
+
+class InstalledIn(BaseModel):
+    lockfile_sha256: str = Field(pattern=SHA256_HEX)
+    # shortcut: one OSV querybatch holds 1000 queries, so a bigger lockfile is refused; chunk it if real projects hit this.
+    packages: list[InstalledPackage] = Field(max_length=1000)
+    snapshot: dict[str, str]
+
+
+def _gate_result(result: dict) -> dict:
+    if result.get("ok"):
+        return result
+    raise HTTPException(status_code=result.get("status_code", 409), detail=result.get("reason", "fail closed"))
+
+
+INSTALLED_MAX_BYTES = 512 * 1024
+
+
+@app.post("/api/v1/gates/{gate_id}/install/installed")
+async def install_installed(gate_id: str, request: Request) -> dict:
+    """The CLI ran npm after an allow: the new lockfile hash, its packages and the pre-install snapshot hashes.
+
+    Signed like rollout/health (unsigned only on loopback with no key set). The signer is bound to the install:
+    only the same team (or the same shared key) may re-check it later."""
+    raw, team = await _signed_json(request, INSTALLED_MAX_BYTES, gate_id)
+    try:
+        body = InstalledIn.model_validate(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="fail closed: lockfile_sha256, packages and snapshot are required") from None
+    if set(body.snapshot) != {"package.json", "package-lock.json"} or not all(re.fullmatch(SHA256_HEX, v) for v in body.snapshot.values()):
+        raise HTTPException(status_code=400, detail="fail closed: snapshot needs package.json and package-lock.json sha256")
+    pairs = list(dict.fromkeys((p.name, p.version) for p in body.packages))
+    # The OSV baseline read can take seconds; keep it off the event loop.
+    return _gate_result(await asyncio.to_thread(engine.mark_installed, gate_id, body.lockfile_sha256, pairs, body.snapshot, team or ""))
+
+
+@app.post("/api/v1/gates/{gate_id}/install/recheck")
+async def install_recheck(gate_id: str, request: Request) -> dict:
+    """Ask OSV again about an allowed install. A new malicious or critical listing calls the phone. Signed by the
+    same team that recorded the install."""
+    _raw, team = await _signed_json(request, 1024, gate_id)
+    return _gate_result(await asyncio.to_thread(engine.install_recheck, gate_id, team or ""))
+
+
 @app.post("/api/v1/install/check")
 def install_check(body: InstallIn) -> JSONResponse:
+    from shipgate.preinstall import MAX_DEPENDENCIES
+
+    if len(body.dependencies) > MAX_DEPENDENCIES:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "decision": "block",
+                "fail_closed": True,
+                "reasons": [f"more than {MAX_DEPENDENCIES} dependencies, too many to check; fail closed"],
+                "live_gemini": False,
+                "provider_label": "unavailable",
+            },
+        )
     try:
         payload = engine.check_install(body.model_dump())
     except Exception:
@@ -338,7 +472,12 @@ def _team_key(team: str) -> str:
     """The signing key for one team from SHIPGATE_TEAM_KEYS ({"team-id": "secret"}), stripped. "" when unknown.
 
     An unreadable key list counts as empty, so every named team is refused (fail closed).
+    A "trial-" team gets its derived 24 h key from trial.key_for ("" when off, expired, tampered or denied).
     """
+    if team.startswith("trial-"):
+        from shipgate import trial
+
+        return trial.key_for(team)
     try:
         keys = json.loads(os.environ.get("SHIPGATE_TEAM_KEYS") or "{}")
     except ValueError:
@@ -396,6 +535,13 @@ async def ci_webhook(request: Request) -> dict:
     data = body.model_dump()
     if data.get("run_url") and not RUN_URL.fullmatch(str(data["run_url"])):
         raise HTTPException(status_code=400, detail="fail closed: run_url is not a GitHub Actions run URL")
+    if team and team.startswith("trial-"):
+        from shipgate import trial
+
+        # Bind on the run URL's owner/repo: the gate action sends the service name in "repo".
+        run_url = str(data.get("run_url") or "")
+        if not run_url or not trial.repo_matches(team, "/".join(run_url.split("/")[3:5])):
+            raise HTTPException(status_code=401, detail="fail closed: trial key is for another repo")
     from shipgate.change_checks import InvalidChanges, validate_changes
 
     try:
@@ -416,8 +562,12 @@ async def ci_webhook(request: Request) -> dict:
         raise HTTPException(status_code=503, detail="gate error; fail closed") from None
 
 
-async def _signed_json(request: Request, limit: int) -> object:
-    """Read, size-cap and HMAC-check a body, then parse it. Every failure is a refusal."""
+async def _signed_json(request: Request, limit: int, gate_id: str | None = None) -> tuple[object, str | None]:
+    """Read, size-cap and HMAC-check a body, then parse it. Returns (body, verified team). Every failure is a refusal.
+
+    With gate_id, a trial team may only sign for a gate its own team opened. An unknown gate passes
+    here so the route keeps its usual 404.
+    """
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > limit:
         raise HTTPException(status_code=413, detail="fail closed: body over the size cap")
@@ -425,9 +575,13 @@ async def _signed_json(request: Request, limit: int) -> object:
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail="fail closed: body over the size cap")
     host = request.client.host if request.client else None
-    _require_hmac(raw, request.headers.get("x-shipgate-signature"), host, request.headers.get("x-shipgate-team"))
+    team = _require_hmac(raw, request.headers.get("x-shipgate-signature"), host, request.headers.get("x-shipgate-team"))
+    if gate_id is not None and team and team.startswith("trial-"):
+        gate = store.get_gate(gate_id)
+        if gate is not None and gate.team != team:
+            raise HTTPException(status_code=401, detail="fail closed: this key is for another gate")
     try:
-        return json.loads(raw)
+        return json.loads(raw), team
     except ValueError:
         raise HTTPException(status_code=400, detail="fail closed: body is not JSON") from None
 
@@ -437,7 +591,7 @@ async def sandbox_events(gate_id: str, request: Request) -> dict:
     """Live sandbox observations, HMAC signed, batched. Deduped by (run_id, seq)."""
     from shipgate import sandbox_gate
 
-    body = await _signed_json(request, sandbox_gate.MAX_EVENTS_BYTES)
+    body, _ = await _signed_json(request, sandbox_gate.MAX_EVENTS_BYTES, gate_id)
     try:
         run_id, events = sandbox_gate.validate_events(body)
     except sandbox_gate.Invalid as exc:
@@ -453,7 +607,7 @@ async def sandbox_report(gate_id: str, request: Request) -> dict:
     """The final sandbox report, HMAC signed. It can only tighten the gate."""
     from shipgate import sandbox_gate
 
-    body = await _signed_json(request, sandbox_gate.MAX_REPORT_BYTES)
+    body, _ = await _signed_json(request, sandbox_gate.MAX_REPORT_BYTES, gate_id)
     try:
         result = engine.sandbox_report(gate_id, body)
     except sandbox_gate.Invalid as exc:
@@ -489,6 +643,9 @@ def setup_phone_hello(request: Request) -> dict:
     if not device_auth.required():
         return {"ok": False, "principal": "", "reason": "pairing is off"}
     result = device_auth.verify(device_auth.token_from(request.headers, request.query_params))
+    if result["ok"] and result.get("scope"):
+        # A trial phone for the same handle must never turn the owner's phone check green.
+        return {"ok": False, "principal": "", "reason": "this phone is paired for a trial repo only"}
     if result["ok"]:
         setup_checks.record_phone_hello(result["principal"])
     return {"ok": bool(result["ok"]), "principal": result["principal"], "reason": result["reason"]}
@@ -499,17 +656,48 @@ async def setup_ci_ping(request: Request) -> dict:
     """CI proves it holds the signing secret. Signed exactly like the gate webhook (so, like the webhook, a loopback call is accepted unsigned when no secret is set)."""
     from shipgate import setup_checks
 
-    body = await _signed_json(request, limit=2048)
+    body, team = await _signed_json(request, limit=2048)
     repo = body.get("repo") if isinstance(body, dict) else None
     if not isinstance(repo, str) or not setup_checks.REPO_RE.fullmatch(repo):
         raise HTTPException(status_code=400, detail="fail closed: repo must look like owner/name")
+    if team and team.startswith("trial-"):
+        from shipgate import trial
+
+        if not trial.repo_matches(team, repo):
+            raise HTTPException(status_code=401, detail="fail closed: trial key is for another repo")
     setup_checks.record_ci_ping(repo)
     return {"ok": True}
 
 
+def _trial_teams(request: Request, raw: bytes = b"") -> set[str]:
+    """The trial teams this caller proves: a phone token scoped to one, or the body signed with that trial's key."""
+    from shipgate import device_auth
+
+    teams: set[str] = set()
+    token = device_auth.token_from(request.headers)
+    if token:
+        result = device_auth.verify(token)
+        if result["ok"] and result.get("scope"):
+            teams.add(result["scope"])
+    team = str(request.headers.get("x-shipgate-team") or "").strip()
+    if team.startswith("trial-"):
+        try:
+            if _require_hmac(raw, request.headers.get("x-shipgate-signature"), None, team) == team:
+                teams.add(team)
+        except HTTPException:
+            pass
+    return teams
+
+
+def _is_trial(gate) -> bool:
+    return str(getattr(gate, "team", "") or "").startswith("trial-")
+
+
 @app.get("/api/v1/gates")
-def list_gates(status: str | None = None) -> dict:
-    gates = [engine.public_gate(gate) for gate in store.list_gates()]
+def list_gates(request: Request, status: str | None = None) -> dict:
+    # A trial gate names a judge's repo: only that trial's phone or key lists it.
+    mine = _trial_teams(request)
+    gates = [engine.public_gate(gate) for gate in store.list_gates() if not _is_trial(gate) or gate.team in mine]
     if status:
         gates = [gate for gate in gates if gate["status"] == status]
     return {"gates": gates, "chain": store.chain_report()}
@@ -647,17 +835,30 @@ def investigate(gate_id: str) -> dict:
     return viewed
 
 
+async def _own_trial_only(gate_id: str, request: Request) -> None:
+    """Stop and pause stay open, except on a trial gate: only its own trial's phone or key may end it."""
+    gate = store.get_gate(gate_id)
+    if gate is None or not _is_trial(gate):
+        return
+    raw = await request.body()
+    if len(raw) > 1024 or gate.team not in _trial_teams(request, raw):
+        # 403, and no "pair" or "token" in the words: the phone page forgets its pairing on those.
+        raise HTTPException(status_code=403, detail="fail closed: only this trial's phone or key can stop or pause its gate")
+
+
 @app.post("/api/v1/gates/{gate_id}/stop")
-def stop_gate(gate_id: str) -> dict:
-    result = engine.stop(gate_id)
+async def stop_gate(gate_id: str, request: Request) -> dict:
+    await _own_trial_only(gate_id, request)
+    result = await asyncio.to_thread(engine.stop, gate_id)  # takes the gate lock; keep it off the event loop
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")
     return result
 
 
 @app.post("/api/v1/gates/{gate_id}/pause")
-def pause_gate(gate_id: str) -> dict:
-    result = engine.pause(gate_id)
+async def pause_gate(gate_id: str, request: Request) -> dict:
+    await _own_trial_only(gate_id, request)
+    result = await asyncio.to_thread(engine.pause, gate_id)  # takes the gate lock; keep it off the event loop
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")
     return result
@@ -673,7 +874,7 @@ async def rollout_health(gate_id: str, request: Request) -> dict:
     Signed like the fleet report (unsigned only on loopback with no key set). Extra probe fields
     are ignored. A repeat spike updates the numbers but does not page again (engine.rollout_health).
     """
-    raw = await _signed_json(request, HEALTH_REPORT_MAX_BYTES)
+    raw, _ = await _signed_json(request, HEALTH_REPORT_MAX_BYTES, gate_id)
     try:
         body = HealthIn.model_validate(raw)
     except ValueError:
@@ -707,7 +908,7 @@ async def fleet_report(gate_id: str, request: Request) -> dict:
     """
     from shipgate.fleet import report_body_for
 
-    body = await _signed_json(request, FLEET_REPORT_MAX_BYTES)
+    body, _ = await _signed_json(request, FLEET_REPORT_MAX_BYTES, gate_id)
     result = report_body_for(gate_id, body)
     if result.get("status_code") == 404:
         raise HTTPException(status_code=404, detail="unknown gate")
@@ -1133,6 +1334,8 @@ async def live_phone(websocket: WebSocket, session_id: str) -> None:
     await websocket.accept(subprotocol=offered_subprotocol(websocket.headers))
     paired = _paired(session_id, websocket.headers, websocket.query_params)
     unpaired_demo = not paired["ok"] and _unpaired_demo(session_id, [], True)
+    # A trial phone on a demo gate is let through with no principal (_paired): audit it like the unpaired laptop.
+    unpaired_demo = unpaired_demo or bool(paired["ok"] and paired.get("scope") and not paired["principal"])
     if not paired["ok"] and not unpaired_demo:
         await websocket.send_json({"type": "error", "code": "unpaired", "text": paired["reason"] + ". Gate stays held."})
         await websocket.close()
@@ -1299,9 +1502,38 @@ def phone_page():
 app.mount("/static", StaticFiles(directory=STATIC_DIR, check_dir=False), name="static")
 
 
+@app.get("/install.sh", include_in_schema=False)
+@app.get("/install.ps1", include_in_schema=False)
+def install_script(request: Request):
+    """The one-line laptop installer, with this gate's address in it. It checks every file against the manifest."""
+    from shipgate import installer
+
+    text = installer.script(request.url.path.lstrip("/"), _public_url(request))
+    if text is None:
+        raise HTTPException(status_code=404, detail="the installer is not packaged on this server")
+    return PlainTextResponse(text)
+
+
+@app.get("/install/manifest.json", include_in_schema=False)
+def install_manifest():
+    from shipgate import installer
+
+    return installer.MANIFEST
+
+
+@app.get("/install/{name:path}", include_in_schema=False)
+def install_file(name: str):
+    """Only the files named in the manifest, as the exact bytes it hashed."""
+    from shipgate import installer
+
+    if name not in installer.FILES:
+        raise HTTPException(status_code=404, detail="not an installer file")
+    return Response(installer.FILES[name], media_type="text/plain; charset=utf-8")
+
+
 def _revalidate(path: str) -> bool:
     """Pages and unversioned files: the browser must check the ETag each load."""
-    return path in ("/", "/phone") or path.endswith(".html") or path.startswith("/static/")
+    return path in ("/", "/phone") or path.endswith(".html") or path.startswith(("/static/", "/install"))
 
 
 def add_cache_headers(target: FastAPI) -> None:

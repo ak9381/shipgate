@@ -2,7 +2,8 @@ name: README setup check (Windows, macOS, Linux)
 
 # Runs the README's "Setup and run" steps on all three OSes, so the commands judges copy are known to work:
 # install, the test suites, then the README's own step 2 (bash or PowerShell, taken from README.md as written)
-# against a real local server, and step 3.
+# against a real local server, and step 3. Then the README's "Fastest way": the one-line installer from that
+# server (install.sh, or install.ps1 on Windows), run with no terminal to answer, then shipgate --help and guard status.
 on:
   push:
     branches: [main, readme-crossplatform]
@@ -61,10 +62,29 @@ jobs:
           if ($out -notmatch "(?m)^go False") { throw "early go was not refused" }
           if ($out -notmatch "(?m)^go True\s+held") { throw "go was not accepted after a passed reason" }
           if ($out -notmatch '"status":"rolling_out"') { throw "ship did not start the rollout" }
-          $out3 = Get-Content "$env:RUNNER_TEMP\step3.txt" | ForEach-Object { "+ $_"; Invoke-Expression $_ } | Out-String
+          $out3 = Get-Content "$env:RUNNER_TEMP\step3.txt" | ForEach-Object { "+ $_"; Invoke-Expression $_; if ($LASTEXITCODE) { throw "step 3 command failed: $_" } } | Out-String
           $out3
           if ($out3 -notmatch "Passed: 51 of 51") { throw "eval did not pass 51 of 51" }
           if ($out3 -notmatch '"ok": true') { throw "snapshot chain did not verify" }
+          irm http://127.0.0.1:8741/install.ps1 | iex
+          & "$HOME\.shipgate\bin\shipgate.cmd" --help
+          if ($LASTEXITCODE) { throw "shipgate --help failed after the installer" }
+          $guard = & "$HOME\.shipgate\bin\shipgate.cmd" guard status | Out-String
+          $guard
+          if ($LASTEXITCODE -or $guard -notmatch "(?m)^guard (on|off): npm is") { throw "shipgate guard status failed after the installer" }
+          # The guard on Windows: guard on writes the PowerShell profile line, then a NEW pwsh (profile loaded, no
+          # PATH change by hand here) must run npm through the guard. Then guard off takes the line out again.
+          & "$HOME\.shipgate\bin\shipgate.cmd" guard on --yes
+          if ($LASTEXITCODE) { throw "shipgate guard on failed: a new PowerShell window does not run the guard" }
+          $probe = pwsh -NoLogo -Command "(Get-Command npm).Source; npm --version" | Out-String
+          if ($LASTEXITCODE) { throw "npm --version failed in a new pwsh" }
+          $probe
+          if ($probe -notmatch '\\\.shipgate\\guard\\bin\\npm') { throw "a new pwsh does not resolve npm to the guard" }
+          if ($probe -notmatch '(?m)^\d+\.\d+\.\d+') { throw "npm --version printed no version through the guard" }
+          & "$HOME\.shipgate\bin\shipgate.cmd" guard off
+          if ($LASTEXITCODE) { throw "shipgate guard off failed" }
+          $prof = pwsh -NoLogo -NoProfile -Command '$PROFILE.CurrentUserAllHosts'
+          if ((Test-Path $prof) -and (Select-String -Quiet -SimpleMatch "added by shipgate guard on" $prof)) { throw "guard off left the profile line" }
           Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 
       - name: "Step 2: start the server (bash)"
@@ -94,6 +114,18 @@ jobs:
           while IFS= read -r cmd; do echo "+ $cmd"; eval "$cmd" | tee -a "$RUNNER_TEMP/step3.out"; done < "$RUNNER_TEMP/step3.txt"
           grep -q "Passed: 51 of 51" "$RUNNER_TEMP/step3.out"
           grep -q '"ok": true' "$RUNNER_TEMP/step3.out"
+
+      - name: "Fastest way: the one-line installer (bash)"
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          curl -fsSL http://127.0.0.1:8741/install.sh | sh
+          curl -fsSL http://127.0.0.1:8741/install.sh | sh > /dev/null   # a second run is safe
+          "$HOME/.shipgate/bin/shipgate" --help
+          "$HOME/.shipgate/bin/shipgate" guard status | tee "$RUNNER_TEMP/guard.out"
+          grep -Eq "^guard (on|off): npm is" "$RUNNER_TEMP/guard.out"
 
       - name: Stop the server
         if: always()

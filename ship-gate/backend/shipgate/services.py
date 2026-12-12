@@ -209,7 +209,7 @@ def begin_release(text: str) -> dict:
     return _release_from_body(str(body.get("service") or service), body)
 
 
-def begin_dev_install(name: str, version: str) -> dict:
+def begin_dev_install(name: str, version: str, dependencies: list | None = None) -> dict:
     """`shipgate install <name>@<version>` with no package facts sent. The server reads them itself.
 
     Same lookup and checks as the spoken "install <name>@<version>" line (live npm registry, OSV.dev, the
@@ -222,6 +222,9 @@ def begin_dev_install(name: str, version: str) -> dict:
 
     spec = f"{name}@{version}"
     body = _live_state(f"install {spec}", spec, DEV_INSTALL_CONTEXT)
+    if dependencies is not None:
+        # What npm would add with it (the CLI's dry run). The dependency check reads OSV and publish times.
+        body["dependencies"] = dependencies
     artefact = identity_bytes(body)
     body["image_digest"] = "sha256:" + sha256_hex(artefact)
     return _release_from_body(DEV_INSTALL_SERVICE, body, gate_kind="preinstall", artefact=artefact)

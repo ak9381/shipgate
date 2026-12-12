@@ -1,0 +1,2 @@
+# Ship Gate: when phone pairing is on, only an owner listed here may say go for a release.
+.github/workflows/ship-gate-release.yml @__SHIPGATE_HANDLE__

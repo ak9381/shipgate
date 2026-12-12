@@ -46,13 +46,16 @@ JDK_ADVISORY = {
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 NVD_CVE = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 _LIVE_CACHE: dict[tuple[str, str], list[Finding]] = {}
+LIVE_CACHE_MAX = 5000  # pairs kept; the oldest go first, so callers cannot grow memory without end
 
 
 def clear_cache() -> None:
     _LIVE_CACHE.clear()
 
 
-def package_advisories(dependencies: list[dict], direct_name: str | None = None, direct_version: str | None = None) -> list[Finding]:
+def package_advisories(
+    dependencies: list[dict], direct_name: str | None = None, direct_version: str | None = None, *, live: bool = False
+) -> list[Finding]:
     found: list[Finding] = []
     pairs: list[tuple[str, str, dict | None]] = []
     if direct_name and direct_version:
@@ -69,8 +72,13 @@ def package_advisories(dependencies: list[dict], direct_name: str | None = None,
                     "withdrawn": dep.get("withdrawn"),
                 }
             pairs.append((str(name), str(version), record or None))
-    pairs = [item for item in pairs if item[0] != JDK_CVE]
-    if advisory_mode() == "live":
+    # The requested package also arrives in the dependency list; one lookup per (name, version).
+    unique: dict[tuple[str, str], dict | None] = {}
+    for name, version, record in pairs:
+        if name != JDK_CVE:
+            unique[(name, version)] = unique.get((name, version)) or record
+    pairs = [(name, version, record) for (name, version), record in unique.items()]
+    if live or advisory_mode() == "live":
         return _live_batch([(name, version) for name, version, _record in pairs])
     for name, version, record in pairs:
         found.extend(_fixture_package(name, version, record))
@@ -184,16 +192,26 @@ def waiver_events(body: dict, now) -> list[dict]:
 
 
 def _findings_from_osv(name: str, version: str, row: dict) -> list[Finding]:
-    found: list[Finding] = []
+    """One finding per advisory. Records that alias each other collapse into one. A MAL- id blocks."""
+    groups: list[list[str]] = []
     for vuln in row.get("vulns") or []:
         vid = str(vuln.get("id") or "")
         if not vid or vid == JDK_CVE:
             continue
-        found.append(Finding(vid, "high", f"OSV lists {vid} for {name}@{version}", "osv.dev"))
-        for alias in vuln.get("aliases") or []:
-            alias_id = str(alias)
-            if alias_id.startswith("GHSA-") and alias_id != JDK_CVE:
-                found.append(Finding(alias_id, "high", f"GHSA alias {alias_id} for {name}@{version}", "ghsa-via-osv"))
+        ids = [vid] + [str(alias) for alias in vuln.get("aliases") or [] if str(alias) != JDK_CVE]
+        merged = [group for group in groups if set(group) & set(ids)]
+        for group in merged:
+            groups.remove(group)
+        ids = list(dict.fromkeys(sum(merged, []) + ids))
+        groups.append(ids)
+    found: list[Finding] = []
+    for ids in groups:
+        listed = ", ".join(ids)
+        mal = next((vid for vid in ids if vid.startswith("MAL-")), None)
+        if mal:
+            found.append(Finding(mal, "block", f"{name}@{version} is listed as malicious ({listed})", "osv.dev"))
+        else:
+            found.append(Finding(ids[0], "high", f"OSV lists {listed} for {name}@{version}", "osv.dev"))
     return found
 
 
@@ -209,8 +227,16 @@ def _unknown(name: str, version: str, reason: str) -> list[Finding]:
 
 
 def _live_batch(pairs: list[tuple[str, str]]) -> list[Finding]:
-    """OSV querybatch. GHSA ids are the aliases in that response. A failed call fails closed."""
-    missing = [pair for pair in pairs if pair not in _LIVE_CACHE]
+    """OSV querybatch. Its rows carry only id and modified, so a MAL- or GHSA id is seen as the id
+    itself; aliases, when a row has them, are merged into one finding. A failed call fails closed."""
+    rows = _live_rows(pairs)
+    return [finding for pair in pairs for finding in rows[pair]]
+
+
+def _live_rows(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], list[Finding]]:
+    """Findings per pair, from the cache or one OSV querybatch. A failure is returned, never cached."""
+    rows_by_pair = {pair: _LIVE_CACHE[pair] for pair in pairs if pair in _LIVE_CACHE}
+    missing = list(dict.fromkeys(pair for pair in pairs if pair not in rows_by_pair))
     if missing:
         try:
             response = httpx.post(
@@ -228,15 +254,14 @@ def _live_batch(pairs: list[tuple[str, str]]) -> list[Finding]:
             if len(rows) < len(missing):
                 raise RuntimeError("short OSV batch")
             for pair, row in zip(missing, rows):
-                _LIVE_CACHE[pair] = _findings_from_osv(pair[0], pair[1], row if isinstance(row, dict) else {})
+                rows_by_pair[pair] = _LIVE_CACHE[pair] = _findings_from_osv(pair[0], pair[1], row if isinstance(row, dict) else {})
+            while len(_LIVE_CACHE) > LIVE_CACHE_MAX:
+                del _LIVE_CACHE[next(iter(_LIVE_CACHE))]
         except Exception as exc:
             log.warning("OSV querybatch failed: %s", exc)
             for name, version in missing:
-                _LIVE_CACHE[(name, version)] = _unknown(name, version, type(exc).__name__)
-    found: list[Finding] = []
-    for pair in pairs:
-        found.extend(_LIVE_CACHE[pair])
-    return found
+                rows_by_pair[(name, version)] = _unknown(name, version, type(exc).__name__)
+    return rows_by_pair
 
 
 def jdk_findings(dockerfile: str | None, manifest: dict | None) -> list[Finding]:
