@@ -924,16 +924,6 @@
   margin-top: auto;
   padding-top: 18px;
 }
-.path-steps {
-  display: grid;
-  list-style: decimal;
-  gap: 8px;
-  margin: 16px 0 0;
-  padding-left: 22px;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--ink-2);
-}
 .path p.path-then {
   font-size: 14px;
 }
@@ -972,4 +962,78 @@
     padding: 20px;
     gap: 20px;
   }
+}
+
+/* Home: paste a GitHub link, and the bash or PowerShell toggle. */
+.link-connect {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.link-connect label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.link-connect input {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid var(--hair-strong);
+  background: var(--field);
+  font-size: 14px;
+  color: var(--ink);
+  min-width: 0;
+}
+.link-connect input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.link-connect input[aria-invalid="true"] {
+  border-color: var(--sev-blocked);
+}
+.link-err {
+  margin: 0;
+  font-size: 13px;
+  color: var(--sev-blocked);
+}
+.link-connect .su-fine {
+  margin: 0;
+}
+.path .su-code + .su-code {
+  margin-top: 8px;
+}
+.shell-toggle {
+  display: inline-flex;
+  justify-self: start;
+  align-self: flex-start;
+  gap: 2px;
+  margin-top: 14px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.link-connect .shell-toggle {
+  margin-top: 4px;
+}
+.shell-toggle button {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.shell-toggle button[aria-pressed="true"] {
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+.shell-toggle button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.link-connect .su-code {
+  margin-top: 0;
 }

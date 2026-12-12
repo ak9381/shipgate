@@ -58,6 +58,28 @@ export function repoOk(value: string): boolean {
   return REPO_RE.test(value.trim());
 }
 
+/* owner/name from a GitHub link, owner/name or git@github.com:owner/name.git; null for anything else.
+   The same rules as scripts/shipgate_connect.parse_repo, so the console never shows a command the CLI refuses. */
+const LINK_PREFIXES = ["https://github.com/", "https://www.github.com/", "http://github.com/", "http://www.github.com/", "github.com/", "www.github.com/", "git@github.com:"];
+export function parseRepoLink(value: string): string | null {
+  let text = (value ?? "").trim();
+  const prefix = LINK_PREFIXES.find((item) => text.toLowerCase().startsWith(item));
+  if (prefix) text = text.slice(prefix.length);
+  if (text.endsWith("/")) text = text.slice(0, -1);
+  if (text.endsWith(".git")) text = text.slice(0, -4);
+  if (!REPO_RE.test(text) || [".", ".."].includes(text.split("/")[1])) return null;
+  return text;
+}
+
+/* The gate's own installer. origin is window.location.origin: this gate, never typed text. */
+export function installCommand(origin: string, shell: "bash" | "powershell"): string {
+  return shell === "bash" ? `curl -fsSL ${origin}/install.sh | sh` : `irm ${origin}/install.ps1 | iex`;
+}
+
+export function linkConnectCommand(repo: string, trial: boolean): string {
+  return `shipgate connect https://github.com/${repo}${trial ? " --trial" : ""}`;
+}
+
 /* "owner/name" -> "name", used as the service name in the snippets. */
 export function serviceOf(repo: string): string {
   const name = repo.trim().split("/")[1] ?? "";

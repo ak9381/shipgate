@@ -14,6 +14,9 @@ import {
   UNREACHABLE,
   cleanHandle,
   handleOk,
+  installCommand,
+  linkConnectCommand,
+  parseRepoLink,
   readSetupStatus,
   repoOk,
   requestTrial,
@@ -73,6 +76,58 @@ function save(handle: string, repo: string) {
 }
 
 /* ---------------------------------------------------------------- small parts */
+
+type Shell = "bash" | "powershell";
+
+/* bash or PowerShell for the installer line. Two toggle buttons; the choice is shared by both cards. */
+function ShellToggle({ shell, onShell }: { shell: Shell; onShell: (shell: Shell) => void }) {
+  return (
+    <div className="shell-toggle" role="group" aria-label="Shell">
+      {(["bash", "powershell"] as const).map((item) => (
+        <button key={item} type="button" aria-pressed={shell === item} onClick={() => onShell(item)}>
+          {item === "bash" ? "bash" : "PowerShell"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/* Paste a GitHub link: the installer for this gate and the connect command, built only from the parsed owner/name. */
+function LinkConnect({ shell, onShell, trial }: { shell: Shell; onShell: (shell: Shell) => void; trial: boolean }) {
+  const [link, setLink] = useState("");
+  const repo = parseRepoLink(link);
+  const bad = link.trim() !== "" && !repo;
+  return (
+    <div className="link-connect">
+      <label htmlFor="su-link">Paste a GitHub link</label>
+      <input
+        id="su-link"
+        className="mono"
+        value={link}
+        onChange={(event) => setLink(event.target.value)}
+        placeholder="https://github.com/owner/repo"
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        aria-invalid={bad}
+        aria-describedby={bad ? "su-link-err" : undefined}
+      />
+      {bad ? (
+        <p id="su-link-err" className="su-err link-err" role="alert">
+          That is not a GitHub repo. Use a link like https://github.com/owner/repo, or owner/repo.
+        </p>
+      ) : null}
+      {repo ? (
+        <>
+          <ShellToggle shell={shell} onShell={onShell} />
+          <CopyLine text={installCommand(window.location.origin, shell)} label="Install the shipgate command from this gate" />
+          <CopyLine text={linkConnectCommand(repo, trial)} label="Connect the repo" />
+          <p className="su-fine">Run the connect command in a new terminal after the installer.</p>
+        </>
+      ) : null}
+    </div>
+  );
+}
 
 export function CopyLine({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState<"" | "ok" | "no">("");
@@ -441,6 +496,7 @@ export function SetupView({
   blockedInstall?: string | null;
 }) {
   const [first] = useState(() => (demo ? { handle: DEMO_HANDLE, repo: DEMO_REPO } : readSaved()));
+  const [shell, setShell] = useState<Shell>(() => (/win/i.test(navigator.userAgent) ? "powershell" : "bash"));
   const [handle, setHandle] = useState(first.handle);
   const [repo, setRepo] = useState(first.repo);
   const [checks, setChecks] = useState<Checks>(FRESH);
@@ -590,12 +646,8 @@ export function SetupView({
               <Icon name="pipe" size={18} width={1.4} />
             </span>
             <h2 id="path-release">Gate a release</h2>
-            <p>For CI and CD. Each release waits for a person.</p>
-            <ol className="path-steps">
-              <li>CI calls the gate before a deploy.</li>
-              <li>The phone rings and says why the release is held.</li>
-              <li>A spoken reason, then a spoken yes, releases one exact build.</li>
-            </ol>
+            <p>For CI and CD. Each release waits for a spoken reason and a spoken yes from a person.</p>
+            <LinkConnect shell={shell} onShell={setShell} trial={trialEnabled} />
             <div className="su-actions">
               <a className="solid big" href="#/demo">
                 <Icon name="play" />
@@ -620,7 +672,10 @@ export function SetupView({
             </span>
             <h2 id="path-laptop">Guard a laptop</h2>
             <p>Each npm install asks the gate first. A malicious dependency blocks the install and the phone is told why. Known advisories and new packages hold it until you answer on the phone.</p>
-            <CopyLine text={'pipx install "git+https://github.com/ak9381/shipgate#subdirectory=ship-gate/cli"'} label="Install the Ship Gate CLI" />
+            <ShellToggle shell={shell} onShell={setShell} />
+            <CopyLine text={installCommand(window.location.origin, shell)} label="Install the shipgate command from this gate" />
+            <CopyLine text="shipgate guard on" label="Make npm and npx ask the gate first" />
+            <p className="su-fine">Run shipgate guard on in a new terminal after the installer.</p>
             <p className="path-then">
               Then ask before an install: <span className="mono">shipgate install left-pad@1.3.0</span>
             </p>
