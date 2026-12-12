@@ -1,7 +1,7 @@
 /* Run: npm test. Which tab a URL opens, and the install findings in the order the call says them. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allFindings, findingGroups, laptopLine, osvUrl, sourceLabel, spokenRisks, tabFromUrl, verdictLine } from "../src/installs.ts";
+import { allFindings, findingGroups, laptopLine, osvUrl, sourceLabel, spokenRisks, tabFromUrl, toolsLine, verdictLine } from "../src/installs.ts";
 import type { Gate } from "../src/derive.ts";
 
 test("a hash picks the tab", () => {
@@ -135,4 +135,11 @@ test("install source and laptop line", () => {
     last_decision: { package: "demo-young@1.0.0", decision: "held" } }), "dev-mac · proxy · held demo-young@1.0.0");
   // A laptop that has not asked for anything yet says so.
   assert.equal(laptopLine({ laptop: "dev-mac", guard: "on", last_seen: "2026-12-13T08:00:00Z" }), "dev-mac · on · no install yet");
+});
+
+test("the tools line names what the investigator asked for, and never calls the fake Gemini", () => {
+  const all = ["osv_lookup", "registry_facts", "install_scripts", "file_list_diff"];
+  assert.equal(toolsLine({ tool_calls: all, provider_label: "gemini" } as Gate), "Gemini asked: OSV, registry, scripts, file diff");
+  assert.equal(toolsLine({ tool_calls: ["osv_lookup"], provider_label: "fake-LLM" } as Gate), "fake-LLM asked: OSV");
+  assert.equal(toolsLine({} as Gate), "");
 });

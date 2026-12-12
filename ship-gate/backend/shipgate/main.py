@@ -26,7 +26,7 @@ from shipgate.limits import RateLimitMiddleware
 from shipgate.llm import startup_banner
 from shipgate.preinstall import DEP_NAME
 from shipgate.store import store
-from shipgate.tools import adk_registration
+from shipgate.tools import adk_registration, agent_runtime
 
 log = logging.getLogger("shipgate")
 
@@ -316,6 +316,7 @@ def healthz() -> dict:
         "demo_package": registry_live.demo_package() if registry_live.enabled() else "",
         "note": startup_banner(),
         "trial_enabled": trial.enabled(),
+        "agent_runtime": agent_runtime(),
     }
 
 

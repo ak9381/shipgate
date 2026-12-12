@@ -564,6 +564,8 @@ def _hold_reasons(gate, session) -> dict:
         "package": gate.package or gate.repo,
         "status": gate.status,
         "why_held": (gate.tier or {}).get("reason") or "",
+        # Our fixed words from the investigator's tool facts; never the model's own text.
+        "investigator": getattr(gate, "hold_words", "") or "",
         "risks": [{"risk": r["risk"], "summary": r["summary"]} for r in risks[:5]],
         "more_risks": max(0, len(risks) - 5),
         "hash_prefix": (gate.announced_sha256 or "")[:8],

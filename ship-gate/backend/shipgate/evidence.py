@@ -15,6 +15,9 @@ MAX_CHARS = 8000
 CITE_RE = re.compile(r"\[(E\d+):(\d+)\]")
 BARE_RE = re.compile(r"\[(\d+)\]")
 LINE_RE = re.compile(r"^\[(E\d+):(\d+)\] (.*)$", re.M)
+END_RE = re.compile(r"^<<END_PKG_DATA nonce=[0-9a-f]+>>$", re.M)
+# Policy, not a measurement: one tool excerpt adds at most this many characters to the prompt.
+EXCERPT_MAX_CHARS = 2000
 
 
 def _wrap(text: str, width: int = 300) -> list[str]:
@@ -55,7 +58,37 @@ def _prenumbered(text: str) -> list[tuple[int, str]]:
     return rows
 
 
-def build_bundle(header: str, findings: list[Finding], untrusted: dict) -> tuple[str, str, list[Finding]]:
+def _excerpt_blocks(first: int, excerpts) -> list[str]:
+    """Each (title, text) as the next E<n> excerpt: the title is line 1, the escaped text follows, capped."""
+    blocks = []
+    for offset, (title, text) in enumerate(excerpts):
+        rows, size = [], 0
+        for number, line in enumerate([str(title), *str(text).splitlines()], 1):
+            row = f"[E{first + offset}:{number}] {_escape_fence(line)[:300]}"
+            size += len(row) + 1
+            if size > EXCERPT_MAX_CHARS:
+                rows.append(f"[E{first + offset}:{number}] [excerpt cut at {EXCERPT_MAX_CHARS} chars]")
+                break
+            rows.append(row)
+        blocks.append("\n".join(rows))
+    return blocks
+
+
+def add_excerpts(evidence_text: str, excerpts) -> tuple[str, list[str]]:
+    """(bundle, new ids): tool results as the next E<n> excerpts inside the bundle's own nonce fence.
+
+    Package text is escaped, so the only closing fence line is the real one. A bundle with no closing line (cut at
+    MAX_CHARS) is returned unchanged: the new lines are missing, citations to them fail, and the gate holds."""
+    ends = list(END_RE.finditer(evidence_text))
+    if not excerpts or not ends:
+        return evidence_text, []
+    first = max((int(n) for n in re.findall(r"\[E(\d+):\d+\]", evidence_text)), default=0) + 1
+    blocks = _excerpt_blocks(first, excerpts)
+    at = ends[-1].start()
+    return evidence_text[:at] + "\n\n".join(blocks) + "\n" + evidence_text[at:], [f"E{first + i}" for i in range(len(blocks))]
+
+
+def build_bundle(header: str, findings: list[Finding], untrusted: dict, excerpts=()) -> tuple[str, str, list[Finding]]:
     nonce = secrets.token_hex(16)
     numbered = list(findings)
     blocks: list[str] = []
@@ -111,6 +144,7 @@ def build_bundle(header: str, findings: list[Finding], untrusted: dict) -> tuple
         finding.excerpt_id = excerpt_id
         finding.line = first_line
         blocks.append("\n".join(rendered))
+    blocks.extend(_excerpt_blocks(excerpt_index, excerpts))
     raw_data = json.dumps(untrusted, sort_keys=True, default=str)
     if len(raw_data) > 2000:
         raw_data = raw_data[:2000] + "…[data truncated]"

@@ -61,6 +61,16 @@ export function sourceLabel(gate: Gate): string {
   return gate.source || "source not recorded";
 }
 
+const TOOL_WORD: Record<string, string> = { osv_lookup: "OSV", registry_facts: "registry", install_scripts: "scripts", file_list_diff: "file diff" };
+
+/* "Gemini asked: OSV, registry, scripts, file diff". The fake model is never named Gemini. "" when no tool ran. */
+export function toolsLine(gate: Gate): string {
+  const names = (gate.tool_calls ?? []).map((name) => TOOL_WORD[name]).filter(Boolean);
+  if (!names.length) return "";
+  const who = gate.provider_label === "gemini" ? "Gemini" : gate.provider_label || "fake-LLM";
+  return `${who} asked: ${names.join(", ")}`;
+}
+
 /* One row of the Laptops panel (GET /api/v1/laptops). The label is text only, never markup. */
 export type Laptop = {
   team?: string;

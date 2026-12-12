@@ -335,7 +335,8 @@ def test_preflight_uses_the_dist_cache_for_names_it_has(client, live, auth, monk
     finally:
         slots.release()
     assert body["held"] == 1
-    assert log.count(f"{registry_fakes.REGISTRY}/demo-clean") == reads + 1  # only decide's own read
+    # decide's own read, then the investigator's registry_facts tool (its own read, bound to this package)
+    assert log.count(f"{registry_fakes.REGISTRY}/demo-clean") == reads + 2
 
 
 def test_npm_dist_survives_a_clear_right_after_its_read(live, monkeypatch):
