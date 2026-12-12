@@ -14,7 +14,7 @@ function Empty() {
   return (
     <section className="ins-empty glass" aria-labelledby="ins-empty-h">
       <h2 id="ins-empty-h">No installs checked yet</h2>
-      <p>Ask the gate before an install. It checks the package and every dependency npm would add, then calls the phone.</p>
+      <p>Ask the gate before an install. It checks the package and every dependency npm would add. When a person should look, it calls the phone.</p>
       <CopyLine text="shipgate install left-pad@1.3.0" label="Ask before one install" />
       <p className="ins-fine">
         Or put the install guard first on your PATH. Then a plain <span className="mono">npm install</span> asks the gate first and installs only on an allow.
