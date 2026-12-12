@@ -8,6 +8,9 @@ Every refusal raises Unauthorized with one fixed message: the token is never log
 
 decide() is the answer for one version: OSV asked fresh (MAL or unknown blocks; only MAL is written to the ledger), then the team ledger. Only a
 version a person allowed (ledger "approved") is served. Everything else is held in one install burst per laptop (bursts.py). There is no clean cache.
+
+The npm routes (main.py) use parse_npm_path, rewrite_packument (every tarball URL points back at the gate), npm_dist
+(the upstream URL and integrity, from a short dist cache) and stream_verified (hash while streaming, fixed hosts only).
 """
 
 from __future__ import annotations
@@ -19,7 +22,8 @@ import hmac
 import os
 import re
 import threading
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import timezone
 
@@ -160,9 +164,11 @@ def _semaphore() -> threading.BoundedSemaphore:
 
 
 def clear_caches() -> None:
-    global _slots
+    global _slots, _stream_slots
     with _slots_lock:
         _slots = None
+        _stream_slots = None
+    _dist.clear()
 
 
 def decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file_hash: str, packument: dict | None = None) -> Decision:
@@ -214,3 +220,259 @@ def gate_allowed(gate) -> bool:
     go = any(k == "voice.decision" and p.get("intent") == "go" and p.get("accepted") is True and p.get("artefact_sha256") == identity for k, p in after)
     shipped = any(k == "tool.go" and p.get("artefact_sha256") == identity for k, p in after)
     return gate.announced_sha256 == identity and go and shipped
+
+
+# ---- npm routes: paths, packuments, the dist cache and the verified stream ----
+
+NPM_UPSTREAM = "https://registry.npmjs.org/"
+# Fixed upstream hosts. No upstream URL ever comes from the client. PyPI hosts are for Task 12.
+UPSTREAMS = (NPM_UPSTREAM, "https://pypi.org/", "https://files.pythonhosted.org/")
+NAMES_MAX = 200  # policy: the dist cache holds at most this many names
+BURST_MAX = 1000  # policy: one preflight holds at most this many pairs (one OSV querybatch)
+
+
+def _env_number(name: str, default: float) -> float:
+    try:
+        return max(1.0, float(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
+def parse_npm_path(rest: str) -> tuple[str, str, str]:
+    """("packument", name, "") or ("tarball", name, version) for the path after /registry/npm/. ValueError otherwise."""
+    from shipgate.registry_live import _NAME, _VERSION
+
+    if not rest or ".." in rest or "\\" in rest:
+        raise ValueError("not an npm path")
+    if "/-/" not in rest:
+        if not _NAME.fullmatch(rest):
+            raise ValueError("not an npm package name")
+        return "packument", rest, ""
+    name, _, filename = rest.partition("/-/")
+    base = name.rsplit("/", 1)[-1]
+    if not _NAME.fullmatch(name) or "/" in filename or not filename.startswith(base + "-") or not filename.endswith(".tgz"):
+        raise ValueError("not an npm tarball path")
+    version = filename[len(base) + 1 : -len(".tgz")]
+    if not _VERSION.fullmatch(version):
+        raise ValueError("not an npm version")
+    return "tarball", name, version
+
+
+# name -> (expires at, {version: (upstream tarball url, integrity)}). Never the whole packument (memory).
+_dist: dict[str, tuple[float, dict[str, tuple[str, str]]]] = {}
+
+
+def _remember(name: str, doc: dict) -> None:
+    """Keep {version: (upstream tarball url, integrity)} for one name, for SHIPGATE_PROXY_DIST_TTL_S (default 300, policy)."""
+    versions = doc.get("versions") if isinstance(doc.get("versions"), dict) else {}
+    found = {str(v): (str(d.get("tarball") or ""), str(d.get("integrity") or ""))
+             for v, item in versions.items() if isinstance(item, dict) and isinstance(d := item.get("dist"), dict)}
+    now = time.monotonic()
+    for key in [k for k, (expires, _) in _dist.items() if expires <= now]:
+        _dist.pop(key, None)
+    if len(_dist) >= NAMES_MAX:
+        # shortcut: drop the whole cache when full; a miss only costs one more packument read.
+        _dist.clear()
+    _dist[name] = (now + _env_number("SHIPGATE_PROXY_DIST_TTL_S", 300), found)
+
+
+def rewrite_packument(doc: dict, name: str, gate_base: str) -> dict:
+    """Every dist.tarball points at the gate; integrity and shasum stay as npm wrote them. Fills the dist cache."""
+    from urllib.parse import quote
+
+    _remember(name, doc)
+    base = name.rsplit("/", 1)[-1]
+    for version, item in (doc.get("versions") if isinstance(doc.get("versions"), dict) else {}).items():
+        if isinstance(item, dict) and isinstance(item.get("dist"), dict):
+            # Every version is rewritten, even an odd one, so npm never fetches around the gate. An odd one is a 400 later.
+            item["dist"]["tarball"] = f"{gate_base}/registry/npm/{name}/-/{base}-{quote(str(version), safe='')}.tgz"
+    return doc
+
+
+def read_packument(name: str) -> dict:
+    """The upstream packument for one name, parsed. Fills the dist cache (the tarball URLs are left as npm wrote them)."""
+    import json
+    from urllib.parse import quote
+
+    from shipgate import registry_live
+    from shipgate.registry_live import _NAME, PACKUMENT_MAX, RegistryError
+
+    if not _NAME.fullmatch(name or ""):
+        raise RegistryError("package name is not valid")
+    try:
+        doc = json.loads(registry_live._fetch(f"{registry_live.REGISTRY}/{quote(name, safe='@')}", PACKUMENT_MAX))
+    except RegistryError:
+        raise
+    except Exception as exc:
+        raise RegistryError(type(exc).__name__) from exc
+    if not isinstance(doc, dict) or doc.get("name") != name:
+        raise RegistryError("registry reply is not the packument asked for")
+    _remember(name, doc)
+    return doc
+
+
+def npm_dist(name: str, version: str) -> tuple[str, str]:
+    """(upstream tarball url, integrity) for one version, from the dist cache or a fresh packument read."""
+    from shipgate.registry_live import NotFound, RegistryError
+
+    cached = _dist.get(name)
+    if cached is None or cached[0] <= time.monotonic():
+        read_packument(name)
+        cached = _dist.get(name)
+    entry = (cached[1] if cached else {}).get(version)
+    if entry is None:
+        raise NotFound(f"{name}@{version} is not on npm")
+    url, integrity = entry
+    if not url.startswith(NPM_UPSTREAM):
+        raise RegistryError("the tarball is outside the public npm registry; fail closed")
+    if not integrity:
+        raise RegistryError("the registry lists no integrity for this file; fail closed")
+    return url, integrity
+
+
+class StreamBusy(Exception):
+    """The streams cap is full (503)."""
+
+
+def _streams_max() -> int:
+    return int(_env_number("SHIPGATE_PROXY_STREAMS_MAX", 16))
+
+
+_stream_slots: tuple[int, threading.BoundedSemaphore] | None = None
+
+
+def _stream_semaphore() -> threading.BoundedSemaphore:
+    global _stream_slots
+    cap = _streams_max()
+    with _slots_lock:
+        if _stream_slots is None or _stream_slots[0] != cap:
+            _stream_slots = (cap, threading.BoundedSemaphore(cap))
+        return _stream_slots[1]
+
+
+def file_max() -> int:
+    """SHIPGATE_PROXY_FILE_MAX_MB, default 100 (policy)."""
+    return int(_env_number("SHIPGATE_PROXY_FILE_MAX_MB", 100) * 1024 * 1024)
+
+
+def http_stream(url: str, max_bytes: int) -> Iterator[bytes]:
+    """Default streamer: the raw bytes as sent (identity encoding, iter_raw), so the hashed bytes are the bytes served."""
+    import httpx
+
+    from shipgate.registry_live import NotFound, RegistryError
+
+    slots = _stream_semaphore()
+    if not slots.acquire(blocking=False):
+        raise StreamBusy(BUSY)
+    try:
+        read = _env_number("SHIPGATE_PROXY_READ_TIMEOUT_S", 30)
+        timeout = httpx.Timeout(connect=5, read=read, write=5, pool=5)
+        with httpx.stream("GET", url, headers={"Accept-Encoding": "identity"}, timeout=timeout, follow_redirects=False) as response:
+            if response.status_code == 404:
+                raise NotFound("404")
+            if response.status_code != 200:
+                raise RegistryError(f"upstream answered {response.status_code}")
+            length = response.headers.get("content-length", "")
+            if length.isdigit() and int(length) > max_bytes:
+                raise RegistryError(f"file is over the {max_bytes} byte cap")
+            yield from response.iter_raw()
+    finally:
+        slots.release()
+
+
+Streamer = Callable[[str, int], Iterator[bytes]]
+_streamer: Streamer | None = None
+
+
+def set_streamer(fn: Streamer | None) -> None:
+    """Tests install a fake streamer here. None restores the real one."""
+    global _streamer
+    _streamer = fn
+
+
+def _expected_digest(expected: str) -> tuple[str, bytes]:
+    from shipgate.registry_live import RegistryError
+
+    for part in str(expected or "").split():
+        try:
+            if part.startswith("sha512-"):
+                return "sha512", base64.b64decode(part[len("sha512-"):], validate=True)
+            if part.startswith("sha256="):
+                return "sha256", bytes.fromhex(part[len("sha256="):])
+        except (binascii.Error, ValueError):
+            break
+    raise RegistryError("no sha512 or sha256 to check the file against; fail closed")
+
+
+def stream_verified(url: str, expected: str, max_bytes: int) -> Iterator[bytes]:
+    """Yield the file while hashing it. The last chunk is held back until the whole file matches `expected`.
+
+    A mismatch or a file over max_bytes raises RegistryError, so the client gets a cut body. Be clear about what this
+    buys: the earlier chunks were already sent, so holding back the last one only truncates the body. The real
+    protection is npm's own integrity check (and pip's #sha256), which the proxy keeps unchanged in the packument.
+    """
+    from shipgate.registry_live import RegistryError
+
+    if not url.startswith(UPSTREAMS):
+        raise RegistryError("refusing a URL outside the fixed registry hosts")
+    algorithm, want = _expected_digest(expected)
+    digest = hashlib.new(algorithm)
+    size = 0
+    held: bytes | None = None
+    source = (_streamer or http_stream)(url, max_bytes)
+    try:
+        for chunk in source:
+            if not chunk:
+                continue
+            size += len(chunk)
+            if size > max_bytes:
+                raise RegistryError(f"file is over the {max_bytes} byte cap")
+            digest.update(chunk)
+            if held is not None:
+                yield held
+            held = chunk
+        if not hmac.compare_digest(digest.digest(), want):
+            raise RegistryError("the file does not match its integrity; fail closed")
+        if held is not None:
+            yield held
+    finally:
+        close = getattr(source, "close", None)
+        if close is not None:
+            close()
+
+
+def preflight(team: str, laptop: str, pairs: list[tuple[str, str]]) -> tuple[int, dict]:
+    """The CLI's burst preflight: every pair decided in order, so all new pairs join this laptop's one burst.
+
+    Approved pairs are counted and skipped. A pair that cannot be read is listed as blocked. Busy is 503 for the whole call.
+    """
+    from shipgate.registry_live import NotFound, RegistryError
+    from shipgate.store import store
+
+    held = approved = 0
+    blocked: list[dict] = []
+    gate_id = ""
+    last: tuple[str, dict | None] = ("", None)  # only the last packument is kept (memory)
+    for name, version in pairs:
+        try:
+            if last[0] != name:
+                last = (name, read_packument(name))
+            _url, integrity = npm_dist(name, version)
+        except NotFound:
+            blocked.append({"name": name, "version": version, "reason": f"{name}@{version} is not on npm. Blocked."})
+            continue
+        except RegistryError as exc:
+            blocked.append({"name": name, "version": version, "reason": f"registry read failed ({str(exc)[:120]}); fail closed"})
+            continue
+        decision = decide(team, laptop, "npm", name, version, integrity, last[1])
+        if decision.action == "busy":
+            return 503, {"error": BUSY}
+        if decision.action == "serve":
+            approved += 1
+        elif decision.action == "held":
+            held += 1
+            gate_id = gate_id or decision.gate_id
+        else:
+            blocked.append({"name": name, "version": version, "reason": decision.reason})
+    gate = store.get_gate(gate_id) if gate_id else None
+    return 200, {"gate_id": gate_id, "session_id": (gate.session_id or "") if gate else "", "held": held, "blocked": blocked, "approved": approved}

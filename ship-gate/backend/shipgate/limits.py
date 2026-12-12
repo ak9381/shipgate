@@ -129,8 +129,8 @@ FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")
 def bucket_for(method: str, path: str) -> str | None:
     if method.upper() == "GET" and path == "/api/v1/setup/status":
         return "setup"
-    # Starlette answers HEAD on GET routes, so HEAD counts too.
-    if method.upper() in ("GET", "HEAD") and path.startswith("/registry/"):
+    # Starlette answers HEAD on GET routes, so HEAD counts too. POST is the burst preflight.
+    if method.upper() in ("GET", "HEAD", "POST") and path.startswith("/registry/"):
         return "registry"
     if method.upper() != "POST":
         return None

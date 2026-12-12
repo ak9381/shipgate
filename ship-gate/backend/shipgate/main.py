@@ -464,6 +464,86 @@ def install_check(body: InstallIn) -> JSONResponse:
     return JSONResponse(status_code=200, content=payload)
 
 
+def _registry_refusal(status: int, reason: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": reason})
+
+
+@app.post("/registry/npm/-/shipgate/burst")
+def registry_npm_burst(request: Request, body: object = Body(None)) -> JSONResponse:
+    """The CLI's preflight: {"packages": [{"name", "version"}]} (at most 1000). All new pairs go into one burst."""
+    from shipgate import registry_proxy
+    from shipgate.registry_live import _NAME, _VERSION
+
+    try:
+        team, laptop = _registry_caller(request)
+    except registry_proxy.Unauthorized:
+        return _registry_refusal(401, registry_proxy.REFUSED)
+    packages = body.get("packages") if isinstance(body, dict) else None
+    if not isinstance(packages, list) or len(packages) > registry_proxy.BURST_MAX:
+        return _registry_refusal(400, f"send packages: a list of at most {registry_proxy.BURST_MAX} name and version pairs")
+    pairs: list[tuple[str, str]] = []
+    for item in packages:
+        name = item.get("name") if isinstance(item, dict) else None
+        version = item.get("version") if isinstance(item, dict) else None
+        if not isinstance(name, str) or not isinstance(version, str) or not _NAME.fullmatch(name) or not _VERSION.fullmatch(version):
+            return _registry_refusal(400, "every package needs an npm name and an exact version")
+        pairs.append((name, version))
+    try:
+        status, reply = registry_proxy.preflight(team, laptop, list(dict.fromkeys(pairs)))
+    except Exception:
+        log.exception("registry preflight failed")
+        return _registry_refusal(503, "gate error; fail closed")
+    return JSONResponse(status_code=status, content=reply)
+
+
+@app.get("/registry/npm/{rest:path}")
+def registry_npm(rest: str, request: Request) -> Response:
+    """A packument (tarball URLs point at the gate; it never opens a burst) or a tarball, streamed and hash-checked,
+    only when a person voiced that exact file. Plain def: FastAPI runs it in its thread pool."""
+    from itertools import chain
+
+    from fastapi.responses import StreamingResponse
+
+    from shipgate import registry_proxy
+    from shipgate.registry_live import NotFound, RegistryError
+
+    try:
+        team, laptop = _registry_caller(request)
+    except registry_proxy.Unauthorized:
+        return _registry_refusal(401, registry_proxy.REFUSED)
+    try:
+        kind, name, version = registry_proxy.parse_npm_path(rest)
+    except ValueError:
+        return _registry_refusal(400, "not an npm package path")
+    try:
+        if kind == "packument":
+            return JSONResponse(registry_proxy.rewrite_packument(registry_proxy.read_packument(name), name, _public_url(request)))
+        url, integrity = registry_proxy.npm_dist(name, version)
+        decision = registry_proxy.decide(team, laptop, "npm", name, version, integrity)
+    except NotFound:
+        return _registry_refusal(404, "not on npm")
+    except RegistryError:
+        return _registry_refusal(502, "registry read failed; fail closed")
+    except Exception:
+        log.exception("registry decide failed")
+        return _registry_refusal(503, "gate error; fail closed")
+    if decision.action == "busy":
+        return _registry_refusal(503, decision.reason)
+    if decision.action != "serve":
+        return _registry_refusal(403, decision.reason)
+    stream = registry_proxy.stream_verified(url, integrity, registry_proxy.file_max())
+    try:
+        # The first chunk is read here, so a refused host, a 404 or a small bad file is a clean status, not a cut body.
+        first = next(stream, b"")
+    except registry_proxy.StreamBusy:
+        return _registry_refusal(503, registry_proxy.BUSY)
+    except NotFound:
+        return _registry_refusal(404, "not on npm")
+    except RegistryError:
+        return _registry_refusal(502, "the file failed its check; fail closed")
+    return StreamingResponse(chain([first], stream), media_type="application/octet-stream")
+
+
 def _loopback(host: str | None) -> bool:
     return host in {None, "", "127.0.0.1", "::1", "localhost", "testclient"}
 
@@ -487,6 +567,13 @@ def _team_key(team: str) -> str:
         return ""
     value = keys.get(team)
     return value.strip() if isinstance(value, str) else ""
+
+
+def _registry_caller(request: Request) -> tuple[str, str]:
+    """(gate_team, laptop) from the registry token. Raises registry_proxy.Unauthorized; the token is never logged."""
+    from shipgate import registry_proxy
+
+    return registry_proxy.caller(request.headers, _team_key)
 
 
 def _require_hmac(raw: bytes, header: str | None, host: str | None = None, team: str | None = None) -> str | None:

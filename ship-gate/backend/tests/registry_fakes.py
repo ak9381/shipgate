@@ -67,8 +67,16 @@ def npm_package(name, version, *, published_at="2026-01-05T00:00:00Z", scripts=N
     return {"packument": packument, "version_doc": version_doc, "tarball": tarball, "served_bytes": served, "integrity": integrity}
 
 
-def install(packages, osv=None) -> list[str]:
-    """Serve these packages from the fake registry. Returns the fetch log (every URL read, in order).
+class FetchLog(list):
+    """Every URL read, in order. .streamed lists the URLs the proxy streamed to a client."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.streamed: list[str] = []
+
+
+def install(packages, osv=None) -> FetchLog:
+    """Serve these packages from the fake registry and the fake streamer. Returns the fetch log.
 
     osv: None (no records), {name: [OSV records]}, or an Exception to raise (OSV down).
     """
@@ -79,7 +87,7 @@ def install(packages, osv=None) -> list[str]:
         routes[f"{REGISTRY}/{path}"] = json.dumps(pkg["packument"]).encode()
         routes[f"{REGISTRY}/{path}/{quote(doc['version'])}"] = json.dumps(doc).encode()
         routes[doc["dist"]["tarball"]] = pkg["served_bytes"]
-    log: list[str] = []
+    log = FetchLog()
 
     def fetch(url: str, max_bytes: int) -> bytes:
         log.append(url)
@@ -92,7 +100,15 @@ def install(packages, osv=None) -> list[str]:
             raise osv
         return {"vulns": (osv or {}).get(payload["package"]["name"], [])}
 
+    def stream(url: str, max_bytes: int):
+        log.streamed.append(url)
+        if url not in routes:
+            raise registry_live.NotFound("404")
+        data = routes[url]
+        return iter([data[i : i + 64] for i in range(0, len(data), 64)])
+
     registry_live.set_fetcher(fetch)
+    registry_proxy.set_streamer(stream)
     advisories.set_osv_fetcher(osv_fetch)
     return log
 
@@ -115,5 +131,6 @@ def live(monkeypatch):
     advisories.clear_prefetch()
     yield
     registry_live.set_fetcher(None)
+    registry_proxy.set_streamer(None)
     registry_proxy.clear_caches()
     advisories.clear_prefetch()
