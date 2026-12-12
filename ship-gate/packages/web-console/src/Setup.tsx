@@ -619,7 +619,7 @@ export function SetupView({
               <Icon name="term" size={18} width={1.4} />
             </span>
             <h2 id="path-laptop">Guard a laptop</h2>
-            <p>Each npm install asks the gate first. A malicious dependency blocks. Known advisories and new packages call the phone.</p>
+            <p>Each npm install asks the gate first. A malicious dependency blocks the install and the phone is told why. Known advisories and new packages hold it until you answer on the phone.</p>
             <CopyLine text={'pipx install "git+https://github.com/ak9381/shipgate#subdirectory=ship-gate/cli"'} label="Install the Ship Gate CLI" />
             <p className="path-then">
               Then ask before an install: <span className="mono">shipgate install left-pad@1.3.0</span>
@@ -634,7 +634,7 @@ export function SetupView({
           </article>
         </section>
       )}
-      <header className="su-hero" id="su-setup">
+      <header className={`su-hero${demo ? "" : " su-hero-card glass"}`} id="su-setup">
         <div className="su-intro">
           {demo ? (
             <h1 ref={heading} tabIndex={-1}>
@@ -644,6 +644,7 @@ export function SetupView({
             <h2 className="su-h1">Connect your repo</h2>
           )}
           <p className="su-lead">{demo ? "A small public repo. Every release waits for a spoken go." : "Every release waits for a spoken go from a paired phone."}</p>
+          {demo ? null : <p className="su-fine">Name the approver and the repo, then test the phone, the repo and CI below.</p>}
           {demo ? (
             <>
               <div className="su-actions">
