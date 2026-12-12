@@ -646,9 +646,16 @@ def dry_run_packages(npm: str, spec: str, npm_args: list[str]) -> tuple[list[dic
         summary = None
     if done.returncode != 0 or summary is None:
         return [], "npm dry run did not resolve a package tree"
-    added = [{"name": m[1], "version": m[2]} for m in NPM_ADD_LINE.finditer(done.stdout or "")]
-    if isinstance(summary, dict) and int(summary.get("added") or 0) > 0 and not added:
-        return [], "npm dry run listed no packages to check"
+    lines = list(NPM_ADD_LINE.finditer(done.stdout or ""))
+    added = [{"name": m[1], "version": m[2]} for m in lines]
+    try:
+        count = int(summary.get("added") or 0) if isinstance(summary, dict) else 0
+    except (TypeError, ValueError):
+        return [], "npm dry run gave an unreadable added count"
+    adds = sum(1 for m in lines if m[0].strip().startswith("add "))
+    if adds < count:
+        # Every package npm adds must be checked; a partial parse is not enough.
+        return [], f"npm dry run listed only {adds} of {count} added packages"
     return added, ""
 
 
@@ -726,7 +733,14 @@ def cmd_install(args) -> int:
     if code != OK:
         say(f"not installed: {name}@{version}")
         return code
+    # npm resolves the tree again on the real install. Install only the tree the gate checked.
+    again, problem = dry_run_packages(args.npm, f"{name}@{version}", args.npm_args)
+    pairs = lambda tree: {(item["name"], item["version"]) for item in tree}  # noqa: E731
+    if problem or pairs(again) != pairs(dependencies):
+        say(f"refused: the package tree changed since it was checked{f' ({problem})' if problem else ''}. Not installed. Run shipgate install again.")
+        return REFUSED_EXIT
     say(f"allowed on the phone: {name}@{version}. Running npm install.")
+    say("Install scripts will now run.")
     try:
         return subprocess.call([args.npm, "install", f"{name}@{version}", *args.npm_args])
     except OSError as exc:

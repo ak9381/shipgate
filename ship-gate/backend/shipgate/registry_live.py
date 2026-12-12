@@ -341,25 +341,28 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
 
 
 DEP_TIME_READS = 50
+# Dependency packuments only need `time`; a small cap and few workers keep memory low on Cloud Run.
+DEP_PACKUMENT_MAX = 5 * 1024 * 1024
+DEP_TIME_WORKERS = 3
 
 
 def publish_times(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], str | None]:
     """Publish time of each (name, version) from its packument, for at most DEP_TIME_READS pairs.
 
-    None when the read or the time failed. Pairs past the cap are left out; the caller says so.
+    None when the read or the time failed, or the packument is over DEP_PACKUMENT_MAX. Pairs past the cap are left out; the caller says so.
     """
     from concurrent.futures import ThreadPoolExecutor
 
     def one(pair: tuple[str, str]) -> str | None:
         try:
-            times = json.loads(_fetch(f"{REGISTRY}/{quote(pair[0], safe='@')}", PACKUMENT_MAX)).get("time") or {}
+            times = json.loads(_fetch(f"{REGISTRY}/{quote(pair[0], safe='@')}", DEP_PACKUMENT_MAX)).get("time") or {}
             value = times.get(pair[1])
             return value if isinstance(value, str) else None
         except Exception:
             return None
 
     capped = pairs[:DEP_TIME_READS]
-    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="npm-dep-time") as pool:
+    with ThreadPoolExecutor(max_workers=DEP_TIME_WORKERS, thread_name_prefix="npm-dep-time") as pool:
         return dict(zip(capped, pool.map(one, capped)))
 
 

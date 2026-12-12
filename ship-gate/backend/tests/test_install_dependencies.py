@@ -161,3 +161,52 @@ def test_cli_dry_run_fails_closed(monkeypatch):
         [{"name": "@scope/x", "version": "1.0.0"}, {"name": "y", "version": "2.0.0"}],
         "",
     )
+
+
+def test_dependencies_field_of_the_wrong_type_blocks():
+    for value in ("left-pad", {"name": "b"}, None, 3):
+        item = check_dependencies({"package_name": "a", "version": "1.0.0", "dependencies": value}, READ_AT)
+        assert item["decision"] == "block", value
+        assert "not a list" in item["reason"]
+
+
+def test_over_cap_packument_holds_as_not_read(monkeypatch):
+    monkeypatch.setenv("SHIPGATE_REGISTRY", "live")
+    caps: list[int] = []
+
+    def fetch(url, max_bytes):
+        caps.append(max_bytes)
+        raise registry_live.RegistryError(f"response is over the {max_bytes} byte cap")
+
+    registry_live.set_fetcher(fetch)
+    try:
+        item = check_dependencies({"package_name": "a", "version": "1.0.0", "dependencies": [{"name": "big", "version": "1.0.0"}]}, READ_AT)
+    finally:
+        registry_live.set_fetcher(None)
+    assert caps == [registry_live.DEP_PACKUMENT_MAX] and registry_live.DEP_PACKUMENT_MAX <= 5 * 1024 * 1024
+    assert registry_live.DEP_TIME_WORKERS <= 3
+    assert item["decision"] == "hold" and "publish time of 1 dependency was not read" in item["reason"]
+
+
+def test_live_registry_uses_live_osv_for_dependencies(monkeypatch):
+    """SHIPGATE_REGISTRY=live asks OSV even when SHIPGATE_ADVISORY_MODE is fixture (the test default)."""
+    monkeypatch.setenv("SHIPGATE_REGISTRY", "live")
+    monkeypatch.setenv("SHIPGATE_ADVISORY_MODE", "fixture")
+    registry_live.set_fetcher(lambda url, max_bytes: json.dumps(PACKUMENTS.get(url.rsplit("/", 1)[-1], {})).encode())
+    batch = _OSVBatch()
+    monkeypatch.setattr(advisories.httpx, "post", batch)
+    advisories.clear_cache()
+    try:
+        item = check_dependencies({"package_name": "a", "version": "1.0.0", "dependencies": [{"name": "old-cve", "version": "1.0.0"}]}, READ_AT)
+    finally:
+        registry_live.set_fetcher(None)
+        advisories.clear_cache()
+    assert batch.queries and "CVE-2024-0001" in item["reason"]
+
+
+def test_cli_dry_run_refuses_a_partial_parse(monkeypatch):
+    cli = _cli(monkeypatch)
+    out = "add a 1.0.0\n" + json.dumps({"added": 2})
+    monkeypatch.setattr(cli.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, out, ""))
+    added, problem = cli.dry_run_packages("npm", "x@1.0.0", [])
+    assert added == [] and "1 of 2" in problem

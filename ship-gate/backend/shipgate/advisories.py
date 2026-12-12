@@ -52,7 +52,9 @@ def clear_cache() -> None:
     _LIVE_CACHE.clear()
 
 
-def package_advisories(dependencies: list[dict], direct_name: str | None = None, direct_version: str | None = None) -> list[Finding]:
+def package_advisories(
+    dependencies: list[dict], direct_name: str | None = None, direct_version: str | None = None, *, live: bool = False
+) -> list[Finding]:
     found: list[Finding] = []
     pairs: list[tuple[str, str, dict | None]] = []
     if direct_name and direct_version:
@@ -75,7 +77,7 @@ def package_advisories(dependencies: list[dict], direct_name: str | None = None,
         if name != JDK_CVE:
             unique[(name, version)] = unique.get((name, version)) or record
     pairs = [(name, version, record) for (name, version), record in unique.items()]
-    if advisory_mode() == "live":
+    if live or advisory_mode() == "live":
         return _live_batch([(name, version) for name, version, _record in pairs])
     for name, version, record in pairs:
         found.extend(_fixture_package(name, version, record))

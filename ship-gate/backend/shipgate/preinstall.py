@@ -118,6 +118,8 @@ def check_dependencies(body: dict, now: datetime) -> dict:
     """The packages npm would add with this one (from the CLI's dry run): OSV advisories and publish age."""
     from shipgate import advisories, registry_live, triage
 
+    if not isinstance(body.get("dependencies"), list):
+        return _check("deps", "dependencies", "block", "the dependency list from the npm dry run is not a list; fail closed")
     top = (str(body.get("package_name") or ""), str(body.get("version") or ""))
     deps = [dep for dep in triage.extract_deps(None, body.get("dependencies")) if (dep.get("name"), dep.get("version")) != top]
     if not deps:
@@ -128,9 +130,10 @@ def check_dependencies(body: dict, now: datetime) -> dict:
     pairs = list(dict.fromkeys((str(dep["name"]), str(dep["version"])) for dep in deps))
     block: list[str] = []
     hold: list[str] = []
-    for finding in advisories.package_advisories([{"name": name, "version": version} for name, version in pairs]):
+    live = registry_live.enabled()
+    for finding in advisories.package_advisories([{"name": name, "version": version} for name, version in pairs], live=live):
         (block if finding.severity == "block" else hold).append(finding.summary.rstrip(".") + ".")
-    times = registry_live.publish_times(pairs) if registry_live.enabled() else {}
+    times = registry_live.publish_times(pairs) if live else {}
     ages = {pair: _age_hours(stamp, now) for pair, stamp in times.items()}
     young = [f"{name}@{version}" for (name, version), hours in ages.items() if hours is not None and hours < 72]
     unread = len(pairs) - sum(1 for hours in ages.values() if hours is not None)
