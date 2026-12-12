@@ -38,7 +38,10 @@ export type Gate = {
   rollout?: { percent?: number; paused?: boolean; error_rate?: number | null; baseline_error_rate?: number | null };
   chain?: { ok?: boolean; count?: number };
   audit_events?: AuditEvent[];
-  checks?: { id: string; name: string; decision: string; reason: string }[];
+  /* The deps check carries one item per dependency finding, grouped by kind (preinstall.advisory_items). */
+  checks?: { id: string; name: string; decision: string; reason: string; items?: { kind?: string; package?: string; id?: string; text?: string }[] }[];
+  /* An install after npm ran: only the snapshot and the lockfile hash are public. */
+  installed?: { snapshot?: Record<string, string>; lockfile_sha256?: string };
   tier?: { tier?: string; reason?: string };
   image_digest?: string;
   attestation?: { sent?: boolean; transport?: string; principal?: string; resourceUri?: string };
