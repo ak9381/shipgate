@@ -300,7 +300,7 @@ Tested on Chai Shop, public runs of 4 to 6 Dec 2026. You need your own Ship Gate
    ```
    ![The Ship Gate step in Chai Shop's release.yml](docs/images/connect-1-workflow-step.jpg)
    ![GitHub Actions secrets and variables: SHIPGATE_API_URL and SHIPGATE_CI_HMAC_SECRET, names only](docs/images/connect-2-secrets-and-variables.jpg)
-3. **Connect CI/CD.** Run the workflow once, or send one signed ping: `python ship-gate/cli/shipgate.py ping --repo owner/name`. The CI check is green after one signed call. GitLab CI, Jenkins, CircleCI and Cloud Build: [docs/CONNECT.md](docs/CONNECT.md).
+3. **Connect CI/CD.** Run the workflow once, or send one signed ping: `python ship-gate/cli/shipgate.py ping --repo owner/name`. The CI check is green after one signed call. GitLab CI, Jenkins, CircleCI and Cloud Build: [docs/CONNECT.md](docs/CONNECT.md). Cloud Build example: `ship-gate/examples/cloud-build`.
    ![Run workflow on Chai Shop's Release, with Ship Gate](docs/images/connect-4-run-workflow.jpg)
 
 ## Why it matters

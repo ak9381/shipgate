@@ -289,6 +289,10 @@ Run it: Actions tab, "ship-gate release", Run workflow (optional `wait_seconds`,
 
 Local dry run against a local API: `SHIPGATE_API_URL=http://127.0.0.1:8741 python3 ship-gate/scripts/ci_release_gate.py`.
 
+### Google Cloud Build
+
+`ship-gate/examples/cloud-build/cloudbuild.yaml` builds an artefact, runs the shell example as a gate step, and deploys only after the gate step exits 0 (a spoken go bound to that digest). Any other exit fails the build. The signing key comes from the Secret Manager secret `shipgate-ci-hmac` through `availableSecrets` and `secretEnv`; the Cloud Build service account needs `roles/secretmanager.secretAccessor` on that secret. Run it with `gcloud builds submit --config ship-gate/examples/cloud-build/cloudbuild.yaml --substitutions=_SHIPGATE_API_URL=<SERVICE_URL>,_SERVICE=demo-payments`. Setup and trigger: `ship-gate/examples/cloud-build/README.md`. The full Chai Shop release (sandbox, spoken go, 10 percent canary on Cloud Run, health follow with widen and roll back) is `ship-gate/examples/cloud-build/chai-shop-release.yaml`. Untested on a real Cloud Build run so far.
+
 ### Sandbox integration before the phone rings
 
 `ship-gate/sandbox/` adds the new package to a tiny React app (`ship-gate/demo-release/app`) on the throwaway Actions runner and runs resolve, npm audit plus OSV, the install scripts with the network cut, build and tests, and React checks. Details and limits: `ship-gate/sandbox/README.md`.
