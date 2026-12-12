@@ -107,5 +107,5 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM uvicorn.exe 2>/dev/null; taskkill //F //IM python.exe 2>/dev/null; taskkill //F //IM uv.exe 2>/dev/null; else pkill -f "uvicorn shipgate.main:app" || true; fi
+          if [ "$RUNNER_OS" = "Windows" ]; then for p in uvicorn.exe python.exe uv.exe; do taskkill //F //IM $p > /dev/null 2>&1 || true; done; else pkill -f "uvicorn shipgate.main:app" || true; fi
           exit 0
