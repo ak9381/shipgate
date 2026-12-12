@@ -13,7 +13,7 @@ const el = {
   app: $("app"), board: $("board"), flap: $("flap"), flapbar: $("flapbar"),
   runMode: $("runMode"), runNote: $("runNote"),
   service: $("service"), timer: $("timer"), change: $("change"),
-  req: $("req"), reqText: $("reqText"),
+  req: $("req"), reqText: $("reqText"), finds: $("finds"), findsSum: $("findsSum"), findsList: $("findsList"),
   stepline: $("stepline"), stepNo: $("stepNo"), stepName: $("stepName"), segs: $("segs"),
   headline: $("headline"), nn: $("nn"), nowLine: $("nowLine"), nextLine: $("nextLine"),
   certChip: $("certChip"), certText: $("certText"),
@@ -587,6 +587,7 @@ function renderTimer() {
 /* ---------- request line: why it is held, while it rings ---------- */
 
 function renderReq() {
+  renderFinds();
   const show = ["paged", "connecting"].includes(state.phase) && Boolean(state.gate) && !sandboxRunning() && !asking();
   let text = "";
   if (show) {
@@ -600,6 +601,26 @@ function renderReq() {
   const dup = Boolean(text) && said.includes(text.toLowerCase());
   el.req.hidden = !show || !text || dup;
   if (el.reqText.textContent !== text) el.reqText.textContent = text;
+}
+
+// Every finding on the gate. The call speaks at most five grouped risks; the dependency check keeps each one in its items.
+function findingLines(g) {
+  if (!g || !Array.isArray(g.findings)) return [];
+  const deps = (g.checks || []).find((c) => c && c.id === "deps" && Array.isArray(c.items) && c.items.length);
+  return g.findings
+    .filter((f) => !["route", "saved reason", "undecided"].includes(String(f.detail || "").toLowerCase()))
+    .flatMap((f) => (deps && f.rule_id === "preinstall-deps" ? deps.items.map((i) => String(i.text || "")) : [String(f.summary || "")]))
+    .filter(Boolean);
+}
+
+function renderFinds() {
+  const lines = state.phase === "idle" ? [] : findingLines(state.gate);
+  el.finds.hidden = lines.length < 2;
+  if (el.finds.hidden) return;
+  setText(el.findsSum, `All findings (${lines.length})`);
+  if (el.findsList.dataset.key === lines.join("\n")) return;
+  el.findsList.dataset.key = lines.join("\n");
+  el.findsList.replaceChildren(...lines.map((line) => { const li = document.createElement("li"); li.textContent = line; return li; }));
 }
 
 /* ---------- status pane: Step n of 6, the six segments, headline, Now and Next ---------- */

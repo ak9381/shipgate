@@ -266,6 +266,11 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .req b { flex: none; color: var(--ink); font-weight: 600; }
 .req span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
+/* Every finding, folded: the call speaks five grouped risks, this lists them all. */
+.finds { flex: none; margin-top: 8px; padding: 8px 12px; border-radius: 12px; font-size: 0.8125rem; line-height: 1.35; color: var(--ink-2); }
+.finds summary { cursor: pointer; color: var(--ink); font-weight: 600; min-height: 24px; }
+.finds ul { margin: 6px 0 0; padding-left: 18px; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+
 /* ---------- status pane: Step n of 6, six segments, the 56 px word, a 4 px bar, headline, Now and Next ---------- */
 
 .obj {
@@ -1055,6 +1060,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
   .word { font-size: 48px; line-height: 46px; }
   .headline { font-size: 1.125rem; margin-top: 6px; }
   .req { display: none; }
+  .finds:not([open]) { margin-top: 4px; padding-block: 4px; }
 }
 
 /* ---------- fallbacks ---------- */

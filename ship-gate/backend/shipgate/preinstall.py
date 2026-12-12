@@ -130,22 +130,31 @@ def check_dependencies(body: dict, now: datetime) -> dict:
     pairs = list(dict.fromkeys((str(dep["name"]), str(dep["version"])) for dep in deps))
     block: list[str] = []
     hold: list[str] = []
+    # Every finding, uncapped, for the phone screen and the grouped spoken risks. "package" is a validated pair.
+    items: list[dict] = []
     live = registry_live.enabled()
     for finding in advisories.package_advisories([{"name": name, "version": version} for name, version in pairs], live=live):
-        (block if finding.severity == "block" else hold).append(finding.summary.rstrip(".") + ".")
+        text = finding.summary.rstrip(".") + "."
+        (block if finding.severity == "block" else hold).append(text)
+        named = [f"{n}@{v}" for n, v in pairs if f"{n}@{v}" in finding.summary]
+        cve = re.search(r"CVE-\d{4}-\d+", finding.summary)
+        kind = "malicious" if finding.rule_id.startswith("MAL-") else "unknown" if finding.rule_id == "advisory-unknown" else "advisory"
+        items.append({"kind": kind, "package": max(named, key=len, default=""), "id": cve.group(0) if cve else finding.rule_id, "text": text})
     times = registry_live.publish_times(pairs) if live else {}
     ages = {pair: _age_hours(stamp, now) for pair, stamp in times.items()}
     young = [f"{name}@{version}" for (name, version), hours in ages.items() if hours is not None and hours < 72]
     unread = len(pairs) - sum(1 for hours in ages.values() if hours is not None)
+    items += [{"kind": "young", "package": pkg, "text": f"{pkg} was published less than 72 hours ago."} for pkg in young]
     if young:
         hold.append(f"Published less than 72 hours ago: {_listed(young)}.")
     if unread:
         hold.append(f"The publish time of {unread} {'dependency was' if unread == 1 else 'dependencies were'} not read, so a person checks {'it' if unread == 1 else 'them'}.")
+        items.append({"kind": "unread", "package": "", "count": unread, "text": hold[-1]})
     if block or hold:
         said = (block + hold)[:4]
         rest = len(block + hold) - len(said)
         tail = [f"There are {rest} more dependency findings."] if rest else []
-        return _check("deps", "dependencies", "block" if block else "hold", " ".join(said + tail))
+        return {**_check("deps", "dependencies", "block" if block else "hold", " ".join(said + tail)), "items": items}
     return _check("deps", "dependencies", "allow", f"{len(pairs)} dependencies have no known advisory and are older than 72 hours")
 
 

@@ -488,20 +488,64 @@ def _plain(item: dict) -> str:
     return names[0] if names else str(item.get("detail") or item.get("rule_id") or "")
 
 
+_COUNT = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+
+
+def _said(pkg: str) -> str:
+    name, _, version = pkg.rpartition("@")
+    return f"{name} at {version}" if name else pkg
+
+
+def _dependency_risks(items: list) -> list[dict]:
+    """The dependency check's findings as at most five spoken lines, most serious first. Our words around
+    validated package names and advisory ids; the caller fences the result."""
+    out = []
+    for kind, risk, severity in (("malicious", "malicious dependency", "block"), ("unknown", "advisory state unknown", "block"),
+                                 ("advisory", "known vulnerability", "high"), ("young", "new dependency", "high"), ("unread", "publish time not read", "high")):
+        group = [item for item in items if isinstance(item, dict) and item.get("kind") == kind]
+        if not group:
+            continue
+        n = len({item.get("package") for item in group}) if kind == "advisory" else len(group)
+        many = n > 1
+        word = (_COUNT[n] if n < len(_COUNT) else str(n)).capitalize()
+        first = _said(str(group[0].get("package") or ""))
+        tail = f", including {first}." if many else f", {first}."
+        if kind == "malicious":
+            line = f"{word} {'dependencies are' if many else 'dependency is'} listed as malicious{tail}"
+        elif kind == "unknown":
+            line = f"The advisory state of {word.lower()} {'dependencies is' if many else 'dependency is'} unknown{tail}"
+        elif kind == "advisory":
+            ident = str(group[0].get("id") or "")
+            label = ("known CVEs" if many else "a known CVE") if ident.startswith("CVE-") else ("known advisories" if many else "a known advisory")
+            line = f"{word} {'dependencies have' if many else 'dependency has'} {label}, {'including ' if many else ''}{ident}."
+        elif kind == "young":
+            line = f"{word} {'dependencies were' if many else 'dependency was'} published less than 72 hours ago{tail}"
+        else:
+            line = str(group[0].get("text") or "")
+        out.append({"risk": risk, "summary": line, "severity": severity})
+    return out
+
+
 def _hold_reasons(gate, session) -> dict:
     from shipgate.reviewer import PROCESS_CHECKS
 
+    deps = next((c for c in getattr(gate, "checks", None) or [] if c.get("id") == "deps" and c.get("items")), None)
+    grouped = _dependency_risks(deps["items"]) if deps else []
     findings = [
-        {"risk": _plain(item), "summary": str(item.get("summary") or "")}
+        {"risk": _plain(item), "summary": str(item.get("summary") or ""), "severity": str(item.get("severity") or "")}
         for item in gate.findings or []
         if str(item.get("detail") or "").lower() not in PROCESS_CHECKS
+        and not (grouped and item.get("rule_id") == "preinstall-deps")
     ]
+    # Most serious first: a malicious listing, then anything that blocks, then the rest. Five are spoken; the screen lists all.
+    risks = sorted(grouped + findings, key=lambda r: 0 if r["risk"] == "malicious dependency" else 1 if r["severity"] == "block" else 2)
     review = session.review or {}
     return {
         "package": gate.package or gate.repo,
         "status": gate.status,
         "why_held": (gate.tier or {}).get("reason") or "",
-        "risks": findings,
+        "risks": [{"risk": r["risk"], "summary": r["summary"]} for r in risks[:5]],
+        "more_risks": max(0, len(risks) - 5),
         "hash_prefix": (gate.announced_sha256 or "")[:8],
         "reviewer": review.get("verdict") or "not yet",
         "reviewer_question": review.get("question") or "",
