@@ -257,7 +257,7 @@ def test_phone_card_renders_label_and_five_stats(tmp_path):
         + "const sine = new Int16Array(640).map((_, i) => 8000 * Math.sin(2 * Math.PI * 150 * i / 16000));\n"
         + "console.log('PITCH ' + framePitch(sine) + ' ' + framePitch(new Int16Array(640)));\n"
     )
-    out = subprocess.run(["node", str(script)], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(["node", str(script)], capture_output=True, text=True, encoding="utf-8", check=True).stdout
     assert "Hedging" in out
     for cell in ("Pitch", "Loudness", "Pace", "Inflection", "Hedge words"):
         assert cell in out
