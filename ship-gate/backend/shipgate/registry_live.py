@@ -30,7 +30,8 @@ INSTALL_HOOKS = ("preinstall", "install", "postinstall", "prepare")
 RUN_HOOKS = ("preinstall", "install", "postinstall")
 # Checks whose input comes from the registry read. The rest describe the service and stay fixture data.
 LIVE_CHECK_IDS = {"1", "2", "3", "4", "6", "7", "8", "11", "e2", "e4", "e6", "e7", "e8", "e9", "e11"}
-_NAME = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$")
+# Legacy npm names keep their case (JSONStream); the registry is asked with the exact name.
+_NAME = re.compile(r"^(?:@[a-z0-9][a-z0-9._~-]*/)?[A-Za-z0-9][A-Za-z0-9._~-]*$")
 _VERSION = re.compile(r"^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$")
 
 Fetcher = Callable[[str, int], bytes]
@@ -110,7 +111,7 @@ def parse_spec(spec: str) -> tuple[str, str]:
     at = text.rfind("@")
     if at <= 0:
         raise RegistryError("name an exact version, like esbuild@0.28.2")
-    name, version = text[:at].lower(), text[at + 1 :]
+    name, version = text[:at], text[at + 1 :]
     if not _NAME.match(name) or not _VERSION.match(version):
         raise RegistryError("package name or version is not valid")
     return name, version
@@ -206,8 +207,11 @@ def _tarball_facts(data: bytes, scripts: dict, main: str = "") -> dict:
     return facts
 
 
-def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
-    """Read one exact npm version and return a preinstall body. Raises RegistryError on any failure."""
+def lookup(spec: str, *, read_at: datetime | None = None, packument: dict | None = None) -> dict:
+    """Read one exact npm version and return a preinstall body. Raises RegistryError on any failure.
+
+    packument: the one the proxy route already read for this name. It is used instead of a second read.
+    """
     name, version = parse_spec(spec)
     moment = read_at or now()
     path = quote(name, safe="@")
@@ -218,7 +222,8 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
     doc_future = pool.submit(_fetch, f"{REGISTRY}/{path}/{quote(version)}", DOC_MAX)
     pool.shutdown(wait=False)
     try:
-        packument = json.loads(_fetch(f"{REGISTRY}/{path}", PACKUMENT_MAX))
+        if packument is None:
+            packument = json.loads(_fetch(f"{REGISTRY}/{path}", PACKUMENT_MAX))
     except NotFound as exc:
         raise Unpublished(f"{name} is not on npm (removed or never published). Blocked.") from exc
     except RegistryError:

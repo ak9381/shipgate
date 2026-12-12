@@ -71,7 +71,7 @@ DEV_INSTALL_CONTEXT = {"ecosystem": "npm", "phase": "install", "diff_text": "", 
 DEV_INSTALL_SERVICE = "developer install"
 
 
-def _live_state(name: str, spec: str, context: dict | None = None) -> dict:
+def _live_state(name: str, spec: str, context: dict | None = None, packument: dict | None = None) -> dict:
     from shipgate import registry_live
 
     if context is None:
@@ -85,7 +85,7 @@ def _live_state(name: str, spec: str, context: dict | None = None) -> dict:
 
         prefetch_osv("npm", spec.rsplit("@", 1)[0], spec.rsplit("@", 1)[1])
     try:
-        body.update(registry_live.lookup(spec))
+        body.update(registry_live.lookup(spec, packument=packument))
     except Exception as exc:  # network, timeout, parse, bad spec: fail closed
         reason = str(exc) if isinstance(exc, registry_live.RegistryError) else type(exc).__name__
         body["package_name"] = spec.rsplit("@", 1)[0] if spec.rfind("@") > 0 else spec
