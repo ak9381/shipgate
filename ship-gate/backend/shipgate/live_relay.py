@@ -32,7 +32,7 @@ import logging
 import os
 import re
 import secrets
-import time
+import time  # perf_counter for turn stamps: monotonic() ticks ~15 ms on Windows
 
 from shipgate.llm import PaidCallsDisabled
 
@@ -765,7 +765,7 @@ class LiveRelay:
         self._model_task = None
         self.live = None
         self.gate_id = ""
-        self.started_at = time.monotonic()
+        self.started_at = time.perf_counter()
         self.allotted = max_seconds()
         # Loudness, pitch and pause aggregates for decision signals. Never keeps the audio.
         from shipgate.decision_signals import VoiceMeter
@@ -824,7 +824,7 @@ class LiveRelay:
             self._audit("live.refused", {"reason": "daily seconds cap", "cap_seconds": max_seconds_day()})
             return
         self.allotted = allotted
-        self.started_at = time.monotonic()
+        self.started_at = time.perf_counter()
         _STATE["started"] += 1
         _STATE["active"].add(self.session_id)
         reason = "ended"
@@ -868,11 +868,11 @@ class LiveRelay:
                 except Exception as exc:  # noqa: BLE001 - audit only
                     log.warning("interrupt not recorded: %s", type(exc).__name__)
             _STATE["active"].discard(self.session_id)
-            release_seconds(self.allotted, time.monotonic() - self.started_at)
+            release_seconds(self.allotted, time.perf_counter() - self.started_at)
             gate = self._gate()
             self._audit(
                 "live.closed",
-                {"reason": reason, "seconds": round(time.monotonic() - self.started_at, 3), "usage": dict((gate.live if gate else {}).get("usage") or {})},
+                {"reason": reason, "seconds": round(time.perf_counter() - self.started_at, 3), "usage": dict((gate.live if gate else {}).get("usage") or {})},
             )
 
     async def _pump(self) -> str:
@@ -934,7 +934,7 @@ class LiveRelay:
                 if text:
                     self.turn.user.append(text)
                     self._hear(text)
-                    self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "typed"
+                    self.turn.speech_end, self.turn.speech_end_source = time.perf_counter(), "typed"
                     self._prefetch_review()  # a typed answer is final at once
                     await self.live.send_realtime_input(text=text)
             elif kind == "end":
@@ -947,7 +947,7 @@ class LiveRelay:
             return
         self.turn.audio_in_bytes += len(pcm)
         self.meter.feed(pcm)
-        self.turn.last_audio_in = time.monotonic()
+        self.turn.last_audio_in = time.perf_counter()
         if _voiced(pcm):
             self.turn.last_voiced_in = self.turn.last_audio_in
         await self.live.send_realtime_input(audio={"data": pcm, "mime_type": IN_MIME})
@@ -981,11 +981,11 @@ class LiveRelay:
         activity = getattr(message, "voice_activity", None)
         kind = str(getattr(getattr(activity, "voice_activity_type", None), "value", getattr(activity, "voice_activity_type", "")) or "")
         if kind.endswith("ACTIVITY_END"):
-            self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "vad_end"
+            self.turn.speech_end, self.turn.speech_end_source = time.perf_counter(), "vad_end"
         signal = getattr(message, "voice_activity_detection_signal", None)
         vad = str(getattr(getattr(signal, "vad_signal_type", None), "value", getattr(signal, "vad_signal_type", "")) or "")
         if vad.endswith("EOS"):
-            self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "vad_end"
+            self.turn.speech_end, self.turn.speech_end_source = time.perf_counter(), "vad_end"
         if getattr(message, "go_away", None) is not None:
             return "go_away"
         return None
@@ -997,7 +997,7 @@ class LiveRelay:
             self.turn.user.append(text)
             self._hear(text)
             if getattr(heard, "finished", False) and self.turn.speech_end is None:
-                self.turn.speech_end, self.turn.speech_end_source = time.monotonic(), "transcript_final"
+                self.turn.speech_end, self.turn.speech_end_source = time.perf_counter(), "transcript_final"
             if getattr(heard, "finished", False):
                 self._prefetch_review()
             self._mark_success()
@@ -1005,7 +1005,7 @@ class LiveRelay:
         said = getattr(content, "output_transcription", None)
         if said is not None and getattr(said, "text", None):
             self.turn.gate.append(str(said.text))
-            self.gate_spoke_at = time.monotonic()
+            self.gate_spoke_at = time.perf_counter()
             self._mark_success()
             await self.send_json({"type": "transcript", "who": "gate", "text": str(said.text), "final": bool(getattr(said, "finished", False))})
         turn = getattr(content, "model_turn", None)
@@ -1016,7 +1016,7 @@ class LiveRelay:
                 continue
             if isinstance(data, str):
                 data = base64.b64decode(data)
-            self.gate_spoke_at = time.monotonic()
+            self.gate_spoke_at = time.perf_counter()
             self.gate_audio_at = self.gate_spoke_at
             if self.turn.first_audio_out is None:
                 self.turn.first_audio_out = self.gate_spoke_at
@@ -1059,7 +1059,7 @@ class LiveRelay:
 
     def _hear(self, text: str) -> None:
         self._alive("live_speech")
-        now = time.monotonic()
+        now = time.perf_counter()
         self.heard.append(text)
         self.heard_at.append(now)
         self.last_heard_at = now
@@ -1067,9 +1067,9 @@ class LiveRelay:
     async def _settle(self) -> None:
         """Wait until no new transcript has arrived for reason_settle_s(), at most REASON_SETTLE_CAP_S."""
         settle = reason_settle_s()
-        deadline = time.monotonic() + REASON_SETTLE_CAP_S
+        deadline = time.perf_counter() + REASON_SETTLE_CAP_S
         while True:
-            now = time.monotonic()
+            now = time.perf_counter()
             wait = (self.last_heard_at or 0.0) + settle - now
             if wait <= 0 or now >= deadline:
                 return
@@ -1120,7 +1120,7 @@ class LiveRelay:
             # since are the rest of that answer or a new one; the continuation rule decides, not this.
             return
         count = 0
-        while count < len(self.heard_at) and self.heard_at[count] <= answered_at:  # <=: Windows clock ticks ~15 ms
+        while count < len(self.heard_at) and self.heard_at[count] < answered_at:
             count += 1
         if not count:
             return
@@ -1174,7 +1174,7 @@ class LiveRelay:
         self._alive("live_tool")
         await self.live.send_tool_response(function_responses=responses)
         if "submit_reason" in names:
-            self.reason_sent_at = time.monotonic()
+            self.reason_sent_at = time.perf_counter()
             self._arm_nudge(followup, self.reason_sent_at)
         elif "say_go" in names:
             self.reason_sent_at = None
@@ -1249,7 +1249,7 @@ class LiveRelay:
         if (turn.gate or turn.audio_out_bytes) and not turn.interrupted:
             # The gate finished a spoken turn: what the person said before it is answered. A turn the person
             # cut off (barge-in) answers nothing, so their words stay.
-            self.answered_at = time.monotonic()
+            self.answered_at = time.perf_counter()
             # A finished gate turn hands the floor back: the person gets a full silence window to answer.
             self._alive("live_gate_turn")
         self.meter.mark_prompt_end()

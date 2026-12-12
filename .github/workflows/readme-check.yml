@@ -102,3 +102,10 @@ jobs:
           while IFS= read -r cmd; do echo "+ $cmd"; eval "$cmd" | tee -a "$RUNNER_TEMP/step3.out"; done < "$RUNNER_TEMP/step3.txt"
           grep -q "Passed: 51 of 51" "$RUNNER_TEMP/step3.out"
           grep -q '"ok": true' "$RUNNER_TEMP/step3.out"
+
+      - name: Stop the server
+        if: always()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM uvicorn.exe 2>/dev/null; taskkill //F //IM python.exe 2>/dev/null; taskkill //F //IM uv.exe 2>/dev/null; else pkill -f "uvicorn shipgate.main:app" || true; fi
+          exit 0
