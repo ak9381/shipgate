@@ -1448,6 +1448,9 @@ def cmd_registry(args) -> int:
         url = url or _npmrc_value("registry=")
         if api and url.rstrip("/") == f"{api}/registry/npm":
             say_line("ok", f"registry on: npm uses {api}/registry/npm/")
+        elif not api and _npmrc_block(_profile_text(path)):
+            ours = _npmrc_block(_profile_text(path)).split("\n")[1][len("registry=") :]
+            say_line("warn", f"registry on: npm uses {ours}, but the gate address is not set (SHIPGATE_API_URL or shipgate setup)")
         else:
             say_line("warn", "registry off")
         return OK
@@ -1521,6 +1524,9 @@ def proxy_install(api: str, args, spec: str) -> int:
     if problem:
         say_line("FAIL", f"fail closed: {problem}. Not installed.")
         return ERROR
+    if not pairs:
+        say_line("ok", "nothing new to download. Running npm install.")
+        return _run_npm(args, spec)
     reply = preflight(api, token, pairs)
     if reply.get("error"):
         say_line("FAIL", f"fail closed: the gate did not take the list ({reply['error']}). Not installed.")
@@ -1546,8 +1552,15 @@ def proxy_install(api: str, args, spec: str) -> int:
             say_line("block" if code == REFUSED_EXIT else "held", f"not installed: {spec or 'package-lock.json'}")
             return code
         say_line("ok", "allowed on the phone. Running npm install; the gate serves the allowed files.")
-    else:
+    elif held == 0 and reply.get("approved") == len(pairs):
         say_line("ok", f"all {len(pairs)} packages were allowed before. Running npm install.")
+    else:
+        say_line("FAIL", f"fail closed: the gate did not account for all {len(pairs)} packages. Not installed.")
+        return ERROR
+    return _run_npm(args, spec)
+
+
+def _run_npm(args, spec: str) -> int:
     try:
         return subprocess.call([args.npm, "install", *([spec] if spec else []), *args.npm_args])
     except OSError as exc:

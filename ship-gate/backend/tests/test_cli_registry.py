@@ -263,3 +263,37 @@ def test_preflight_error_fails_closed(cli, tmp_home, fake_api, monkeypatch):
 def test_bare_install_without_registry_still_needs_a_pinned_version(cli, tmp_home, capsys):
     assert cli.main(["install"]) == 1
     assert "pin an exact version" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("reply", [{}, {"gate_id": "", "held": 0, "blocked": [], "approved": 2}, {"held": 1, "approved": 3}])
+def test_no_gate_reply_must_cover_every_pair_or_fail_closed(cli, tmp_home, fake_api, reply, capsys):
+    _fake, ran = fake_api(reply)
+    assert cli.main(["install", "demo-clean@1.0.0", "--wait", "5"]) == 1
+    assert ran == []
+    assert "fail closed" in capsys.readouterr().out
+
+
+def test_every_pair_approved_runs_npm_without_a_gate(cli, tmp_home, fake_api):
+    _fake, ran = fake_api({"gate_id": "", "held": 0, "blocked": [], "approved": 3})
+    assert cli.main(["install", "demo-clean@1.0.0", "--wait", "5"]) == 0
+    assert ran == [["npm", "install", "demo-clean@1.0.0"]]
+
+
+def test_nothing_to_add_skips_the_preflight(cli, tmp_home, fake_api, monkeypatch):
+    fake, ran = fake_api({})
+    monkeypatch.setattr(cli, "dry_run_packages", lambda npm, spec, npm_args: ([], ""))
+    assert cli.main(["install", "demo-clean@1.0.0", "--wait", "5"]) == 0
+    assert fake.posts == []
+    assert ran == [["npm", "install", "demo-clean@1.0.0"]]
+
+
+def test_status_with_the_block_but_no_gate_address_says_so(cli, tmp_home, monkeypatch, capsys):
+    _team(monkeypatch)
+    cli.main(["registry", "on", "--yes"])
+    capsys.readouterr()
+    monkeypatch.delenv("SHIPGATE_API_URL")
+    assert cli.main(["registry", "status"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"warn  registry on: npm uses {API}/registry/npm/")
+    assert "gate address is not set" in out
+    assert "sgr1." not in out
