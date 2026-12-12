@@ -35,7 +35,7 @@ const el = {
   signalsNote: $("signalsNote"),
   sbFeed: $("sbFeed"), sbWho: $("sbWho"), sbTag: $("sbTag"),
   scrim: $("scrim"), sheet: $("sheet"), sigList: $("sigList"), sheetClose: $("sheetClose"),
-  tx: $("tx"), txToggle: $("txToggle"), txList: $("txList"), txCount: $("txCount"),
+  vcard: $("vcard"), tx: $("tx"), txToggle: $("txToggle"), txList: $("txList"), txCount: $("txCount"),
   summary: $("summary"), sumTag: $("sumTag"), sumLine: $("sumLine"), sumKv: $("sumKv"),
   sayGo: $("sayGo"), sgTop: $("sgTop"), sgGo: $("sgGo"), sgBind: $("sgBind"),
 };
@@ -1023,6 +1023,166 @@ function setSub(text) {
   el.sub.textContent = text || "";
 }
 
+/* ---------- voice check card ---------- */
+// Pure helpers (tests run this block in node). Measure on the phone, decide on the server: the phone sends
+// numbers only, and the server names the certainty (shipgate/voice_check.py). No audio leaves for this.
+const VC_VOICED_DB = -45;
+const VC_PAUSE_MS = 300;
+const VC_END_MS = 600;
+const VC_MAX_POINTS = 300;
+
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// Autocorrelation pitch on one frame of 16 kHz PCM16, halved to 8 kHz. 70 to 400 Hz, null when not periodic.
+function framePitch(pcm) {
+  const n = pcm.length >> 1;
+  if (n < 160) return null;
+  const x = new Float32Array(n);
+  let mean = 0;
+  for (let i = 0; i < n; i++) { x[i] = (pcm[2 * i] + pcm[2 * i + 1]) / 65536; mean += x[i]; }
+  mean /= n;
+  let r0 = 0;
+  for (let i = 0; i < n; i++) { x[i] -= mean; r0 += x[i] * x[i]; }
+  if (r0 <= 0) return null;
+  const hi = Math.min(114, n - 2);
+  const rs = new Float32Array(hi + 2);
+  let top = -Infinity;
+  for (let lag = 19; lag <= hi + 1; lag++) {
+    let r = 0;
+    for (let i = 0; i < n - lag; i++) r += x[i] * x[i + lag];
+    rs[lag] = r / ((n - lag) / n);
+    if (lag >= 20 && lag <= hi) top = Math.max(top, rs[lag]);
+  }
+  if (top / r0 < 0.5) return null;
+  // The first peak near the top, not the top itself: whole multiples of the period score about as high.
+  for (let lag = 20; lag <= hi; lag++) {
+    if (rs[lag] >= 0.9 * top && rs[lag] >= rs[lag - 1] && rs[lag] >= rs[lag + 1]) return 8000 / lag;
+  }
+  return null;
+}
+
+function frameDb(pcm) {
+  let sq = 0;
+  for (let i = 0; i < pcm.length; i++) { const s = pcm[i] / 32768; sq += s * s; }
+  return Math.max(-100, 20 * Math.log10(Math.sqrt(sq / Math.max(1, pcm.length)) || 1e-5));
+}
+
+// frames: [{t ms, db, hz|null}] for one answer. Returns the delivery object, or null when too little was voiced.
+function measureDelivery(frames, frameMs) {
+  const voiced = frames.filter((f) => f.db > VC_VOICED_DB);
+  if (voiced.length < 3) return null;
+  const t0 = voiced[0].t;
+  const t1 = voiced[voiced.length - 1].t + frameMs;
+  let pause = 0;
+  for (let i = 1; i < voiced.length; i++) {
+    const gap = voiced[i].t - voiced[i - 1].t - frameMs;
+    if (gap >= VC_PAUSE_MS) pause += gap;
+  }
+  const pitched = voiced.filter((f) => f.hz);
+  const hz = pitched.map((f) => f.hz).sort((a, b) => a - b);
+  const median = hz.length ? hz[hz.length >> 1] : null;
+  const loud = voiced.reduce((a, f) => a + f.db, 0) / voiced.length;
+  // Inflection: least-squares slope of pitch in semitones over the last 600 ms of voiced, pitched audio.
+  let slope = null;
+  if (pitched.length) {
+    const end = pitched[pitched.length - 1].t;
+    const tail = pitched.filter((f) => f.t >= end - VC_END_MS);
+    if (tail.length >= 4) {
+      const xs = tail.map((f) => f.t / 1000), ys = tail.map((f) => 12 * Math.log2(f.hz / 100));
+      const mx = xs.reduce((a, b) => a + b, 0) / xs.length, my = ys.reduce((a, b) => a + b, 0) / ys.length;
+      let num = 0, den = 0;
+      xs.forEach((xv, i) => { num += (xv - mx) * (ys[i] - my); den += (xv - mx) ** 2; });
+      slope = den > 0 ? num / den : null;
+    }
+  }
+  const span = frames.filter((f) => f.t >= t0 && f.t < t1);
+  const step = Math.max(1, Math.ceil(span.length / VC_MAX_POINTS));
+  const series = span.filter((_, i) => i % step === 0).map((f) => [Math.round(f.t - t0), Math.round(f.db * 10) / 10, f.hz ? Math.round(f.hz) : null]);
+  return {
+    speech_ms: Math.round(t1 - t0),
+    pause_ms: Math.round(pause),
+    median_pitch_hz: median === null ? null : Math.round(median),
+    mean_dbfs: Math.round(loud * 10) / 10,
+    end_slope_st_s: slope === null ? null : Math.round(slope * 100) / 100,
+    series,
+  };
+}
+
+const vcMmss = (ms) => { const s = Math.round(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+const vcWord = (p) => String(p || "").split(" ").map((w) => (w === "i" ? "I" : w)).join(" ");
+
+function vcFace(label) {
+  const mouth = label === "Confident" ? "M8.5 14.5q3.5 3 7 0" : label === "Unsure" || label === "Hedging" ? "M8.5 15.5q1.75-1.5 3.5 0t3.5 0" : "M8.5 15h7";
+  return `<svg class="vc-face" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9.5v1M15 9.5v1"/><path d="${mouth}"/></svg>`;
+}
+
+function vcWave(check) {
+  const pts = Array.isArray(check.series) ? check.series : [];
+  if (!pts.length) return "";
+  const W = 320, H = 96, top = 6, base = 80;
+  const dur = Math.max(1000, (check.stats && check.stats.speech_s ? check.stats.speech_s * 1000 : pts[pts.length - 1][0]));
+  const x = (t) => (Math.min(dur, t) / dur) * W;
+  const bw = Math.max(1, (W / pts.length) * 0.6);
+  const bars = pts.map(([t, db]) => {
+    const h = Math.max(1, Math.min(1, (db + 60) / 60) * (base - top));
+    return `<rect x="${x(t).toFixed(1)}" y="${((top + base) / 2 - h / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="0.5"/>`;
+  }).join("");
+  const hz = pts.map((p) => p[2]).filter(Boolean);
+  let line = "";
+  if (hz.length) {
+    const lo = Math.min(...hz) * 0.9, hi = Math.max(...hz) * 1.1;
+    const y = (v) => base - ((Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo) || 1)) * (base - top);
+    let d = "", gap = true;
+    pts.forEach(([t, , v]) => {
+      if (!v) { gap = true; return; }
+      d += `${gap ? "M" : "L"}${x(t).toFixed(1)} ${y(v).toFixed(1)}`;
+      gap = false;
+    });
+    line = `<path class="vc-pitch" d="${d}"/>`;
+  }
+  const marks = (check.marks || []).map((m) => `<g class="vc-mark"><path d="M${x(m.at_ms).toFixed(1)} ${top}V${base}"/><text x="${Math.min(W - 2, x(m.at_ms) + 3).toFixed(1)}" y="${top + 9}">${esc(vcWord(m.word))}</text></g>`).join("");
+  let ticks = "";
+  for (let t = 0; t <= dur; t += 2000) ticks += `<text x="${Math.min(W - 26, x(t)).toFixed(1)}" y="${H - 2}">${vcMmss(t)}</text>`;
+  return `<svg class="vc-wave" viewBox="0 0 ${W} ${H}" role="img" aria-label="Pitch and volume over the answer"><g class="vc-bars">${bars}</g>${line}${marks}<g class="vc-axis">${ticks}</g></svg>`;
+}
+
+// asker: "Gemini" only when Gemini Live carried the call; otherwise "the gate". Never call the stub Gemini.
+function voiceCardHtml(check, asker = "the gate") {
+  if (!check || !check.label) return "";
+  const s = check.stats || {};
+  const nm = "not measured";
+  const hedgeCell = s.hedge_count ? `${s.hedge_count} · ${vcWord(s.hedges[0])}` : s.hedge_count === 0 ? "0" : nm;
+  const cells = [
+    ["Pitch", s.pitch_hz != null ? `${s.pitch_hz} Hz` : nm],
+    ["Loudness", s.loudness_dbfs != null ? `${s.loudness_dbfs} dBFS` : nm],
+    ["Pace", s.pace_wpm != null ? `${s.pace_wpm} wpm` : nm],
+    ["Inflection", s.inflection || nm],
+    ["Hedge words", hedgeCell],
+  ];
+  const tone = check.tone ? `<p class="vc-tone">Tone: ${esc(check.tone)} (${esc(check.tone_note || "estimated from pitch, loudness and pace")})</p>` : "";
+  const asked = check.outcome === "asked"
+    ? `<div class="vc-asked"><p><b>Why ${esc(asker)} asked again:</b> ${(check.triggers || []).map(esc).join(" · ")}</p><p class="vc-q">${esc(check.question || "")}</p></div>`
+    : "";
+  const legend = check.series && check.series.length ? `<p class="vc-legend"><span class="vc-sw vc-sw-p"></span>Pitch<span class="vc-sw vc-sw-v"></span>Volume</p>` : "";
+  return `<div class="vc-top" data-label="${esc(check.label)}">${vcFace(check.label)}<div><p class="vc-k">Answer certainty</p><p class="vc-label">${esc(check.label)}</p>${tone}</div></div>`
+    + `<p class="vc-why">${esc(check.why || "")}</p>${vcWave(check)}${legend}${asked}`
+    + `<dl class="vc-stats">${cells.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+}
+/* ---------- end voice check card ---------- */
+
+
+// The card for the latest answer, under the transcript. Drawn from the gate's reviewer object.
+function renderVoiceCard() {
+  const rv = state.gate && state.gate.reviewer;
+  const check = rv && rv.voice_check;
+  const asker = state.mode === "live" && live.model ? "Gemini" : "the gate";
+  const key = check ? JSON.stringify(check) + asker : "";
+  el.vcard.hidden = !check;
+  if (el.vcard.dataset.key === key) return;
+  el.vcard.dataset.key = key;
+  el.vcard.innerHTML = check ? voiceCardHtml(check, asker) : "";
+}
+
 /* ---------- transcript and decision summary ---------- */
 
 // Lines this phone authored or heard on this call, newest last. Mirrored only while a call is on, so the
@@ -1515,6 +1675,7 @@ function packageFacts(g) {
 
 function renderHeader() {
   const g = state.gate;
+  renderVoiceCard();
   const { name, version } = packageFacts(g);
   const label = g ? (g.repo || name || g.kind || "Release") : "";
   el.service.textContent = g ? (String(g.team || "").startsWith("trial-") ? `${label} · Trial · repo not verified` : label) : state.notFound ? "Release not found" : "Nothing waiting";
@@ -2865,9 +3026,35 @@ function openLiveSocket(sid) {
   };
 }
 
+// Voice check capture: the person's current answer, from the Live mic frames already flowing (no second mic).
+// A new answer starts at the first voiced frame after the gate spoke; frames while the gate plays are skipped.
+const vcap = { frames: [], fresh: true };
+const VC_FRAME_MS = (LIVE_FRAME / LIVE_IN_RATE) * 1000;
+
+function vcFeed(buf) {
+  if (live.sources.size > 0) { vcap.fresh = true; return; }
+  const pcm = new Int16Array(buf);
+  const db = frameDb(pcm);
+  const voiced = db > VC_VOICED_DB;
+  if (voiced && vcap.fresh) { vcap.frames = []; vcap.fresh = false; }
+  if ((!vcap.frames.length && !voiced) || vcap.frames.length >= 3000) return;
+  vcap.frames.push({ t: vcap.frames.length * VC_FRAME_MS, db, hz: voiced ? framePitch(pcm) : null });
+}
+
+// Sent when the relay starts submit_reason: numbers only, or null when nothing was measured.
+function sendDelivery() {
+  const delivery = vcap.frames.length ? measureDelivery(vcap.frames, VC_FRAME_MS) : null;
+  vcap.frames = [];
+  vcap.fresh = true;
+  if (live.ws && live.ws.readyState === WebSocket.OPEN) {
+    try { live.ws.send(JSON.stringify({ type: "delivery", delivery })); } catch { /* close handler falls back */ }
+  }
+}
+
 function onMicFrame(data) {
   if (!data) return;
   live.inLevel = Math.min(1, (data.level || 0) * 5);
+  if (data.pcm) { try { vcFeed(data.pcm); } catch { /* the check says not measured */ } }
   const ws = live.ws;
   if (ws && live.ready && ws.readyState === WebSocket.OPEN && data.pcm) {
     try { ws.send(data.pcm); } catch { /* close handler falls back */ }
@@ -2881,6 +3068,7 @@ function onLiveMessage(m) {
       live.ready = true;
       live.model = String(m.model || "unknown model");
       live.outRate = Number(m.out_rate) || 24000;
+      sendDelivery(); // tells the relay this phone measures delivery
       renderVoiceMode();
       setPhase("listening");
       break;
@@ -2894,7 +3082,7 @@ function onLiveMessage(m) {
       break;
     case "tool_started":
       // The reviewer is working (about 2 s). Say so now instead of leaving the line silent.
-      if (m.name === "submit_reason") { toast("Checking your reason with the reviewer…"); state.tx.checking = true; renderTx(); }
+      if (m.name === "submit_reason") { sendDelivery(); toast("Checking your reason with the reviewer…"); state.tx.checking = true; renderTx(); }
       break;
     case "tool":
       onLiveTool(m);
@@ -3125,6 +3313,8 @@ function liveSendText(text) {
   live.muteGate = false;
   live.youFinal = text;
   live.youInterim = "";
+  vcap.frames = [];
+  vcap.fresh = true;
   setYou(text, "", "typed");
   try { live.ws.send(JSON.stringify({ type: "text", text })); } catch { /* close handler falls back */ }
 }

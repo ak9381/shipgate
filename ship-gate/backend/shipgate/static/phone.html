@@ -110,6 +110,7 @@
         </button>
         <ol class="tx-list" id="txList" aria-live="polite"></ol>
       </section>
+      <section class="vcard glass" id="vcard" hidden aria-label="Voice check" aria-live="polite"></section>
       <section class="sum glass" id="summary" hidden aria-label="Decision summary">
         <p class="sum-tag" id="sumTag"></p>
         <p class="sum-line" id="sumLine"></p>
@@ -136,7 +137,7 @@
         <button type="button" class="skip" id="rbSkip" hidden>Skip. The server checks the hash anyway.</button>
         <span class="floor-r" id="countdown"></span>
       </div>
-      <p class="fine" id="signalsNote" hidden>Your team sees how you answered: timing, pauses, wording. Never who you are or how you feel.</p>
+      <p class="fine" id="signalsNote" hidden>Your team sees how you answered: tone, pitch, pace, pauses and wording. Never who you are.</p>
       <form class="typed" id="typed" hidden>
         <label class="sr-only" for="typedInput">Typed reply</label>
         <input id="typedInput" name="typed" autocomplete="off" placeholder="Type your answer">
@@ -162,7 +163,7 @@
       <span class="grab" aria-hidden="true"></span>
       <h2 id="sheetTitle">Signals</h2>
       <dl class="sig" id="sigList"></dl>
-      <p class="sheet-note">Your team sees how you answered: timing, pauses, wording. Never who you are or how you feel. A fixed rule turns them into a certainty reading. It is not a verdict.</p>
+      <p class="sheet-note">Your team sees how you answered: tone, pitch, pace, pauses and wording. Never who you are. A fixed rule turns them into a certainty reading. It is not a verdict.</p>
       <button type="button" class="pill tonal" id="sheetClose">Close</button>
     </section>
   </div>
