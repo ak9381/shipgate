@@ -275,6 +275,13 @@ class FirestoreState:
             self._payloads.clear()
             self._cv.notify_all()
 
+    def drop_pending_events(self) -> None:
+        """Forget queued event writes. Used on a resync: they belong to a chain that was not saved."""
+        with self._cv:
+            for item in [item for item in self._dirty if item[0] == "event"]:
+                self._dirty.pop(item, None)
+                self._payloads.pop(item, None)
+
     def counts(self) -> dict:
         with self._cv:
             return {
@@ -304,7 +311,7 @@ class FirestoreState:
                     with self._cv:
                         self.written += 1
                 except ChainConflict as exc:
-                    # Never overwrite a saved event. Retrying cannot help, so stop this instance's appends.
+                    # Never overwrite a saved event. Retrying cannot help; the store resyncs on its next append.
                     log.error("audit event %s not saved: %s", item[1], exc)
                     with self._cv:
                         self.failed += 1

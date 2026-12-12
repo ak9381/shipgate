@@ -227,20 +227,30 @@ def test_a_stale_tip_takes_in_the_saved_events_before_it_appends(fake, monkeypat
         new.persist.stop()
 
 
-def test_a_chain_that_forked_refuses_to_append_and_writes_nothing(fake, monkeypatch, tmp_path):
+def test_a_fork_refuses_that_action_then_resyncs_and_goes_on(fake, monkeypatch, tmp_path):
     old, new = _two_instances(fake, monkeypatch, tmp_path)
     try:
         # The new instance holds an event the saved chain never got (its write was lost).
         writer, new.persist = new.persist, None
-        new.append_event("g_new", "lost", {}, "2026-12-12T01:00:00Z")
+        lost = new.append_event("g_new", "lost", {}, "2026-12-12T01:00:00Z")
         new.persist = writer
         old.append_event("g_old", "old.step", {"n": 0}, "2026-12-12T01:00:01Z")
-        saved = dict(fake.data["test_events"])
+        saved = {key: dict(body) for key, body in fake.data["test_events"].items()}
         with pytest.raises(state_store.ChainConflict):
-            new.append_event("g_new", "new.step", {}, "2026-12-12T01:00:02Z")
-        assert fake.data["test_events"] == saved
-        assert new.chain_report()["ok"] is False
+            new.append_event("g_new", "new.step", {"n": 0}, "2026-12-12T01:00:02Z")
+        # No saved event was changed; the instance now follows the saved chain plus a resync record.
+        assert all(fake.data["test_events"][key] == body for key, body in saved.items())
+        resync = new.events[-1]
+        assert resync["kind"] == "chain.resync"
+        assert resync["payload"]["lost_count"] == 1 and resync["payload"]["lost_hashes"] == [lost["hash"]]
+        assert [row["hash"] for row in new.events[:-1]] == [row["hash"] for row in old.events]
+        assert "new.step" not in [row["kind"] for row in new.events]
+        after = new.append_event("g_new", "new.step", {"n": 1}, "2026-12-12T01:00:03Z")
+        assert after["prev_hash"] == resync["hash"]
+        assert new.chain_report()["ok"] is True
     finally:
         old.persist.stop()
         new.persist.stop()
-    assert _reload_report(monkeypatch, tmp_path)["ok"] is True
+    report = _reload_report(monkeypatch, tmp_path)
+    assert report["ok"] is True
+    assert [row["kind"] for row in report["events"]][-3:] == ["old.step", "chain.resync", "new.step"]
