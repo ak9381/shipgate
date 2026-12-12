@@ -703,6 +703,7 @@ function phoneView() {
   if (state.notFound) return { step: 0, h: "This release was not found.", now: "Nothing ships from this page.", next: "Open the link from the console again." };
   if (!g || p === "idle") return { step: 0, h: "Nothing is waiting.", now: "Nothing to do.", next: "It rings when one is held." };
   if (state.session && alertLive(state.gate, state.session) && !ENDED.includes(p)) {
+    if (state.session.alert_reason === "install_recheck") return { step: 0, h: "A new problem in an install.", now: "Say roll it back.", next: "Silence rolls it back." };
     return { step: 0, h: "Errors jumped.", now: "Say go to keep it.", next: "Silence rolls it back." };
   }
   if (asking() && !ENDED.includes(p)) {
@@ -3373,14 +3374,17 @@ function onAskWhy(m) {
 function alertLive(g, sess) {
   const se = sess || (g && g.session) || {};
   const status = g ? g.status : (state.gate && state.gate.status);
-  return se.alert_reason === "health_spike" && se.state !== "closed" && (!status || status === "rolling_out");
+  if (se.state === "closed") return false;
+  // An install re-check calls again about an allowed install: silence rolls it back, like a rollout alert.
+  if (se.alert_reason === "install_recheck") return !status || status === "installed";
+  return se.alert_reason === "health_spike" && (!status || status === "rolling_out");
 }
 
 /* ---------- gate polling ---------- */
 
 // A stop, pause or rollout alert is newer news than an older held gate, so it goes first.
 const urgent = (g) => (g.session && (g.session.state === "asking_why" || alertLive(g)) ? 1 : 0);
-const SETTLED_STATUS = new Set(["rejected", "rolling_out", "clear", "blocked", "rolled_back", "stopped", "paused"]);
+const SETTLED_STATUS = new Set(["rejected", "rolling_out", "clear", "installed", "blocked", "rolled_back", "stopped", "paused"]);
 
 // Held because the person said hold, not because a check or the model held it. The engine keeps that session
 // open so a later go continues, but it must not ring again. A fresh gate held because the model failed has no
@@ -3451,7 +3455,7 @@ function syncFinal() {
     flapFromGate();
     if (changed && said && now && said !== now) showReceipt("changed", { said, now });
     setGateLine(copy(changed ? "changed" : "refused"));
-  } else if (st === "rolling_out" || st === "clear") {
+  } else if (st === "rolling_out" || st === "clear" || st === "installed") {
     setPhase("done");
     flapFromGate();
     const pct = rollPct();

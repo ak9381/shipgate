@@ -3,6 +3,7 @@
 
   shipgate release --service <name> --artefact <file|sha256:digest> [--wait 600]
   shipgate install <package@version> [--wait 300]
+  shipgate recheck [--wait 300]       (ask OSV again about earlier installs; also runs at each install)
   shipgate status <gate-id>
   shipgate warm
   shipgate ping --repo owner/name    (the CI connection test: one signed hello; 0 heard, 1 fail closed)
@@ -659,6 +660,159 @@ def dry_run_packages(npm: str, spec: str, npm_args: list[str]) -> tuple[list[dic
     return added, ""
 
 
+# ---------------------------------------------------------------- install snapshot, re-check and restore
+
+SNAP_ROOT = ".shipgate"
+SNAP_FILES = ("package.json", "package-lock.json")
+RESTORED_MARK = ".restored"
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def lock_pairs(raw: bytes) -> list[dict]:
+    """[{name, version}] from an npm 7+ package-lock.json ("packages" map). Links and the root are skipped."""
+    packages = json.loads(raw).get("packages") or {}
+    out = []
+    for key, entry in packages.items():
+        if "node_modules/" not in key or not isinstance(entry, dict) or entry.get("link") or not entry.get("version"):
+            continue
+        out.append({"name": key.rsplit("node_modules/", 1)[1], "version": str(entry["version"])})
+    return out
+
+
+def take_snapshot(gate_id: str) -> tuple[Path | None, dict]:
+    """Copy package.json and package-lock.json to .shipgate/pre-<gate_id>/ before npm runs. (dir, {file: sha256})."""
+    here = Path.cwd()
+    if not all((here / name).is_file() for name in SNAP_FILES):
+        say("no package.json and package-lock.json here: no snapshot, so Ship Gate cannot roll this install back.")
+        return None, {}
+    snap = here / SNAP_ROOT / f"pre-{gate_id}"
+    try:
+        snap.mkdir(parents=True, exist_ok=False)
+        hashes = {}
+        for name in SNAP_FILES:
+            data = (here / name).read_bytes()
+            (snap / name).write_bytes(data)
+            hashes[name] = hashlib.sha256(data).hexdigest()
+    except OSError as exc:
+        say(f"could not snapshot the project ({type(exc).__name__}): Ship Gate cannot roll this install back.")
+        return None, {}
+    return snap, hashes
+
+
+def report_installed(api: str, gate_id: str, hashes: dict) -> None:
+    """Tell the gate what npm installed, so a later re-check can call the phone and a rollback can check the snapshot."""
+    try:
+        raw = (Path.cwd() / "package-lock.json").read_bytes()
+        pairs = lock_pairs(raw)
+    except (OSError, ValueError, AttributeError) as exc:
+        say(f"could not read package-lock.json after the install ({type(exc).__name__}): re-check is off for it.")
+        return
+    body = {"lockfile_sha256": hashlib.sha256(raw).hexdigest(), "packages": pairs, "snapshot": hashes}
+    status, reply = call("POST", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}/install/installed", json.dumps(body).encode(), timeout=60)
+    if status != 200:
+        say(f"the gate did not record the install (HTTP {status}): re-check is off for it. The snapshot is kept.")
+
+
+def restore_snapshot(snap: Path, gate: dict, npm: str) -> int:
+    """Put back the snapshot the gate recorded, then npm ci. Holds and restores nothing unless every hash matches."""
+    installed = gate.get("installed") or {}
+    want = installed.get("snapshot") or {}
+    here = Path.cwd()
+    problem = ""
+    for name in SNAP_FILES:
+        if not (snap / name).is_file():
+            problem = f"the snapshot of {name} is missing"
+        elif not want.get(name) or sha256_file(snap / name) != want.get(name):
+            problem = f"the snapshot of {name} does not match the hash the gate recorded"
+        if problem:
+            break
+    if not problem:
+        lock = here / "package-lock.json"
+        if not lock.is_file() or sha256_file(lock) != installed.get("lockfile_sha256"):
+            problem = "package-lock.json changed since the install, and restoring would lose that change"
+    if problem:
+        say(f"held: {problem}. Nothing was restored. Snapshot folder: {snap}")
+        return REFUSED_EXIT
+    try:
+        # Keep what is replaced, next to the snapshot. Exclusive create: never overwrite an earlier copy.
+        for name in SNAP_FILES:
+            if (here / name).is_file():
+                with open(snap / f"replaced-{name}", "xb") as handle:
+                    handle.write((here / name).read_bytes())
+        for name in SNAP_FILES:
+            (here / name).write_bytes((snap / name).read_bytes())
+        (snap / RESTORED_MARK).write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "\n", encoding="utf-8")
+    except OSError as exc:
+        say(f"held: could not restore ({type(exc).__name__}). Check {snap} by hand.")
+        return ERROR
+    say("restored package.json and package-lock.json from before the install. Running npm ci.")
+    try:
+        code = subprocess.call([npm, "ci"])
+    except OSError as exc:
+        say(f"could not run {npm} ci ({type(exc).__name__}). Run it by hand.")
+        return ERROR
+    if code != 0:
+        say(f"npm ci failed (exit {code}). The files are restored; run npm ci again.")
+    return code
+
+
+def wait_rollback(api: str, gate_id: str, snap: Path, wait_s: float, poll_s: float, npm: str) -> int:
+    """After a re-check call: restore on rolled back. Anything else keeps the install and says so."""
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        status, gate = call("GET", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}")
+        if status == 200 and gate.get("status") == "rolled_back":
+            return restore_snapshot(snap, gate, npm)
+        if status == 200 and gate.get("status") != "installed":
+            say(f"gate {gate.get('status')}: nothing restored.")
+            return REFUSED_EXIT
+        time.sleep(poll_s)
+    say(f"still waiting on the phone after {wait_s:g} s. Run shipgate recheck again.")
+    return TIMEOUT_EXIT
+
+
+def recheck_installs(api: str, wait_s: float, poll_s: float, npm: str) -> int:
+    """Ask the gate to re-check each install snapshotted here. 0 when nothing needs attention."""
+    root = Path.cwd() / SNAP_ROOT
+    code = OK
+    for snap in sorted(root.glob("pre-*")) if root.is_dir() else []:
+        if not snap.is_dir() or (snap / RESTORED_MARK).exists():
+            continue
+        gate_id = snap.name[len("pre-") :]
+        status, result = call("POST", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}/install/recheck", b"", timeout=60)
+        if status == 404:
+            say(f"re-check {gate_id}: the gate is gone (state is in memory); not re-checked.")
+            continue
+        if status != 200:
+            say(f"re-check {gate_id}: {result.get('detail') or f'HTTP {status}'}. Not re-checked.")
+            code = code or ERROR
+            continue
+        if result.get("alerted"):
+            phone, _console = links(api, gate_id)
+            say(f"re-check {gate_id}: OSV lists a new problem. The phone is asking to roll it back; silence rolls it back.")
+            say("phone  ", phone)
+            done = wait_rollback(api, gate_id, snap, wait_s, poll_s, npm)
+            code = code or done
+        elif result.get("status") == "rolled_back":
+            _status, gate = call("GET", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}")
+            done = restore_snapshot(snap, gate, npm)
+            code = code or done
+    return code
+
+
+def cmd_recheck(args) -> int:
+    api, problem = _api(args)
+    if problem:
+        say(f"fail closed: {problem}")
+        return ERROR
+    if not _healthy(api):
+        return ERROR
+    return recheck_installs(api, args.wait, args.poll, args.npm)
+
+
 def cmd_install(args) -> int:
     api, problem = _api(args)
     if problem:
@@ -672,6 +826,9 @@ def cmd_install(args) -> int:
         _warm_in_background(api)
     if not _healthy(api):
         return ERROR
+    if recheck_installs(api, args.wait, args.poll, args.npm) != OK:
+        say(f"an earlier install needs attention first. Not installed: {name}@{version}")
+        return REFUSED_EXIT
     dependencies, problem = dry_run_packages(args.npm, f"{name}@{version}", args.npm_args)
     if problem:
         say(f"fail closed: {problem}. Not installed.")
@@ -741,11 +898,15 @@ def cmd_install(args) -> int:
         return REFUSED_EXIT
     say(f"allowed on the phone: {name}@{version}. Running npm install.")
     say("Install scripts will now run.")
+    snap, hashes = take_snapshot(gate_id)
     try:
-        return subprocess.call([args.npm, "install", f"{name}@{version}", *args.npm_args])
+        code = subprocess.call([args.npm, "install", f"{name}@{version}", *args.npm_args])
     except OSError as exc:
         say(f"fail closed: could not run {args.npm} ({type(exc).__name__})")
         return ERROR
+    if code == 0 and snap is not None:
+        report_installed(api, gate_id, hashes)
+    return code
 
 
 def cmd_status(args) -> int:
@@ -851,6 +1012,12 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--facts", default="", help="JSON file of package facts to send (optional)")
     install.add_argument("--no-warm", action="store_true", help="skip the prewarm ping")
     install.set_defaults(func=cmd_install)
+
+    recheck = sub.add_parser("recheck", help="ask OSV again about installs made here; roll back on the phone's word or silence")
+    recheck.add_argument("--wait", type=float, default=300, help="seconds to wait for the phone (default 300)")
+    recheck.add_argument("--poll", type=float, default=1.0, help=argparse.SUPPRESS)
+    recheck.add_argument("--npm", default="npm", help="npm binary for npm ci after a rollback (default npm)")
+    recheck.set_defaults(func=cmd_recheck)
 
     status = sub.add_parser("status", help="show one gate")
     status.add_argument("gate_id")

@@ -255,6 +255,17 @@ ALERT_KICKOFF = (
 )
 
 
+INSTALL_ALERT_KICKOFF = (
+    "Ship Gate called the person again about an install they allowed earlier. OSV now lists a problem in it. "
+    "The finding is below as fenced gate data. Say its line in plain words, then stop and listen. Never allow or "
+    "keep the install on this call. If they say roll it back, call rollback. If they say hold or wait, call hold."
+)
+
+
+def _install_alert_call(gate, session) -> bool:
+    return gate.status == "installed" and getattr(session, "alert_reason", "") == "install_recheck"
+
+
 def _alert_call(gate, session) -> bool:
     return gate.status == "rolling_out" and getattr(session, "alert_reason", "") == "health_spike"
 
@@ -302,6 +313,10 @@ def kickoff_text(gate, session, nonce: str) -> str:
     """
     if gate is None or session is None:
         return KICKOFF.replace(" The hold reasons are below as fenced gate data.", " Call get_hold_reasons first.")
+    if _install_alert_call(gate, session):
+        # Package names are untrusted: the spoken line goes inside the fence, never in the instruction.
+        data = {"line": session.prompt, "findings": (gate.installed or {}).get("alert") or []}
+        return INSTALL_ALERT_KICKOFF + "\n" + json.dumps(fenced(data, nonce), ensure_ascii=False)
     if _alert_call(gate, session):
         return ALERT_KICKOFF + "\n" + json.dumps(fenced(_rollout_state(gate), nonce), ensure_ascii=False)
     if _rollout_call(gate, session):

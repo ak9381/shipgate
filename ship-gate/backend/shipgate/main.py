@@ -373,6 +373,42 @@ def preinstall(body: dict = Body(...)) -> dict:
     return engine.run_preinstall(body)
 
 
+SHA256_HEX = r"^[0-9a-f]{64}$"
+
+
+class InstalledPackage(BaseModel):
+    name: str = Field(min_length=1, max_length=214)
+    version: str = Field(min_length=1, max_length=64)
+
+
+class InstalledIn(BaseModel):
+    lockfile_sha256: str = Field(pattern=SHA256_HEX)
+    # shortcut: one OSV querybatch holds 1000 queries, so a bigger lockfile is refused; chunk it if real projects hit this.
+    packages: list[InstalledPackage] = Field(max_length=1000)
+    snapshot: dict[str, str]
+
+
+def _gate_result(result: dict) -> dict:
+    if result.get("ok"):
+        return result
+    raise HTTPException(status_code=result.get("status_code", 409), detail=result.get("reason", "fail closed"))
+
+
+@app.post("/api/v1/gates/{gate_id}/install/installed")
+def install_installed(gate_id: str, body: InstalledIn) -> dict:
+    """The CLI ran npm after an allow: the new lockfile hash, its packages and the pre-install snapshot hashes."""
+    if set(body.snapshot) != {"package.json", "package-lock.json"} or not all(re.fullmatch(SHA256_HEX, v) for v in body.snapshot.values()):
+        raise HTTPException(status_code=400, detail="fail closed: snapshot needs package.json and package-lock.json sha256")
+    pairs = list(dict.fromkeys((p.name, p.version) for p in body.packages))
+    return _gate_result(engine.mark_installed(gate_id, body.lockfile_sha256, pairs, body.snapshot))
+
+
+@app.post("/api/v1/gates/{gate_id}/install/recheck")
+def install_recheck(gate_id: str) -> dict:
+    """Ask OSV again about an allowed install. A new malicious or critical listing calls the phone."""
+    return _gate_result(engine.install_recheck(gate_id))
+
+
 @app.post("/api/v1/install/check")
 def install_check(body: InstallIn) -> JSONResponse:
     try:

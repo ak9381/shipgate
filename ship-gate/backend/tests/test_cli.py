@@ -24,7 +24,9 @@ def _load(path: Path, name: str):
 
 
 @pytest.fixture()
-def cli(monkeypatch):
+def cli(monkeypatch, tmp_path):
+    # install snapshots and re-checks read the working folder; keep them out of the repo.
+    monkeypatch.chdir(tmp_path)
     module = _load(ROOT / "cli" / "shipgate.py", "shipgate_cli_under_test")
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)
     monkeypatch.setattr(module, "_warm_in_background", lambda api: None)
