@@ -48,3 +48,18 @@ def _no_real_osv():
     advisories.httpx.post = refuse
     yield
     advisories.httpx.post = real
+
+
+@pytest.fixture(autouse=True)
+def _no_real_registry():
+    """Tests never reach the real npm registry. A test that wants registry answers uses registry_live.set_fetcher.
+    Same pattern as _no_real_osv: no shared monkeypatch, restored after the test."""
+    from shipgate import registry_live
+
+    def refuse(*_args, **_kwargs):
+        raise registry_live.RegistryError("tests do not reach the real npm registry")
+
+    real = registry_live.http_fetch
+    registry_live.http_fetch = refuse
+    yield
+    registry_live.http_fetch = real
