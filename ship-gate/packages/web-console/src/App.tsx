@@ -1256,7 +1256,7 @@ export default function App() {
       case "judges":
         return (
           <div className="pg-embed">
-            <JudgesView gates={gates} selected={shown} latest={latest} timeline={timeline} meter={meter} economics={economics} compact={false} />
+            <JudgesView gates={gates} selected={shown} latest={latest} timeline={timeline} meter={meter} economics={economics} compact={false} agent={health?.agent_runtime ?? null} />
             <p className="pg-fine">
               <a className="link" href="#/node/replica">
                 The same release without Ship Gate

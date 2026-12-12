@@ -1,6 +1,7 @@
 /* Thin fetch layer. Every path is relative unless VITE_SHIPGATE_API is set,
    so the built console works when FastAPI serves it at "/". */
 
+import type { AgentRuntime } from "./derive";
 import type { Laptop } from "./installs";
 
 const BASE = String(import.meta.env.VITE_SHIPGATE_API ?? "").replace(/\/+$/, "");
@@ -76,6 +77,8 @@ export type Health = {
   device_auth?: boolean;
   /* True when this server hands out 24 h trials (SHIPGATE_TRIAL=1). */
   trial_enabled?: boolean;
+  /* Which runtime ran the investigator's tool step: ADK or the local loop. */
+  agent_runtime?: AgentRuntime;
 };
 
 /* The Laptops panel. scoped false: this viewer is anonymous and sees no laptops. */
