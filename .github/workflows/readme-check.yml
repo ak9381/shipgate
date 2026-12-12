@@ -61,7 +61,7 @@ jobs:
           if ($out -notmatch "(?m)^go False") { throw "early go was not refused" }
           if ($out -notmatch "(?m)^go True\s+held") { throw "go was not accepted after a passed reason" }
           if ($out -notmatch '"status":"rolling_out"') { throw "ship did not start the rollout" }
-          $out3 = Get-Content "$env:RUNNER_TEMP\step3.txt" | ForEach-Object { "+ $_"; Invoke-Expression $_ } | Out-String
+          $out3 = Get-Content "$env:RUNNER_TEMP\step3.txt" | ForEach-Object { "+ $_"; Invoke-Expression $_; if ($LASTEXITCODE) { throw "step 3 command failed: $_" } } | Out-String
           $out3
           if ($out3 -notmatch "Passed: 51 of 51") { throw "eval did not pass 51 of 51" }
           if ($out3 -notmatch '"ok": true') { throw "snapshot chain did not verify" }
