@@ -154,6 +154,8 @@ class Store:
         self.console_subs: dict[str, list] = defaultdict(list)
         self.voice_subs: dict[str, list] = defaultdict(list)
         self.chain_needs_look = False
+        # Set when this instance's chain no longer extends the saved one. Appends are refused until a restart.
+        self.chain_forked = False
         # Firestore writer (state_store.FirestoreState). None in the default memory mode.
         self.persist = None
 
@@ -177,6 +179,7 @@ class Store:
             self.console_subs = defaultdict(list)
             self.voice_subs = defaultdict(list)
             self.chain_needs_look = False
+            self.chain_forked = False
         path = audit_path()
         if path.exists():
             path.write_text("")
@@ -213,23 +216,15 @@ class Store:
 
     def append_event(self, gate_id: str, kind: str, payload: dict, ts: str) -> dict:
         with self._lock:
-            prev = self.events[-1]["hash"] if self.events else GENESIS
-            digest = event_hash(prev, gate_id, kind, payload, ts)
-            event = {
-                "gate_id": gate_id,
-                "kind": kind,
-                "payload": payload,
-                "ts": ts,
-                "prev_hash": prev,
-                "hash": digest,
-            }
+            event, saved = self._link_and_save(gate_id, kind, payload, ts)
             self.events.append(event)
             self._append_jsonl(event)
             if self.persist is not None:
-                from shipgate.state_store import dumps
+                if not saved:
+                    from shipgate.state_store import dumps
 
-                seq = len(self.events) - 1
-                self.persist.mark("event", f"{seq:012d}", {"seq": seq, "json": dumps(event)})
+                    seq = len(self.events) - 1
+                    self.persist.mark("event", f"{seq:012d}", {"seq": seq, "json": dumps(event)})
                 self._persist_gate_locked(gate_id)
         try:
             from shipgate.governance import fanout_audit
@@ -245,6 +240,46 @@ class Store:
         except Exception:
             log.exception("audit sink")
         return event
+
+    def _link_and_save(self, gate_id: str, kind: str, payload: dict, ts: str) -> tuple[dict, bool]:
+        """Link the event to the tip. With Firestore, claim its slot first (create, never overwrite).
+        A taken slot means another instance appended: take in its events and link again. Returns
+        (event, saved). Raises ChainConflict, refusing the action, when the chains have forked."""
+        from shipgate.state_store import ChainConflict, dumps
+
+        if self.chain_forked:
+            raise ChainConflict("this instance's audit chain forked from the saved one; restart to reload")
+        for _attempt in range(8):
+            prev = self.events[-1]["hash"] if self.events else GENESIS
+            event = {
+                "gate_id": gate_id,
+                "kind": kind,
+                "payload": payload,
+                "ts": ts,
+                "prev_hash": prev,
+                "hash": event_hash(prev, gate_id, kind, payload, ts),
+            }
+            if self.persist is None:
+                return event, False
+            seq = len(self.events)
+            try:
+                self.persist.append_event(seq, {"seq": seq, "json": dumps(event)})
+                return event, True
+            except ChainConflict:
+                newer = self.persist.read_events_from(seq)
+            except Exception as exc:
+                # Firestore unreachable: keep today's rule. Memory and the local file hold the event and
+                # the writer retries it, still with create(), so it can never overwrite another event.
+                log.warning("audit event %s not saved yet (%s); queued", seq, type(exc).__name__)
+                return event, False
+            if not newer or not verify_events(newer, prev)["ok"]:
+                self.chain_forked = True
+                log.error("audit chain forked at slot %s; appends refused until a restart", seq)
+                raise ChainConflict(f"audit chain forked at slot {seq}")
+            for row in newer:
+                self.events.append(row)
+                self._append_jsonl(row)
+        raise ChainConflict("audit slot still taken after retries")
 
     def load_audit(self) -> dict:
         path = audit_path()
@@ -269,7 +304,11 @@ class Store:
     def chain_report(self) -> dict:
         with self._lock:
             report = verify_events(list(self.events))
-            if self.chain_needs_look:
+            if self.chain_forked:
+                report["ok"] = False
+                report["note"] = "This instance's chain forked from the saved one; appends refused until a restart"
+                report["unverified_count"] = 0
+            elif self.chain_needs_look:
                 report["ok"] = False
                 report["note"] = "Chain needs a look"
                 report["unverified_count"] = len(_read_jsonl(unverified_path()))

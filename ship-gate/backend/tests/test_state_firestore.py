@@ -162,3 +162,85 @@ def test_default_mode_never_imports_google_cloud_firestore():
     result = subprocess.run([sys.executable, "-c", code], cwd=backend, env=env, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip().endswith("ok")
+
+
+# --- two instances on one saved chain (a deploy overlap, or more than one instance) -------------------
+
+
+def _new_container(monkeypatch, tmp_path, name: str) -> Store:
+    # Each Cloud Run container starts with an empty local audit file.
+    monkeypatch.setenv("SHIPGATE_AUDIT_PATH", str(tmp_path / f"{name}.jsonl"))
+    instance = Store()
+    instance.load_state()
+    return instance
+
+
+def _two_instances(fake, monkeypatch, tmp_path):
+    seed = _new_container(monkeypatch, tmp_path, "seed")
+    for n in range(3):
+        seed.append_event("g_seed", "seed", {"n": n}, f"2026-12-12T00:00:0{n}Z")
+    assert seed.persist.flush(timeout=5.0)
+    seed.persist.stop()
+    old = _new_container(monkeypatch, tmp_path, "old")
+    new = _new_container(monkeypatch, tmp_path, "new")
+    return old, new
+
+
+def _reload_report(monkeypatch, tmp_path) -> dict:
+    monkeypatch.setenv("SHIPGATE_AUDIT_PATH", str(tmp_path / "fresh.jsonl"))
+    fresh = Store()
+    report = fresh.load_state()
+    fresh.persist.stop()
+    report["events"] = fresh.events
+    return report
+
+
+def test_two_instances_appending_keep_one_unbroken_chain(fake, monkeypatch, tmp_path):
+    old, new = _two_instances(fake, monkeypatch, tmp_path)
+    try:
+        # Both loaded the same tip. Interleave appends the way an old and a new revision would.
+        for n in range(4):
+            old.append_event("g_old", "old.step", {"n": n}, f"2026-12-12T01:00:0{n}Z")
+            new.append_event("g_new", "new.step", {"n": n}, f"2026-12-12T01:00:0{n}Z")
+        assert old.persist.flush(timeout=5.0) and new.persist.flush(timeout=5.0)
+    finally:
+        old.persist.stop()
+        new.persist.stop()
+    report = _reload_report(monkeypatch, tmp_path)
+    assert report["ok"] is True, report
+    assert report["count"] == 3 + 8
+    kinds = [event["kind"] for event in report["events"]]
+    assert kinds.count("old.step") == 4 and kinds.count("new.step") == 4
+
+
+def test_a_stale_tip_takes_in_the_saved_events_before_it_appends(fake, monkeypatch, tmp_path):
+    old, new = _two_instances(fake, monkeypatch, tmp_path)
+    try:
+        old.append_event("g_old", "old.step", {"n": 0}, "2026-12-12T01:00:00Z")
+        old.append_event("g_old", "old.step", {"n": 1}, "2026-12-12T01:00:01Z")
+        event = new.append_event("g_new", "new.step", {"n": 0}, "2026-12-12T01:00:02Z")
+        assert event["prev_hash"] == old.events[-1]["hash"]
+        assert [row["hash"] for row in new.events[:-1]] == [row["hash"] for row in old.events]
+        assert new.chain_report()["ok"] is True
+    finally:
+        old.persist.stop()
+        new.persist.stop()
+
+
+def test_a_chain_that_forked_refuses_to_append_and_writes_nothing(fake, monkeypatch, tmp_path):
+    old, new = _two_instances(fake, monkeypatch, tmp_path)
+    try:
+        # The new instance holds an event the saved chain never got (its write was lost).
+        writer, new.persist = new.persist, None
+        new.append_event("g_new", "lost", {}, "2026-12-12T01:00:00Z")
+        new.persist = writer
+        old.append_event("g_old", "old.step", {"n": 0}, "2026-12-12T01:00:01Z")
+        saved = dict(fake.data["test_events"])
+        with pytest.raises(state_store.ChainConflict):
+            new.append_event("g_new", "new.step", {}, "2026-12-12T01:00:02Z")
+        assert fake.data["test_events"] == saved
+        assert new.chain_report()["ok"] is False
+    finally:
+        old.persist.stop()
+        new.persist.stop()
+    assert _reload_report(monkeypatch, tmp_path)["ok"] is True

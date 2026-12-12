@@ -25,14 +25,31 @@ def event_hash(prev: str, gate_id: str, kind: str, payload: dict, ts: str) -> st
     return sha256_hex(body)
 
 
-def verify_events(events: list[dict]) -> dict:
-    prev = GENESIS
+def verify_events(events: list[dict], start: str = GENESIS) -> dict:
+    """Walk the chain. index is the first break. The walk goes on past a break (from the recorded hash)
+    so it can say where every break is and that the events since the last one still verify. A break
+    is never hidden: ok stays False."""
+    prev = start
+    breaks: list[dict] = []
     for index, event in enumerate(events):
-        expect = event_hash(prev, event["gate_id"], event["kind"], event["payload"], event["ts"])
-        if event.get("prev_hash") != prev or event.get("hash") != expect:
-            return {"ok": False, "index": index, "count": len(events)}
-        prev = event["hash"]
-    return {"ok": True, "index": None, "count": len(events)}
+        try:
+            sealed = event_hash(event["prev_hash"], event["gate_id"], event["kind"], event["payload"], event["ts"]) == event["hash"]
+        except Exception:
+            sealed = False
+        if not sealed or event.get("prev_hash") != prev:
+            # "link": the event is intact but points at a different predecessor (a fork or a lost write).
+            # "hash": the event's own body does not match its hash (edited or damaged).
+            breaks.append({"index": index, "gate_id": event.get("gate_id"), "reason": "link" if sealed else "hash"})
+        prev = event.get("hash")
+    return {
+        "ok": not breaks,
+        "index": breaks[0]["index"] if breaks else None,
+        "count": len(events),
+        "break_count": len(breaks),
+        "breaks": breaks[:20],
+        # Every event from here to the end matches its own hash and links to the one before it.
+        "verified_since": (breaks[-1]["index"] + (breaks[-1]["reason"] == "hash")) if breaks else 0,
+    }
 
 
 def flip_one_bit(data: bytes) -> bytes:
