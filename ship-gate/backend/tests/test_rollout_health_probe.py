@@ -96,3 +96,29 @@ def test_malformed_reports_fail_closed(client):
     for body in ({}, {"error_rate": "lots"}, {"error_rate": -0.1}, {"error_rate": 1.5}, {"error_rate": 0.2, "baseline_error_rate": 7}):
         assert _post(client, gid, body).status_code in {400, 422}, body
     assert store.get_gate(gid).rollout["error_rate"] is None
+
+
+def _js_function(name: str) -> str:
+    from pathlib import Path
+
+    js = (Path(__file__).resolve().parents[1] / "shipgate" / "static" / "phone.js").read_text(encoding="utf-8")
+    start = js.index(f"function {name}(")
+    return js[start : js.index("\n}\n", start)]
+
+
+def test_a_polling_phone_on_the_released_screen_rings_for_the_alert(client, monkeypatch):
+    """Cloud Build canary, 12 Dec 2026: the go closed Live, the phone sat on RELEASED, and its voice socket was
+    gone, so the socket's "alert" never arrived. The gate list the phone polls carries the alert; the page must
+    ring from it, and silence still rolls back."""
+    monkeypatch.setenv("SHIPGATE_SILENCE_SECONDS", "30")
+    gid, sid, _sha = _rolling(client)
+    _post(client, gid, SPIKE)
+    polled = next(g for g in client.get("/api/v1/gates").json()["gates"] if g["id"] == gid)
+    assert polled["session_id"] == sid
+    assert polled["session"]["state"] == "awaiting_decision"
+    assert polled["session"]["alert_reason"] == "health_spike"
+    body = _js_function("applySession")
+    assert "alertLive(" in body and "onAlert(" in body, "a polled alert on the same gate never rings"
+    assert "openSocket()" in body, "the alert call needs its voice socket back"
+    client.post(f"/api/v1/voice/{sid}/silence")
+    assert client.get(f"/api/v1/gates/{gid}").json()["status"] == "rolled_back"

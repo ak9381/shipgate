@@ -3279,12 +3279,20 @@ const SILENCE_CLOSE = /silence|no reason was spoken/i;
 
 function applySession(s) {
   const prev = state.lastSessionState;
+  const wasAlert = alertLive(state.gate, state.session || {});
   state.session = { ...(state.session || {}), ...s };
   state.lastSessionState = s.state || "";
   if (typeof s.silence_remaining_s === "number") setRemaining(s.silence_remaining_s);
   else if (s.silence_remaining_s === null) setRemaining(null);
   readReviewerLabel(s);
   renderHeader();
+  // The poll saw a new alert on this gate. Ring as the socket would: after a go the socket may be gone
+  // (Cloud Build canary, 12 Dec 2026: RELEASED screen, no ring, silence rolled back unheard).
+  if (!wasAlert && alertLive(state.gate, state.session)) {
+    if (!state.ws) openSocket();
+    onAlert({ ...state.session, reason: state.session.alert_reason });
+    return;
+  }
   if (s.state === "closed" && state.phase === "readback" && state.rb) {
     // The server closed the session during the readback: the second wrong readback. Nothing ships.
     stopListening();
