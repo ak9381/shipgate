@@ -1,7 +1,7 @@
 /* Run: npm test. The trial result steps: the handle, the code and the template link are there; the key never is. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isTrialTeam, trialError, trialSteps, type TrialResult } from "../src/setupApi.ts";
+import { isTrialTeam, trialError, trialSteps, tryLine, type TrialResult } from "../src/setupApi.ts";
 
 const R: TrialResult = {
   team_id: "trial-abc123",
@@ -23,6 +23,12 @@ test("steps name the handle, the code and the template, never the key", () => {
   assert.ok(all.includes("github.com/ak9381/chai-shop"));
   assert.equal(steps[2], "In your copy, replace the line in .github/CODEOWNERS with: * @octocat, and commit it to main.");
   for (const step of steps) assert.ok(!step.includes(R.key));
+});
+
+test("line 1 names Gemini Live only when the server runs it", () => {
+  assert.equal(tryLine(true), "Try a release on this laptop. Gemini Live answers.");
+  assert.equal(tryLine(false), "Try a release on this laptop. Answer by voice or typing.");
+  assert.ok(!/Gemini/.test(tryLine(false)));
 });
 
 test("trial teams are spotted by prefix", () => {

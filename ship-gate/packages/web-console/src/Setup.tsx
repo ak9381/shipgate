@@ -19,6 +19,7 @@ import {
   requestTrial,
   TEMPLATE_URL,
   trialSteps,
+  tryLine,
   type TrialResult,
   serviceOf,
   shortWhen,
@@ -265,7 +266,7 @@ function CiTabs({ shown }: { shown: string }) {
 
 /* ---------------------------------------------------------------- quick start and the 24 h trial */
 
-function QuickStart({ onTry, onTrial }: { onTry: () => void; onTrial: (() => void) | null }) {
+function QuickStart({ onTry, onTrial, live }: { onTry: () => void; onTrial: (() => void) | null; live: boolean }) {
   return (
     <section className="su-quick" aria-labelledby="su-quick-title">
       <h2 id="su-quick-title">Google Cloud judge? Try it yourself</h2>
@@ -273,7 +274,7 @@ function QuickStart({ onTry, onTrial }: { onTry: () => void; onTrial: (() => voi
         <li>
           <span className="su-n" aria-hidden="true">1</span>
           <button type="button" className="su-qlink" onClick={onTry}>
-            Try a release on this laptop. Gemini Live answers.
+            {tryLine(live)}
           </button>
         </li>
         <li>
@@ -423,7 +424,19 @@ function Trial({ first }: { first: RefObject<HTMLInputElement | null> }) {
 
 type Poll = { part: "phone" | "ci"; until: number; round: number };
 
-export function SetupView({ demo, onPair, onTry, trialEnabled }: { demo: boolean; onPair: () => void; onTry: () => void; trialEnabled: boolean }) {
+export function SetupView({
+  demo,
+  onPair,
+  onTry,
+  trialEnabled,
+  liveEnabled,
+}: {
+  demo: boolean;
+  onPair: () => void;
+  onTry: () => void;
+  trialEnabled: boolean;
+  liveEnabled: boolean;
+}) {
   const [first] = useState(() => (demo ? { handle: DEMO_HANDLE, repo: DEMO_REPO } : readSaved()));
   const [handle, setHandle] = useState(first.handle);
   const [repo, setRepo] = useState(first.repo);
@@ -639,6 +652,7 @@ export function SetupView({ demo, onPair, onTry, trialEnabled }: { demo: boolean
 
       <QuickStart
         onTry={onTry}
+        live={liveEnabled}
         onTrial={
           trialEnabled
             ? () => {

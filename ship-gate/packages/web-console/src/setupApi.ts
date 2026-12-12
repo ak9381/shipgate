@@ -150,6 +150,11 @@ export function isTrialTeam(team: unknown): boolean {
   return typeof team === "string" && team.startsWith("trial-");
 }
 
+/* Quick-start line 1 names Gemini Live only when this server runs it (hard rule 1). */
+export function tryLine(live: boolean): string {
+  return live ? "Try a release on this laptop. Gemini Live answers." : "Try a release on this laptop. Answer by voice or typing.";
+}
+
 export const TRIAL_LABEL = "Trial · repo not verified";
 
 function waitWords(seconds: unknown): string {

@@ -1404,7 +1404,7 @@ export default function App() {
 
       {onSetup ? (
         <div className="pg-scroll">
-          <SetupView key={route.view} demo={route.view === "demo"} onPair={() => setPairOpen(true)} onTry={tryRelease} trialEnabled={health?.trial_enabled === true} />
+          <SetupView key={route.view} demo={route.view === "demo"} onPair={() => setPairOpen(true)} onTry={tryRelease} trialEnabled={health?.trial_enabled === true} liveEnabled={health?.live_enabled === true} />
         </div>
       ) : null}
 
