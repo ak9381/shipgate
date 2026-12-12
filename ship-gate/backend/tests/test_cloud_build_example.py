@@ -1,8 +1,13 @@
 """The Cloud Build example: key from Secret Manager only, gate before deploy, a failed gate stops the build."""
 
+import importlib.util
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 CONFIG = Path(__file__).resolve().parents[2] / "examples" / "cloud-build" / "cloudbuild.yaml"
@@ -157,3 +162,60 @@ def test_canary_calls_cloud_run_with_an_identity_token_and_a_fresh_revision():
     assert '"${AUTH[@]}"' in script
     assert "--revision-suffix" in script
     assert "BUILD_ID=$BUILD_ID" in {s["id"]: s for s in full()["steps"]}["deploy-canary"]["env"]
+
+
+CANARY = CONFIG.parent / "cloud-run-canary.sh"
+
+
+def test_canary_steps_have_python3_for_signing():
+    # Build 47b50f44: cloud-sdk:slim had no python3, so every report went unsigned (401) and no health reached the gate.
+    by_id = {s["id"]: s for s in full()["steps"]}
+    for sid in ("deploy-canary", "follow"):
+        script = by_id[sid]["args"][-1]
+        assert "python3" in by_id[sid]["name"] or "install -y -qq jq python3" in script, sid
+    text = CANARY.read_text(encoding="utf-8")
+    assert re.search(r"for tool in [^;]*python3", text), "the script checks for python3 up front"
+    assert 'fail closed: missing${MISSING}; nothing deployed' in text
+
+
+def test_canary_reports_are_signed_like_the_ci_gate():
+    text = CANARY.read_text(encoding="utf-8")
+    assert '-H "x-shipgate-signature: ${sig}"' in text and '-H "x-shipgate-team: ${SG_TEAM}"' in text
+    assert 'SG_KEY="$SG_KEY" python3 -c' in text, "the key reaches python3 through its env, not argv"
+    assert 'resp="$(sg_post fleet/report "$body")"' in text and 'resp="$(sg_post rollout/health "$body")"' in text
+    # What echo or printf prints, up to the next ; or | (not the env of a command it pipes into).
+    for printed in re.findall(r"\b(?:echo|printf)\b[^;|]*", text):
+        assert "SG_KEY" not in printed and "HMAC_SECRET" not in printed, printed
+    assert "set -x" not in text
+
+
+def test_canary_health_failure_rolls_back_loudly():
+    text = CANARY.read_text(encoding="utf-8")
+    assert 'report_health || { back_to_previous "canary health could not be reported 3 rounds in a row"' in text
+    assert 'back_to_previous "no health probe, so an error spike could not page the phone"; exit 1' in text
+    # A refused report or a dead baseline is a counted failure, never a silent "return 0".
+    body = text.split("report_health() {", 1)[1].split("\n}\n", 1)[0]
+    assert "return 0" not in body.split("\n", 2)[2]
+    assert body.count("health_failed ") == 2
+    assert "2??) ok=$((ok + 1)) ;; *) bad=$((bad + 1))" in text, "any non-2xx probe answer is an error"
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("bash") or not shutil.which("python3"), reason="needs bash and python3")
+def test_canary_signature_matches_ci_release_gate(tmp_path):
+    assert subprocess.run(["bash", "-n", str(CANARY)]).returncode == 0
+    spec = importlib.util.spec_from_file_location("ci_release_gate_canary", CONFIG.parents[2] / "scripts" / "ci_release_gate.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+
+    body = '{"error_rate":0.5,"baseline_error_rate":0}'
+    seen = tmp_path / "headers"
+    harness = (
+        'eval "$(sed -n \'/^sg_post()/,/^}/p\' "$1")"\n'
+        'SG_KEY="$KEY_IN"; unset KEY_IN; SG_URL=http://127.0.0.1:9; GATE=g; SG_TEAM=t1; SEEN="$2"\n'
+        'curl() { for a in "$@"; do case $a in x-shipgate-*) echo "$a" >> "$SEEN";; esac; done; printf \'{}\\n200\'; }\n'
+        'sg_post rollout/health "$3"\n'
+    )
+    out = subprocess.run(["bash", "-c", harness, "_", str(CANARY), str(seen), body],
+                         env={**os.environ, "KEY_IN": " k3y\n"}, capture_output=True, text=True)
+    assert out.stdout.endswith("200") and "k3y" not in out.stdout + out.stderr
+    assert seen.read_text().splitlines() == ["x-shipgate-signature: " + gate.sign(" k3y\n", body.encode()), "x-shipgate-team: t1"]

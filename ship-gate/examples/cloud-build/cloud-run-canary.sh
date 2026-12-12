@@ -13,7 +13,7 @@
 # in github.com/ak9381/chai-shop), moved into one file so Cloud Build steps can call it. The logic is
 # the same; only GitHub's "::warning::" log syntax and job outputs changed (outputs are files in $SG_DIR).
 #
-# Needs: gcloud, curl, jq, python3, awk. Env: SHIPGATE_API_URL, SHIPGATE_CI_HMAC_SECRET (the signing
+# Needs: gcloud, curl, jq, python3 (HMAC signing), awk; a missing one fails closed. Env: SHIPGATE_API_URL, SHIPGATE_CI_HMAC_SECRET (the signing
 # key; never printed, never on a command line), optional SHIPGATE_TEAM_ID, GCP_PROJECT, GCP_REGION,
 # RUN_SERVICE, SG_DIR (default /workspace/sg) holding gate_id, bound, image_ref and the hex digest.
 set -uo pipefail
@@ -26,6 +26,9 @@ SG_TEAM="${SHIPGATE_TEAM_ID:-}"
 FLEET_REPORT="${SHIPGATE_FLEET_REPORT:-1}"
 HEALTH_PROBE="${SHIPGATE_HEALTH_PROBE:-1}"
 read_state() { cat "$SG_DIR/$1" 2>/dev/null || true; }
+MISSING=""
+for tool in gcloud curl jq python3 awk; do command -v "$tool" >/dev/null 2>&1 || MISSING="$MISSING $tool"; done
+[ -z "$MISSING" ] || echo "error: missing tools:${MISSING}. Signed reports and health probes cannot run."
 # Calls to the service carry an identity token, so a service that needs auth (run.invoker) still answers.
 # With no token (a service that allows unauthenticated calls) the header is left out.
 AUTH=() AUTH_AT=0
@@ -52,8 +55,11 @@ live_percent() {
 }
 sg_post() { # $1 = path under the gate, $2 = JSON body. Signed; prints the body, then the HTTP code.
   local body="$2" sig resp
-  # The key stays in the environment: never on a command line, never printed.
-  sig="$(printf '%s' "$body" | python3 -c 'import hashlib, hmac, os, sys; print("sha256=" + hmac.new(os.environ["SG_KEY"].strip().encode(), sys.stdin.buffer.read(), hashlib.sha256).hexdigest())')"
+  # The key goes to python3 through its environment only: never on a command line, never printed.
+  # Same signature as ci_release_gate.sign: "sha256=" + HMAC-SHA256 hex of the raw body, key stripped.
+  sig="$(printf '%s' "$body" | SG_KEY="$SG_KEY" python3 -c 'import hashlib, hmac, os, sys; print("sha256=" + hmac.new(os.environ["SG_KEY"].strip().encode(), sys.stdin.buffer.read(), hashlib.sha256).hexdigest())' 2>/dev/null)"
+  case "$sig" in sha256=????????????????????????????????????????????????????????????????) ;;
+    *) echo "error: could not sign the report (python3 or the key is missing); not sent" >&2; printf '\n000'; return 0 ;; esac
   local headers=(-H "content-type: application/json" -H "x-shipgate-signature: ${sig}")
   if [ -n "${SG_TEAM:-}" ]; then headers+=(-H "x-shipgate-team: ${SG_TEAM}"); fi
   resp="$(curl -sS -m 30 -o - -w '\n%{http_code}' -X POST "${headers[@]}" --data-binary "$body" \
@@ -84,6 +90,7 @@ report_fleet() { # same signed snapshot as the deploy job; a failure is a warnin
 }
 
 if [ "$mode" = "deploy" ]; then
+  [ -z "$MISSING" ] || { echo "fail closed: missing${MISSING}; nothing deployed"; exit 1; }
   set -e
   HEX="$(read_state hex)"
   REF="$(read_state image_ref)"
@@ -139,7 +146,7 @@ PROBE_ITEMS="masala ginger elaichi kashmiri lemon" # one checkout of each menu i
 PROBE_ROUNDS=3                                      # error rate over the last 3 rounds (~30 s)
 PREV_URL=""
 probe_setup() { # tag the previous revision "stable" so it has its own URL; never moves traffic
-  [ "$HEALTH_PROBE" = "1" ] || { echo "health probe off (variable SHIPGATE_HEALTH_PROBE is 0)"; return 1; }
+  [ "$HEALTH_PROBE" = "1" ] || { echo "WARNING: health probe off (SHIPGATE_HEALTH_PROBE=0): an error spike will not page the phone"; return 1; }
   if [ -z "${SG_KEY:-}" ] || [ -z "$NEW_URL" ]; then echo "warning: health probe off: no signing key or no URL for ${NEW}"; return 1; fi
   gc update-traffic --update-tags "stable=${PREV}" >/dev/null 2>&1 || { echo "warning: health probe off: could not tag ${PREV}"; return 1; }
   PREV_URL="$(gc describe --format=json | jq -r '.status.traffic[]? | select(.tag == "stable") | .url // empty' | head -1)"
@@ -157,6 +164,12 @@ probe_round() { # $1 = base URL. Prints "<ok> <failed>". Any non-2xx or no answe
 }
 NEW_ROUNDS=() PREV_ROUNDS=()
 sum_rounds() { local ok=0 bad=0 r; for r in "$@"; do set -- $r; ok=$((ok + $1)); bad=$((bad + $2)); done; echo "$ok $bad"; }
+HEALTH_FAILS=0
+health_failed() { # $1 = why. Loud; returns 1 after 3 rounds in a row (~30 s) so the caller rolls back.
+  HEALTH_FAILS=$((HEALTH_FAILS + 1))
+  echo "ERROR: health not reported (${HEALTH_FAILS} of 3): $1"
+  [ "$HEALTH_FAILS" -lt 3 ]
+}
 report_health() { # probe both revisions, then a signed report; a probe problem never reports healthy
   [ -n "$PREV_URL" ] || return 0
   NEW_ROUNDS+=("$(probe_round "$NEW_URL")"); PREV_ROUNDS+=("$(probe_round "$PREV_URL")")
@@ -165,8 +178,8 @@ report_health() { # probe both revisions, then a signed report; a probe problem 
   read -r n_ok n_bad <<<"$(sum_rounds "${NEW_ROUNDS[@]}")"
   read -r p_ok p_bad <<<"$(sum_rounds "${PREV_ROUNDS[@]}")"
   if [ "$p_ok" -eq 0 ]; then
-    echo "warning: health probe: the previous revision answered nothing in the window; no report (nothing widens on it)"
-    return 0
+    health_failed "the previous revision answered no checkout in the window, so the probe itself is broken"
+    return
   fi
   rate="$(awk -v b="$n_bad" -v o="$n_ok" 'BEGIN { printf "%.4f", b / (b + o) }')"
   base="$(awk -v b="$p_bad" -v o="$p_ok" 'BEGIN { printf "%.4f", b / (b + o) }')"
@@ -178,9 +191,10 @@ report_health() { # probe both revisions, then a signed report; a probe problem 
   code="${resp##*$'\n'}"
   resp="${resp%$'\n'*}"
   if [ "$code" != "200" ]; then
-    echo "warning: health report refused (HTTP ${code}): $(jq -r '.detail // empty' <<<"$resp" 2>/dev/null | head -c 200)"
-    return 0
+    health_failed "report refused (HTTP ${code}): $(jq -r '.detail // empty' <<<"$resp" 2>/dev/null | head -c 200)"
+    return
   fi
+  HEALTH_FAILS=0
   echo "$(date -u +%H:%M:%S) health: ${NEW} ${n_bad} of $((n_ok + n_bad)) checkouts failed, ${PREV} ${p_bad} of $((p_ok + p_bad)) -> $(jq -r 'if .spike then "error spike: Ship Gate pages the phone (silence rolls back)" else "steady" end' <<<"$resp")"
 }
 set_new() { # $1 = percent for the new revision; the previous revision gets the rest
@@ -208,7 +222,10 @@ deadline=$(( $(date +%s) + minutes * 60 ))
 applied="$(live_percent)" || applied=""
 case "$applied" in ''|*[!0-9]*) back_to_previous "could not read Cloud Run traffic"; exit 1 ;; esac
 refresh_auth
-probe_setup || PREV_URL=""
+if [ "$HEALTH_PROBE" = "1" ] && { [ -n "$MISSING" ] || ! probe_setup; }; then
+  back_to_previous "no health probe, so an error spike could not page the phone"; exit 1
+fi
+[ "$HEALTH_PROBE" = "1" ] || probe_setup || true
 fails=0
 last=""
 echo "Following gate ${GATE} for up to ${minutes} min. Now: ${NEW} ${applied} percent, ${PREV} $((100 - applied)) percent."
@@ -250,7 +267,9 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
   fi
   if [ "$action" = "roll_back" ]; then echo "Rolled back by the gate. ${PREV} serves 100 percent. Done."; exit 0; fi
   if [ "$action" = "serve" ] && [ "$applied" -ge 100 ]; then echo "Fully rolled out: ${NEW} 100 percent. Done."; exit 0; fi
-  if [ "$action" = "serve" ] || [ "$action" = "freeze" ]; then report_health; fi
+  if [ "$action" = "serve" ] || [ "$action" = "freeze" ]; then
+    report_health || { back_to_previous "canary health could not be reported 3 rounds in a row" || exit 1; exit 1; }
+  fi
 done
 echo "warning: no widen to 100 percent within ${minutes} min"
 back_to_previous "no widen to 100 percent within ${minutes} min" || exit 1
