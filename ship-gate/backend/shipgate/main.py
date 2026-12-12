@@ -338,7 +338,12 @@ def _team_key(team: str) -> str:
     """The signing key for one team from SHIPGATE_TEAM_KEYS ({"team-id": "secret"}), stripped. "" when unknown.
 
     An unreadable key list counts as empty, so every named team is refused (fail closed).
+    A "trial-" team gets its derived 24 h key from trial.key_for ("" when off, expired, tampered or denied).
     """
+    if team.startswith("trial-"):
+        from shipgate import trial
+
+        return trial.key_for(team)
     try:
         keys = json.loads(os.environ.get("SHIPGATE_TEAM_KEYS") or "{}")
     except ValueError:
@@ -396,6 +401,13 @@ async def ci_webhook(request: Request) -> dict:
     data = body.model_dump()
     if data.get("run_url") and not RUN_URL.fullmatch(str(data["run_url"])):
         raise HTTPException(status_code=400, detail="fail closed: run_url is not a GitHub Actions run URL")
+    if team and team.startswith("trial-"):
+        from shipgate import trial
+
+        # Bind on the run URL's owner/repo: the gate action sends the service name in "repo".
+        run_url = str(data.get("run_url") or "")
+        if not run_url or not trial.repo_matches(team, "/".join(run_url.split("/")[3:5])):
+            raise HTTPException(status_code=401, detail="fail closed: trial key is for another repo")
     from shipgate.change_checks import InvalidChanges, validate_changes
 
     try:
