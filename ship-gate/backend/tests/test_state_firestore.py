@@ -1,6 +1,8 @@
 """SHIPGATE_STATE=firestore: write-through to a fake Firestore, then rebuild a fresh store from it."""
 
+import json
 import os
+import threading
 import subprocess
 import sys
 import time
@@ -162,3 +164,184 @@ def test_default_mode_never_imports_google_cloud_firestore():
     result = subprocess.run([sys.executable, "-c", code], cwd=backend, env=env, capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip().endswith("ok")
+
+
+# --- two instances on one saved chain (a deploy overlap, or more than one instance) -------------------
+
+
+def _new_container(monkeypatch, tmp_path, name: str) -> Store:
+    # Each Cloud Run container starts with an empty local audit file.
+    monkeypatch.setenv("SHIPGATE_AUDIT_PATH", str(tmp_path / f"{name}.jsonl"))
+    instance = Store()
+    instance.load_state()
+    return instance
+
+
+def _two_instances(fake, monkeypatch, tmp_path):
+    seed = _new_container(monkeypatch, tmp_path, "seed")
+    for n in range(3):
+        seed.append_event("g_seed", "seed", {"n": n}, f"2026-12-12T00:00:0{n}Z")
+    assert seed.persist.flush(timeout=5.0)
+    seed.persist.stop()
+    old = _new_container(monkeypatch, tmp_path, "old")
+    new = _new_container(monkeypatch, tmp_path, "new")
+    return old, new
+
+
+def _reload_report(monkeypatch, tmp_path) -> dict:
+    monkeypatch.setenv("SHIPGATE_AUDIT_PATH", str(tmp_path / "fresh.jsonl"))
+    fresh = Store()
+    report = fresh.load_state()
+    fresh.persist.stop()
+    report["events"] = fresh.events
+    return report
+
+
+def test_two_instances_appending_keep_one_unbroken_chain(fake, monkeypatch, tmp_path):
+    old, new = _two_instances(fake, monkeypatch, tmp_path)
+    try:
+        # Both loaded the same tip. Interleave appends the way an old and a new revision would.
+        for n in range(4):
+            old.append_event("g_old", "old.step", {"n": n}, f"2026-12-12T01:00:0{n}Z")
+            new.append_event("g_new", "new.step", {"n": n}, f"2026-12-12T01:00:0{n}Z")
+        assert old.persist.flush(timeout=5.0) and new.persist.flush(timeout=5.0)
+    finally:
+        old.persist.stop()
+        new.persist.stop()
+    report = _reload_report(monkeypatch, tmp_path)
+    assert report["ok"] is True, report
+    assert report["count"] == 3 + 8
+    kinds = [event["kind"] for event in report["events"]]
+    assert kinds.count("old.step") == 4 and kinds.count("new.step") == 4
+
+
+def test_a_stale_tip_takes_in_the_saved_events_before_it_appends(fake, monkeypatch, tmp_path):
+    old, new = _two_instances(fake, monkeypatch, tmp_path)
+    try:
+        old.append_event("g_old", "old.step", {"n": 0}, "2026-12-12T01:00:00Z")
+        old.append_event("g_old", "old.step", {"n": 1}, "2026-12-12T01:00:01Z")
+        event = new.append_event("g_new", "new.step", {"n": 0}, "2026-12-12T01:00:02Z")
+        assert event["prev_hash"] == old.events[-1]["hash"]
+        assert [row["hash"] for row in new.events[:-1]] == [row["hash"] for row in old.events]
+        assert new.chain_report()["ok"] is True
+    finally:
+        old.persist.stop()
+        new.persist.stop()
+
+
+def test_a_fork_resyncs_and_saves_the_same_event_on_the_saved_tip(fake, monkeypatch, tmp_path):
+    old, new = _two_instances(fake, monkeypatch, tmp_path)
+    try:
+        # The new instance holds an event the saved chain never got (its write was lost).
+        writer, new.persist = new.persist, None
+        lost = new.append_event("g_new", "lost", {}, "2026-12-12T01:00:00Z")
+        new.persist = writer
+        old.append_event("g_old", "old.step", {"n": 0}, "2026-12-12T01:00:01Z")
+        saved = {key: dict(body) for key, body in fake.data["test_events"].items()}
+        event = new.append_event("g_new", "new.step", {"n": 0}, "2026-12-12T01:00:02Z")
+        # No saved event was changed. The lost event is kept in full, and the same new event is saved on top.
+        assert all(fake.data["test_events"][key] == body for key, body in saved.items())
+        orphan = fake.data["test_events_orphaned"][lost["hash"]]
+        assert state_store.loads(orphan["json"]) == lost
+        unverified = [json.loads(line) for line in (tmp_path / "new.jsonl.unverified").read_text().splitlines()]
+        assert [row["hash"] for row in unverified] == [lost["hash"]]
+        resync = new.events[-2]
+        assert resync["kind"] == "chain.resync"
+        assert resync["payload"]["lost_count"] == 1 and resync["payload"]["lost_hashes"] == [lost["hash"]]
+        assert event["prev_hash"] == resync["hash"] and new.events[-1] == event
+        assert [row["hash"] for row in new.events[:-2]] == [row["hash"] for row in old.events]
+        assert new.chain_report()["ok"] is True
+    finally:
+        old.persist.stop()
+        new.persist.stop()
+    report = _reload_report(monkeypatch, tmp_path)
+    assert report["ok"] is True
+    assert [row["kind"] for row in report["events"]][-3:] == ["old.step", "chain.resync", "new.step"]
+
+
+def test_an_event_is_never_dropped_while_firestore_is_down(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(state_store, "MAX_ATTEMPTS", 1)
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        fake.fail = RuntimeError("firestore down")
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")
+        deadline = time.monotonic() + 5
+        while one.persist.counts()["state_failed"] < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert one.persist.counts()["state_failed"] >= 2  # retried past MAX_ATTEMPTS
+        assert one.persist.event_backlog() == 1
+        fake.fail = None
+        assert one.persist.flush(timeout=5.0)
+        assert len(fake.data["test_events"]) == 1
+    finally:
+        one.persist.stop()
+
+
+def test_decisions_are_refused_while_events_are_not_reaching_firestore(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(state_store, "MAX_EVENT_BACKLOG", 0)
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        fake.fail = RuntimeError("firestore down")
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")  # not a decision: queued, not refused
+        with pytest.raises(state_store.AuditRefused):
+            one.append_event("g_1", "voice.decision", {"intent": "go"}, "2026-12-12T01:00:01Z", decision=True)
+        assert [row["kind"] for row in one.events] == ["step"]
+        fake.fail = None
+        assert one.persist.flush(timeout=5.0)
+        one.append_event("g_1", "voice.decision", {"intent": "go"}, "2026-12-12T01:00:02Z", decision=True)
+        assert one.chain_report()["ok"] is True and len(fake.data["test_events"]) == 2
+    finally:
+        one.persist.stop()
+
+
+def test_a_forked_instance_that_cannot_reach_firestore_queues_events_and_refuses_decisions(fake, monkeypatch, tmp_path):
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")
+        one.chain_forked = True
+        fake.fail = RuntimeError("firestore down")
+        # Gate open, pause, stop and silence have already changed state: their events are kept, never refused.
+        event = one.append_event("g_1", "voice.silence", {}, "2026-12-12T01:00:01Z")
+        assert one.events[-1] == event and one.persist.event_backlog() >= 1
+        with pytest.raises(state_store.AuditRefused):
+            one.append_event("g_1", "voice.decision", {"intent": "go"}, "2026-12-12T01:00:02Z", decision=True)
+    finally:
+        one.persist.stop()
+
+
+def test_appends_behind_a_backlog_do_not_call_firestore(fake, monkeypatch, tmp_path):
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        fake.fail = RuntimeError("firestore down")
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")
+        assert one.persist.event_backlog() >= 1
+
+        calls = []
+
+        def no_call(*args, **_kwargs):
+            if threading.current_thread() is threading.main_thread():  # the writer thread may retry; requests may not
+                calls.append(args)
+            raise RuntimeError("Firestore called while events are queued")
+
+        monkeypatch.setattr(one.persist, "append_event", no_call)
+        monkeypatch.setattr(one.persist, "read_event", no_call)
+        one.append_event("g_1", "step", {"n": 1}, "2026-12-12T01:00:01Z")
+        one.append_event("g_1", "voice.decision", {}, "2026-12-12T01:00:02Z", decision=True)
+        assert len(one.events) == 3 and calls == []
+    finally:
+        one.persist.stop()
+
+
+def test_resync_walk_back_is_capped(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(state_store, "MAX_RESYNC_WALK", 2)
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        writer, one.persist = one.persist, None
+        for n in range(4):
+            one.append_event("g_1", "unsaved", {"n": n}, f"2026-12-12T01:00:0{n}Z")
+        one.persist = writer
+        one.chain_forked = True
+        with pytest.raises(state_store.AuditRefused):
+            one.append_event("g_1", "voice.decision", {}, "2026-12-12T01:00:09Z", decision=True)
+    finally:
+        one.persist.stop()
