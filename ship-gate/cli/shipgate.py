@@ -3,6 +3,7 @@
 
   shipgate release --service <name> --artefact <file|sha256:digest> [--wait 600]
   shipgate install <package@version> [--wait 300]
+  shipgate install                    (with registry on: the whole package-lock.json in one call)
   shipgate recheck [--wait 300]       (ask OSV again about earlier installs; also runs at each install)
   shipgate status <gate-id>
   shipgate warm
@@ -10,6 +11,7 @@
   shipgate connect https://github.com/owner/name [--dry-run] [--trial] [--pair <handle>]
   shipgate setup --api-url <gate> [--path]   (saves the gate address in ~/.shipgate/config.json, never a key)
   shipgate guard on|off|status              (npm and npx ask the gate before an install)
+  shipgate registry on|off|status           (npm downloads every package through the gate)
   shipgate uninstall                        (removes ~/.shipgate and the PATH lines it added)
 
 Environment:
@@ -40,6 +42,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -169,6 +172,11 @@ def links(api: str, gate_id: str) -> tuple[str, str]:
 
 def say(*parts: object) -> None:
     print(*parts, flush=True)
+
+
+def say_line(tag: str, text: str) -> None:
+    """One output style: the tag (ok, held, block, warn, FAIL) padded to 5, then the text."""
+    print(f"{tag:<5} {text}", flush=True)
 
 
 # ---------------------------------------------------------------- artefacts
@@ -917,7 +925,8 @@ def cmd_install(args) -> int:
         say("fail closed: npm alias specs (name@npm:other) are not checked here. Install the real package name. Not installed.")
         return ERROR
     name, version = split_spec(args.package)
-    if not name or not version or any(ch in version for ch in "^~*<> |"):
+    proxy = registry_mode(api)
+    if (args.package or not proxy) and (not name or not version or any(ch in version for ch in "^~*<> |")):
         say("fail closed: pin an exact version, for example: shipgate install left-pad@1.3.0")
         return ERROR
     if not args.no_warm:
@@ -927,6 +936,8 @@ def cmd_install(args) -> int:
     if recheck_installs(api, args.wait, args.poll, args.npm) != OK:
         say(f"an earlier install needs attention first. Not installed: {name}@{version}")
         return REFUSED_EXIT
+    if proxy:
+        return proxy_install(api, args, f"{name}@{version}" if args.package else "")
     dependencies, problem = dry_run_packages(args.npm, f"{name}@{version}", args.npm_args)
     if problem:
         say(f"fail closed: {problem}. Not installed.")
@@ -1374,6 +1385,176 @@ def cmd_guard(args) -> int:
     return ERROR
 
 
+# ---------------------------------------------------------------- registry proxy (npm)
+
+NPMRC_MARK = "# added by shipgate registry on"
+NPMRC_KEYS = ("registry=", "//", "cache=", "audit=")  # the lines after the mark, in order
+LAPTOP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,39}")  # the server's registry_proxy.LAPTOP
+
+
+def laptop_label() -> str:
+    """The hostname's first label, other characters made '-', at most 40. Only a label, never auth."""
+    return re.sub(r"[^A-Za-z0-9-]", "-", socket.gethostname().split(".")[0])[:40]
+
+
+def registry_token(team: str, key: str, laptop: str) -> str:
+    """The same bytes as the server's registry_proxy.token_for. It holds a signature, never the key."""
+    team = team or "shared"
+    return f"sgr1.{team}.{laptop}." + hmac.new(key.encode(), f"registry|{team}|{laptop}".encode(), hashlib.sha256).hexdigest()
+
+
+def npmrc_path() -> Path:
+    return Path.home() / ".npmrc"
+
+
+def npmrc_lines(api: str, token: str) -> list[str]:
+    nerf = api.split("://", 1)[1]  # host:port (and any path), how npm scopes a token to one registry
+    return [f"registry={api}/registry/npm/", f"//{nerf}/registry/npm/:_authToken={token}"]
+
+
+def _npmrc_value(prefix: str) -> str:
+    """The last value in ~/.npmrc of the line that starts with prefix, else ''."""
+    values = [line[len(prefix) :].strip() for line in _profile_text(npmrc_path()).splitlines() if line.startswith(prefix)]
+    return values[-1] if values else ""
+
+
+def registry_mode(api: str) -> bool:
+    """True when ~/.npmrc points npm at this gate's registry."""
+    return bool(api) and _npmrc_value("registry=") == f"{api}/registry/npm/"
+
+
+def _npmrc_block(text: str) -> str:
+    """The block registry on wrote (mark plus its lines), exactly as it is in the file; '' when absent or edited."""
+    start = text.find(NPMRC_MARK + "\n")
+    if start == -1 or (start and text[start - 1] != "\n"):
+        return ""
+    lines = text[start:].split("\n")[: 1 + len(NPMRC_KEYS)]
+    if len(lines) <= len(NPMRC_KEYS) or not all(line.startswith(key) for line, key in zip(lines[1:], NPMRC_KEYS)):
+        return ""
+    return "\n".join(lines)
+
+
+def cmd_registry(args) -> int:
+    path = npmrc_path()
+    api, problem = _api(args)
+    if args.action == "status":
+        npm = shutil.which("npm")
+        url = ""
+        if npm:
+            try:
+                url = subprocess.run([npm, "config", "get", "registry"], capture_output=True, text=True, timeout=30).stdout.strip()
+            except (OSError, subprocess.TimeoutExpired):
+                url = ""
+        url = url or _npmrc_value("registry=")
+        if api and url.rstrip("/") == f"{api}/registry/npm":
+            say_line("ok", f"registry on: npm uses {api}/registry/npm/")
+        else:
+            say_line("warn", "registry off")
+        return OK
+    text = _profile_text(path)
+    if args.action == "off":
+        block = _npmrc_block(text)
+        if not block:
+            if NPMRC_MARK in text:
+                say_line("FAIL", f"the Ship Gate lines in {path} were changed by hand. Remove them by hand. Nothing changed.")
+                return ERROR
+            say_line("ok", f"registry off: no Ship Gate lines were in {path}")
+            return OK
+        line_edit(path, block, False)
+        say_line("ok", f"registry off: npm uses its own registry again ({path} is back as it was)")
+        return OK
+    if problem:
+        say_line("FAIL", f"fail closed: {problem}")
+        return ERROR
+    team, key = credentials()
+    if not key:
+        say_line("FAIL", "fail closed: set SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY, or SHIPGATE_CI_HMAC_SECRET")
+        return ERROR
+    laptop = laptop_label()
+    if "." in team or not LAPTOP_RE.fullmatch(laptop):
+        say_line("FAIL", f"fail closed: the team id or this computer's name ({laptop!r}) cannot make a registry token")
+        return ERROR
+    if NPMRC_MARK in text:
+        say_line("warn", f"registry is already on in {path}. Run shipgate registry off first to change it.")
+        return OK
+    if not confirm(f"Point npm at {api}/registry/npm/ in {path}", args.yes):
+        say_line("warn", "registry off: nothing changed. Run shipgate registry on --yes to skip the question.")
+        return ERROR
+    cache = (ship_home() / "npm-cache").as_posix()
+    # A gate-only cache: packages npm cached before would otherwise install without a gate read.
+    block = "\n".join([NPMRC_MARK, *npmrc_lines(api, registry_token(team, key, laptop)), f"cache={cache}", "audit=false"])
+    if path.exists():
+        path.chmod(0o600)  # tighten before the token lands
+    old = os.umask(0o077)
+    try:
+        line_edit(path, block, True)
+    finally:
+        os.umask(old)
+    say_line("ok", f"registry on: npm uses {api}/registry/npm/ (laptop {laptop})")
+    say_line("warn", "a project .npmrc or npm --registry skips the gate. shipgate registry off undoes this.")
+    return OK
+
+
+def preflight(api: str, token: str, pairs: list[dict]) -> dict:
+    """Open one install burst with the whole list. The reply, or {"error": why} when it is not a 200."""
+    raw = json.dumps({"packages": pairs}).encode()
+    status, reply = call("POST", f"{api}/registry/npm/-/shipgate/burst", raw, {"authorization": f"Bearer {token}"}, timeout=120)
+    if status != 200:
+        return {"error": str(reply.get("error") or reply.get("detail") or f"HTTP {status}")}
+    return reply
+
+
+def proxy_install(api: str, args, spec: str) -> int:
+    """Registry on: send every package npm will download in one call, wait for the phone, then run npm."""
+    nerf = api.split("://", 1)[1]
+    token = _npmrc_value(f"//{nerf}/registry/npm/:_authToken=")
+    if not token:
+        say_line("FAIL", f"fail closed: {npmrc_path()} has no Ship Gate token. Run shipgate registry off, then on.")
+        return ERROR
+    if spec:
+        pairs, problem = dry_run_packages(args.npm, spec, args.npm_args)
+    else:
+        try:
+            pairs, problem = lock_pairs((Path.cwd() / "package-lock.json").read_bytes()), ""
+        except (OSError, ValueError, AttributeError) as exc:
+            pairs, problem = [], f"no readable package-lock.json here ({type(exc).__name__}). Name a package: shipgate install name@version"
+    if problem:
+        say_line("FAIL", f"fail closed: {problem}. Not installed.")
+        return ERROR
+    reply = preflight(api, token, pairs)
+    if reply.get("error"):
+        say_line("FAIL", f"fail closed: the gate did not take the list ({reply['error']}). Not installed.")
+        return ERROR
+    blocked = [b for b in (reply.get("blocked") or []) if isinstance(b, dict)]
+    if blocked:
+        say_line("block", f"not installed: {len(blocked)} of {len(pairs)} packages are blocked")
+        for item in blocked:
+            say_line("block", f"{item.get('name')}@{item.get('version')}: {str(item.get('reason') or 'blocked')[:200]}")
+        return REFUSED_EXIT
+    gate_id = str(reply.get("gate_id") or "")
+    held = reply.get("held") or 0
+    if held and not gate_id:
+        say_line("FAIL", "fail closed: the gate held packages but gave no gate id. Not installed.")
+        return ERROR
+    if gate_id:
+        phone, console = links(api, gate_id)
+        say_line("held", f"{held} packages wait for your phone. Give a reason, then say allow (or block).")
+        say_line("held", f"phone   {phone}")
+        say_line("held", f"console {console}")
+        code = wait_install(api, gate_id, args.wait, args.poll)
+        if code != OK:
+            say_line("block" if code == REFUSED_EXIT else "held", f"not installed: {spec or 'package-lock.json'}")
+            return code
+        say_line("ok", "allowed on the phone. Running npm install; the gate serves the allowed files.")
+    else:
+        say_line("ok", f"all {len(pairs)} packages were allowed before. Running npm install.")
+    try:
+        return subprocess.call([args.npm, "install", *([spec] if spec else []), *args.npm_args])
+    except OSError as exc:
+        say_line("FAIL", f"fail closed: could not run {args.npm} ({type(exc).__name__})")
+        return ERROR
+
+
 def cmd_uninstall(args) -> int:
     home = ship_home()
     if not confirm(f"Remove {home} and the PATH lines shipgate added?", args.yes):
@@ -1416,7 +1597,7 @@ def build_parser() -> argparse.ArgumentParser:
     release.set_defaults(func=cmd_release)
 
     install = sub.add_parser("install", help="ask the gate before npm install (extra npm args go after --)")
-    install.add_argument("package", help="name@exact-version, for example left-pad@1.3.0")
+    install.add_argument("package", nargs="?", default="", help="name@exact-version, for example left-pad@1.3.0 (none: the package-lock.json here, with registry on)")
     install.add_argument("--wait", type=float, default=300, help="seconds to wait for the phone (default 300)")
     install.add_argument("--poll", type=float, default=1.0, help=argparse.SUPPRESS)
     install.add_argument("--npm", default="npm", help="npm binary to run after an allow (default npm)")
@@ -1453,6 +1634,11 @@ def build_parser() -> argparse.ArgumentParser:
     guard.add_argument("action", choices=("on", "off", "status"))
     guard.add_argument("--yes", action="store_true", help="do not ask before changing your PATH")
     guard.set_defaults(func=cmd_guard)
+
+    registry = sub.add_parser("registry", help="on, off or status: npm downloads every package through the gate")
+    registry.add_argument("action", choices=("on", "off", "status"))
+    registry.add_argument("--yes", action="store_true", help="do not ask before changing ~/.npmrc")
+    registry.set_defaults(func=cmd_registry)
 
     uninstall = sub.add_parser("uninstall", help="remove ~/.shipgate and the PATH lines it added")
     uninstall.add_argument("--yes", action="store_true", help="do not ask")
