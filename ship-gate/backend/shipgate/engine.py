@@ -675,7 +675,7 @@ def run_preinstall(body: dict) -> dict:
         # One source of truth: the same live lookup and checks as the spoken "install <name>@<version>".
         from shipgate.services import begin_dev_install
 
-        opened = begin_dev_install(*bare)
+        opened = begin_dev_install(*bare, dependencies=body.get("dependencies"))
         report = {
             "decision": opened.get("decision") or "block",
             "status": opened.get("status"),

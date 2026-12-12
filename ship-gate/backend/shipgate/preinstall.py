@@ -105,6 +105,47 @@ def check_maintainer_and_young_dependency(body: dict, now: datetime) -> dict:
     return _check("4", "maintainer change", "allow", "publisher is unchanged and added dependencies are not days old")
 
 
+DEP_NAME = re.compile(r"^(@[a-z0-9][\w.-]{0,100}/)?[a-z0-9][\w.-]{0,200}$", re.I)
+DEP_VERSION = re.compile(r"^[\w.+-]{1,64}$")
+
+
+def _listed(items: list[str], limit: int = 3) -> str:
+    more = f" and {len(items) - limit} more" if len(items) > limit else ""
+    return ", ".join(items[:limit]) + more
+
+
+def check_dependencies(body: dict, now: datetime) -> dict:
+    """The packages npm would add with this one (from the CLI's dry run): OSV advisories and publish age."""
+    from shipgate import advisories, registry_live, triage
+
+    top = (str(body.get("package_name") or ""), str(body.get("version") or ""))
+    deps = [dep for dep in triage.extract_deps(None, body.get("dependencies")) if (dep.get("name"), dep.get("version")) != top]
+    if not deps:
+        return _check("deps", "dependencies", "allow", "npm adds no other packages with this one")
+    # Names come from npm output: untrusted. Anything that is not a package name never reaches the spoken text.
+    if not all(DEP_NAME.match(str(dep.get("name") or "")) and DEP_VERSION.match(str(dep.get("version") or "")) for dep in deps):
+        return _check("deps", "dependencies", "block", "a dependency name or version from the npm dry run is not valid; fail closed")
+    pairs = list(dict.fromkeys((str(dep["name"]), str(dep["version"])) for dep in deps))
+    block: list[str] = []
+    hold: list[str] = []
+    for finding in advisories.package_advisories([{"name": name, "version": version} for name, version in pairs]):
+        (block if finding.severity == "block" else hold).append(finding.summary.rstrip(".") + ".")
+    times = registry_live.publish_times(pairs) if registry_live.enabled() else {}
+    ages = {pair: _age_hours(stamp, now) for pair, stamp in times.items()}
+    young = [f"{name}@{version}" for (name, version), hours in ages.items() if hours is not None and hours < 72]
+    unread = len(pairs) - sum(1 for hours in ages.values() if hours is not None)
+    if young:
+        hold.append(f"Published less than 72 hours ago: {_listed(young)}.")
+    if unread:
+        hold.append(f"The publish time of {unread} {'dependency was' if unread == 1 else 'dependencies were'} not read, so a person checks {'it' if unread == 1 else 'them'}.")
+    if block or hold:
+        said = (block + hold)[:4]
+        rest = len(block + hold) - len(said)
+        tail = [f"There are {rest} more dependency findings."] if rest else []
+        return _check("deps", "dependencies", "block" if block else "hold", " ".join(said + tail))
+    return _check("deps", "dependencies", "allow", f"{len(pairs)} dependencies have no known advisory and are older than 72 hours")
+
+
 def _osv_rows(body: dict) -> tuple[list[dict] | None, str]:
     """One OSV.dev read per package body, shared by checks 5 and 11. (rows, "") or (None, error)."""
     cached = body.get("_osv_live")
@@ -783,6 +824,8 @@ def evaluate(body: dict, now: datetime | None = None) -> dict:
     elif _osv_live(body):
         # Live registry mode: check 11 asks OSV for the package itself. Fixture mode is unchanged.
         checks.append(check_known_vulns(body))
+    if phase == "install" and "dependencies" in body:
+        checks.append(check_dependencies(body, moment))
     if phase == "release":
         checks.extend(
             [

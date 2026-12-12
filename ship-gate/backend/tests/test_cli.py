@@ -28,6 +28,8 @@ def cli(monkeypatch):
     module = _load(ROOT / "cli" / "shipgate.py", "shipgate_cli_under_test")
     monkeypatch.setattr(module.time, "sleep", lambda _s: None)
     monkeypatch.setattr(module, "_warm_in_background", lambda api: None)
+    # No real npm: the dry run adds nothing else (tests/test_install_dependencies.py covers the parse).
+    monkeypatch.setattr(module, "dry_run_packages", lambda npm, spec, npm_args: ([], ""))
     for key in ("SHIPGATE_CI_HMAC_SECRET", "SHIPGATE_TEAM_ID", "SHIPGATE_TEAM_KEY", "GITHUB_OUTPUT", "GITHUB_SERVER_URL"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("SHIPGATE_API_URL", "https://gate.example.test")

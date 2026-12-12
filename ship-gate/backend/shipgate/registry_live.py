@@ -340,6 +340,29 @@ def lookup(spec: str, *, read_at: datetime | None = None) -> dict:
     return body
 
 
+DEP_TIME_READS = 50
+
+
+def publish_times(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], str | None]:
+    """Publish time of each (name, version) from its packument, for at most DEP_TIME_READS pairs.
+
+    None when the read or the time failed. Pairs past the cap are left out; the caller says so.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(pair: tuple[str, str]) -> str | None:
+        try:
+            times = json.loads(_fetch(f"{REGISTRY}/{quote(pair[0], safe='@')}", PACKUMENT_MAX)).get("time") or {}
+            value = times.get(pair[1])
+            return value if isinstance(value, str) else None
+        except Exception:
+            return None
+
+    capped = pairs[:DEP_TIME_READS]
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="npm-dep-time") as pool:
+        return dict(zip(capped, pool.map(one, capped)))
+
+
 def fenced_facts(body: dict) -> dict:
     """Short registry facts for the evidence bundle. build_bundle puts them inside the nonce fence."""
     return {

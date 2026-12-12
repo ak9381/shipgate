@@ -625,6 +625,33 @@ def split_spec(spec: str) -> tuple[str, str]:
     return head, version
 
 
+# npm 10 prints the dry-run tree as text lines ("add <name> <version>", "change <name> <old> => <new>")
+# before a JSON summary that only holds counts. Same parse as the install-guard shim.
+NPM_ADD_LINE = re.compile(r"^\s*(?:add|change) (\S+) (?:\S+ => )?(\S+)\s*$", re.M)
+DRY_RUN_FLAGS = ("--dry-run", "--json", "--ignore-scripts")
+
+
+def dry_run_packages(npm: str, spec: str, npm_args: list[str]) -> tuple[list[dict], str]:
+    """([{name, version}], "") for what npm would add, or ([], problem). Runs no install scripts."""
+    argv = [npm, "install", spec, *[arg for arg in npm_args if arg not in DRY_RUN_FLAGS], *DRY_RUN_FLAGS]
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return [], f"could not run the npm dry run ({type(exc).__name__})"
+    text = f"{done.stdout or ''}\n{done.stderr or ''}"
+    cut = min((i for i in (text.find("{"), text.find("[")) if i != -1), default=-1)
+    try:
+        summary = json.loads(text[cut:]) if cut != -1 else None
+    except ValueError:
+        summary = None
+    if done.returncode != 0 or summary is None:
+        return [], "npm dry run did not resolve a package tree"
+    added = [{"name": m[1], "version": m[2]} for m in NPM_ADD_LINE.finditer(done.stdout or "")]
+    if isinstance(summary, dict) and int(summary.get("added") or 0) > 0 and not added:
+        return [], "npm dry run listed no packages to check"
+    return added, ""
+
+
 def cmd_install(args) -> int:
     api, problem = _api(args)
     if problem:
@@ -637,6 +664,10 @@ def cmd_install(args) -> int:
     if not args.no_warm:
         _warm_in_background(api)
     if not _healthy(api):
+        return ERROR
+    dependencies, problem = dry_run_packages(args.npm, f"{name}@{version}", args.npm_args)
+    if problem:
+        say(f"fail closed: {problem}. Not installed.")
         return ERROR
     body: dict = {}
     if args.facts:
@@ -659,6 +690,7 @@ def cmd_install(args) -> int:
             "version": version,
             "requested_by": "shipgate-cli",
             "command": f"npm install {name}@{version}",
+            "dependencies": dependencies,
         }
     )
     # The gate reads npm, OSV.dev and the tarball when no facts are sent, and may cold start: allow 120 s.
