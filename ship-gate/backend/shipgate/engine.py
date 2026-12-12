@@ -854,6 +854,7 @@ def check_install(body: dict) -> dict:
         blocks = any(item["kind"] in ("malicious", "unknown") for item in items)
         gate.checks = [{"id": "deps", "name": "dependencies", "decision": "block" if blocks else "hold",
                         "reason": " ".join(item["text"] for item in items[:4]), "items": items}]
+        store.persist_gate(gate.id)  # _finish already saved the gate; save it again with the deps check
     if one_shot:
         store.append_event(gate.id, "allow_once.consumed", {"artefact_sha256": announced}, _now())
     if scanned:

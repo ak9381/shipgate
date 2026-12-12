@@ -143,3 +143,28 @@ def test_the_requested_package_own_listing_is_not_called_a_dependency(client, mo
     spoken = [risk["summary"] for risk in _hold_reasons(gate, SimpleNamespace(review={}))["risks"]]
     assert spoken[0].startswith("left-pad@1.3.0 is listed as malicious")
     assert "One dependency has a known advisory, GHSA-y." in spoken
+
+
+def test_install_check_persists_the_deps_check(client, monkeypatch):
+    """With SHIPGATE_STATE=firestore a gate is saved when it is marked. The last mark must see the deps check."""
+    from shipgate import state_store
+    from shipgate import store as store_mod
+    from shipgate.advisories import clear_cache
+    from tests.test_install_shim_target import _body, _osv_reply
+
+    store = store_mod.store
+    saved: dict[str, list] = {}
+
+    class Persist:
+        def mark(self, kind, key, *_doc):
+            if kind == "gate" and key in store.gates:
+                saved[key] = list(state_store.gate_to_doc(store.gates[key]).get("checks") or [])
+
+    monkeypatch.setattr(store, "persist", Persist())
+    clear_cache()
+    monkeypatch.setenv("SHIPGATE_ADVISORY_MODE", "live")
+    monkeypatch.setattr("shipgate.advisories.httpx.post", _osv_reply({"dep-y": [{"id": "MAL-2025-7"}]}))
+    result = client.post("/api/v1/install/check", json=_body([{"name": "dep-y", "version": "1.0.0"}])).json()
+    clear_cache()
+    deps = [check for check in saved[result["gate_id"]] if check.get("id") == "deps"]
+    assert deps and deps[0]["items"][0]["kind"] == "malicious"
