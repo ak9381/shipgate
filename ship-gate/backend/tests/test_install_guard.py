@@ -3,7 +3,9 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import threading
+import pytest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -52,6 +54,7 @@ def _project(tmp_path, scripts=None):
     (tmp_path / "package.json").write_text(json.dumps(body))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake npm is a POSIX shell script")
 def test_backend_down_does_not_install(tmp_path):
     _project(tmp_path)
     log = tmp_path / "npm.log"
@@ -97,6 +100,7 @@ def test_postinstall_is_not_executed_when_the_gate_is_down(tmp_path):
     assert not (tmp_path / "node_modules").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake npm is a POSIX shell script")
 def test_hold_does_not_call_real_install_and_allow_does(tmp_path):
     _project(tmp_path)
     log = tmp_path / "npm.log"

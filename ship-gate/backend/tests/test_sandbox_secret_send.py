@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import sys
 import subprocess
 
 import pytest
@@ -97,6 +98,7 @@ def test_a_secret_send_report_cannot_be_softened_by_its_own_status():
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node on PATH")
+@pytest.mark.skipif(sys.platform == "win32", reason="the sandbox runs on the Linux CI runner only")
 def test_real_hook_sees_the_read_and_refuses_the_post(tmp_path):
     """hook.cjs under Node: the secret key name is logged (never its value), the POST is refused.
 

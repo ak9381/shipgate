@@ -236,14 +236,14 @@ def test_ci_script_sends_base_copies_of_pages_and_workflows(tmp_path):
     repo = tmp_path / "repo"
     (repo / "public").mkdir(parents=True)
     (repo / ".github" / "workflows").mkdir(parents=True)
-    (repo / "public" / "index.html").write_text(PAGE)
-    (repo / ".github" / "workflows" / "release.yml").write_text(RELEASE_WORKFLOW)
+    (repo / "public" / "index.html").write_text(PAGE, newline="")
+    (repo / ".github" / "workflows" / "release.yml").write_text(RELEASE_WORKFLOW, newline="")
     git("init", "-q")
     git("add", ".")
     git("-c", "user.email=t@example.test", "-c", "user.name=t", "commit", "-q", "-m", "base")
     base = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
-    (repo / "public" / "index.html").write_text(WIDGET)
-    (repo / ".github" / "workflows" / "preview.yml").write_text(RISKY_WORKFLOW)
+    (repo / "public" / "index.html").write_text(WIDGET, newline="")
+    (repo / ".github" / "workflows" / "preview.yml").write_text(RISKY_WORKFLOW, newline="")
     blob = _shop(
         {
             "package/public/index.html": WIDGET,

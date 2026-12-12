@@ -3,6 +3,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -109,7 +110,7 @@ def test_demo_workflow_waits_and_does_not_run_the_package(tmp_path):
     env = os.environ.copy()
     env.pop("SHIPGATE_API_URL", None)
     done = subprocess.run(
-        [str(ROOT / "backend" / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "shipgate_install.py"), "--fixture", str(ROOT / "fixtures" / "demo-lodahs.json")],
+        [sys.executable, str(ROOT / "scripts" / "shipgate_install.py"), "--fixture", str(ROOT / "fixtures" / "demo-lodahs.json")],
         capture_output=True,
         text=True,
         env=env,

@@ -1120,7 +1120,7 @@ class LiveRelay:
             # since are the rest of that answer or a new one; the continuation rule decides, not this.
             return
         count = 0
-        while count < len(self.heard_at) and self.heard_at[count] < answered_at:
+        while count < len(self.heard_at) and self.heard_at[count] <= answered_at:  # <=: Windows clock ticks ~15 ms
             count += 1
         if not count:
             return

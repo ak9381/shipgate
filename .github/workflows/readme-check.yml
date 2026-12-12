@@ -1,6 +1,8 @@
 name: README setup check (Windows, macOS, Linux)
 
-# Runs the README's "Setup and run" commands on all three OSes, so the steps judges copy are known to work.
+# Runs the README's "Setup and run" steps on all three OSes, so the commands judges copy are known to work:
+# install, the test suites, then the README's own step 2 (bash or PowerShell, taken from README.md as written)
+# against a real local server, and step 3.
 on:
   push:
     branches: [main, readme-crossplatform]
@@ -18,19 +20,85 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Backend tests (stub model, no key, no network to Google)
-        working-directory: ship-gate/backend
+
+      - name: "Step 1: install"
+        shell: bash
         run: |
-          uv sync
-          uv run pytest -q -p no:warnings
-      - name: Console build and tests
+          cd ship-gate/backend && uv sync
+          cd ../packages/web-console && npm ci
+
+      - name: "Step 7: backend tests (stub model, no key)"
+        working-directory: ship-gate/backend
+        run: uv run pytest -q -p no:warnings
+
+      - name: "Step 7: console tests and build"
         working-directory: ship-gate/packages/web-console
         run: |
-          npm ci
-          npm run build
           npm test
+          npm run build
+
+      - name: Take the README's step 2 and 3 blocks as written
+        run: python .github/scripts/readme_blocks.py ${{ runner.temp }}
+
+      - name: "Step 2: start the server (bash)"
+        if: runner.os != 'Windows'
+        shell: bash
+        working-directory: ship-gate/backend
+        run: |
+          nohup uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741 > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8741/api/v1/health > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"; exit 1
+
+      - name: "Step 2: start the server (PowerShell)"
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: ship-gate/backend
+        run: |
+          Start-Process -FilePath uv -ArgumentList "run","uvicorn","shipgate.main:app","--host","127.0.0.1","--port","8741" -RedirectStandardOutput "$env:RUNNER_TEMP\server.log" -RedirectStandardError "$env:RUNNER_TEMP\server.err" -NoNewWindow
+          foreach ($i in 1..60) { try { Invoke-RestMethod http://127.0.0.1:8741/api/v1/health | Out-Null; exit 0 } catch { Start-Sleep 1 } }
+          Get-Content "$env:RUNNER_TEMP\server.err"; exit 1
+
+      - name: "Step 2: the README's bash block"
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          bash "$RUNNER_TEMP/step2.sh" | tee "$RUNNER_TEMP/step2.out"
+          grep -q "^fake fake-LLM" "$RUNNER_TEMP/step2.out"
+          grep -q "^go False" "$RUNNER_TEMP/step2.out"
+          grep -q "^go True None held" "$RUNNER_TEMP/step2.out"
+          grep -q '"status":"rolling_out"' "$RUNNER_TEMP/step2.out"
+
+      - name: "Step 2: the README's PowerShell block"
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $out = & "$env:RUNNER_TEMP\step2.ps1" | Out-String
+          $out
+          if ($out -notmatch "(?m)^fake fake-LLM") { throw "health line missing" }
+          if ($out -notmatch "(?m)^go False") { throw "early go was not refused" }
+          if ($out -notmatch "(?m)^go True\s+held") { throw "go was not accepted after a passed reason" }
+          if ($out -notmatch '"status":"rolling_out"') { throw "ship did not start the rollout" }
+
+      - name: "Step 3: rebuild the data (PowerShell)"
+        if: runner.os == 'Windows'
+        working-directory: ship-gate/backend
+        shell: pwsh
+        run: |
+          $out = Get-Content "$env:RUNNER_TEMP\step3.txt" | ForEach-Object { "+ $_"; Invoke-Expression $_ } | Out-String
+          $out
+          if ($out -notmatch "Passed: 51 of 51") { throw "eval did not pass 51 of 51" }
+          if ($out -notmatch '"ok": true') { throw "snapshot chain did not verify" }
+
+      - name: "Step 3: rebuild the data (bash)"
+        if: runner.os != 'Windows'
+        working-directory: ship-gate/backend
+        shell: bash
+        run: |
+          while IFS= read -r cmd; do echo "+ $cmd"; eval "$cmd" | tee -a "$RUNNER_TEMP/step3.out"; done < "$RUNNER_TEMP/step3.txt"
+          grep -q "Passed: 51 of 51" "$RUNNER_TEMP/step3.out"
+          grep -q '"ok": true' "$RUNNER_TEMP/step3.out"

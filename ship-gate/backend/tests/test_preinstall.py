@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -182,7 +183,7 @@ def test_cli_and_ci_hook_fail_closed(tmp_path):
     del body["published_at"]
     path.write_text(json.dumps(body), encoding="utf-8")
     cli = subprocess.run(
-        [str(ROOT / "backend" / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "preinstall_gate.py"), str(path)],
+        [sys.executable, str(ROOT / "scripts" / "preinstall_gate.py"), str(path)],
         capture_output=True,
         text=True,
         check=False,
@@ -190,7 +191,7 @@ def test_cli_and_ci_hook_fail_closed(tmp_path):
     assert cli.returncode == 1
     assert "fail closed" in cli.stdout
     hook = subprocess.run(
-        [str(ROOT / "backend" / ".venv" / "bin" / "python"), str(ROOT / "scripts" / "ci_preinstall.py"), str(path)],
+        [sys.executable, str(ROOT / "scripts" / "ci_preinstall.py"), str(path)],
         capture_output=True,
         text=True,
         check=False,

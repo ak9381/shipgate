@@ -62,7 +62,7 @@ def test_a_repeat_pipeline_ship_does_not_reset_a_widened_rollout(client):
 
 
 def test_phone_does_not_call_ship_for_ci_gates():
-    source = PHONE.read_text()
+    source = PHONE.read_text(encoding="utf-8")
     assert "Bound. The pipeline re-checks the bytes, then deploys." in source
     # Every place that used to ship after a bound go goes through shipOrWait, and only shipOrWait calls ship.
     assert source.count('callTool("ship")') == 1
