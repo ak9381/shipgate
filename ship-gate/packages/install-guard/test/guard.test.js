@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { addedPackages, requestedTarget } from "../lib/guard.js";
+
+const dryRun = "add lodahs 0.0.1\nadd left-pad 1.3.0\nchange is-odd 1.0.0 => 3.0.1\n{\"added\":2}\n";
+
+test("test_shim_reports_the_requested_package_not_the_project", () => {
+  const added = addedPackages(dryRun);
+  assert.deepEqual(added.map((pkg) => `${pkg.name}@${pkg.version}`), ["lodahs@0.0.1", "left-pad@1.3.0", "is-odd@3.0.1"]);
+  assert.deepEqual(requestedTarget(["left-pad@^1.3.0"], added), { name: "left-pad", version: "1.3.0" });
+  assert.deepEqual(requestedTarget(["@scope/pkg@2"], [{ name: "@scope/pkg", version: "2.0.0" }]), { name: "@scope/pkg", version: "2.0.0" });
+  // a flag value before the spec is skipped when the spec is in the added list
+  assert.deepEqual(requestedTarget(["./dir", "left-pad"], added), { name: "left-pad", version: "1.3.0" });
+  assert.equal(requestedTarget([], added), null);
+});

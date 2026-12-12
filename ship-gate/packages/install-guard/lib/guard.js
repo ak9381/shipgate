@@ -73,6 +73,30 @@ function extractDeps(node, out = [], depth = 0) {
   return out;
 }
 
+// npm 10 prints the dry-run tree as text lines ("add <name> <version>", "change <name> <old> => <new>")
+// before a JSON summary that only holds counts.
+export function addedPackages(text) {
+  const out = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const match = line.trim().match(/^(?:add|change) (\S+) (?:\S+ => )?(\S+)$/);
+    if (match) out.push({ name: match[1], version: match[2], spec: "" });
+  }
+  return out;
+}
+
+function specName(spec) {
+  const at = spec.indexOf("@", 1);
+  return at === -1 ? spec : spec.slice(0, at);
+}
+
+// The package the user asked for, not the project. Null for a bare "npm install" of the project itself.
+export function requestedTarget(specs, added) {
+  const names = specs.map(specName);
+  const name = names.find((item) => added.some((pkg) => pkg.name === item)) || names[0];
+  if (!name) return null;
+  return { name, version: added.find((pkg) => pkg.name === name)?.version || null };
+}
+
 function parseJson(text) {
   const start = text.indexOf("{");
   const list = text.indexOf("[");
@@ -131,13 +155,16 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
     return fail("npm dry-run did not resolve a package tree");
   }
 
-  const pkg = readPackage(cwd);
+  const added = addedPackages(dry.stdout || "");
+  const specs = tool === "npx" ? [commandName(argv)] : argv.slice(argv.indexOf(commandName(argv)) + 1).filter((arg) => !arg.startsWith("-"));
+  const target = requestedTarget(specs, added);
+  const pkg = target ? { name: target.name, version: target.version } : readPackage(cwd);
   const api = (env.SHIPGATE_API_URL || "http://127.0.0.1:8741").replace(/\/$/, "");
   const body = {
     package_name: pkg.name || commandName(argv.slice(1)) || "unknown",
     version: pkg.version || null,
     scripts: pkg.scripts || {},
-    dependencies: extractDeps(parsed),
+    dependencies: [...added, ...extractDeps(parsed)],
     dry_run: parsed,
     description: pkg.description || "",
     requested_by: "install-guard",

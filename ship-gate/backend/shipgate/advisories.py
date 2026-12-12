@@ -184,16 +184,26 @@ def waiver_events(body: dict, now) -> list[dict]:
 
 
 def _findings_from_osv(name: str, version: str, row: dict) -> list[Finding]:
-    found: list[Finding] = []
+    """One finding per advisory. Records that alias each other collapse into one. A MAL- id blocks."""
+    groups: list[list[str]] = []
     for vuln in row.get("vulns") or []:
         vid = str(vuln.get("id") or "")
         if not vid or vid == JDK_CVE:
             continue
-        found.append(Finding(vid, "high", f"OSV lists {vid} for {name}@{version}", "osv.dev"))
-        for alias in vuln.get("aliases") or []:
-            alias_id = str(alias)
-            if alias_id.startswith("GHSA-") and alias_id != JDK_CVE:
-                found.append(Finding(alias_id, "high", f"GHSA alias {alias_id} for {name}@{version}", "ghsa-via-osv"))
+        ids = [vid] + [str(alias) for alias in vuln.get("aliases") or [] if str(alias) != JDK_CVE]
+        merged = [group for group in groups if set(group) & set(ids)]
+        for group in merged:
+            groups.remove(group)
+        ids = list(dict.fromkeys(sum(merged, []) + ids))
+        groups.append(ids)
+    found: list[Finding] = []
+    for ids in groups:
+        listed = ", ".join(ids)
+        mal = next((vid for vid in ids if vid.startswith("MAL-")), None)
+        if mal:
+            found.append(Finding(mal, "block", f"{name}@{version} is listed as malicious ({listed})", "osv.dev"))
+        else:
+            found.append(Finding(ids[0], "high", f"OSV lists {listed} for {name}@{version}", "osv.dev"))
     return found
 
 
