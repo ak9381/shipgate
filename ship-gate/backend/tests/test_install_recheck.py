@@ -354,3 +354,29 @@ def test_recheck_skips_symlinked_snapshot_folders(setup, monkeypatch, tmp_path_f
     monkeypatch.setattr(cli, "call", lambda *a, **k: posts.append(a) or (200, {}))
     assert cli.recheck_installs("http://127.0.0.1:8741", 5, 1, "npm") == 0
     assert posts == []
+
+
+def test_an_install_the_server_did_not_record_is_not_rechecked_and_never_blocks(setup, client, monkeypatch, capsys):
+    """A trial key gets 401 on install/installed. The install already ran: its snapshot is kept, marked untracked,
+    and the next install goes ahead without re-checking it."""
+    cli, npm_calls, project = setup
+    real_call = cli.call
+
+    def refuse_installed(method, url, raw=None, headers=None, timeout=20):
+        if url.endswith("/install/installed"):
+            return 401, {"detail": "fail closed: this key is for another gate"}
+        return real_call(method, url, raw, headers, timeout)
+
+    monkeypatch.setattr(cli, "call", refuse_installed)
+    _on_poll(cli, monkeypatch, lambda: _allow(client))
+    assert cli.main(["install", "esbuild@0.28.2", "--no-warm", "--wait", "5"]) == 0
+    assert "This install is not re-checked: the server did not record it (401)." in capsys.readouterr().out
+    first = next((project / ".shipgate").glob("pre-*"))
+    assert (first / ".untracked").read_text(encoding="utf-8").strip() == "401"
+
+    rechecks = []
+    monkeypatch.setattr(cli, "call", lambda m, u, *a, **k: (rechecks.append(u) if u.endswith("/recheck") else None) or refuse_installed(m, u, *a, **k))
+    _on_poll(cli, monkeypatch, lambda: _allow(client))
+    assert cli.main(["install", "esbuild@0.28.2", "--no-warm", "--wait", "5"]) == 0
+    assert rechecks == []
+    assert (first / "package.json").read_bytes() == BEFORE_PKG and (first / "package-lock.json").read_bytes() == BEFORE_LOCK

@@ -665,6 +665,7 @@ def dry_run_packages(npm: str, spec: str, npm_args: list[str]) -> tuple[list[dic
 SNAP_ROOT = ".shipgate"
 GATE_ID = re.compile(r"g_[0-9a-f]{12}")  # engine._gid("g_"): ids name snapshot folders, so nothing else is used
 RESOLVED_MARK = ".resolved"
+UNTRACKED_MARK = ".untracked"
 SNAP_FILES = ("package.json", "package-lock.json")
 RESTORED_MARK = ".restored"
 
@@ -724,18 +725,27 @@ def take_snapshot(gate_id: str, api: str = "") -> tuple[Path | None, dict]:
     return snap, hashes
 
 
-def report_installed(api: str, gate_id: str, hashes: dict) -> None:
-    """Tell the gate what npm installed, so a later re-check can call the phone and a rollback can check the snapshot."""
+def report_installed(api: str, gate_id: str, hashes: dict, snap: Path) -> None:
+    """Tell the gate what npm installed, so a later re-check can call the phone and a rollback can check the snapshot.
+
+    When the gate does not record it, the install already ran but is not tracked: mark the snapshot untracked (kept,
+    never deleted) so later re-checks skip it instead of refusing every install after it."""
     try:
         raw = (Path.cwd() / "package-lock.json").read_bytes()
         pairs = lock_pairs(raw)
     except (OSError, ValueError, AttributeError) as exc:
-        say(f"could not read package-lock.json after the install ({type(exc).__name__}): re-check is off for it.")
-        return
-    body = {"lockfile_sha256": hashlib.sha256(raw).hexdigest(), "packages": pairs, "snapshot": hashes}
-    status, reply = signed_post(api, f"/api/v1/gates/{gate_id}/install/installed", body)
-    if status != 200:
-        say(f"the gate did not record the install (HTTP {status}): re-check is off for it. The snapshot is kept.")
+        why = f"package-lock.json unreadable, {type(exc).__name__}"
+    else:
+        body = {"lockfile_sha256": hashlib.sha256(raw).hexdigest(), "packages": pairs, "snapshot": hashes}
+        status, _reply = signed_post(api, f"/api/v1/gates/{gate_id}/install/installed", body)
+        if status == 200:
+            return
+        why = str(status)
+    try:
+        (snap / UNTRACKED_MARK).write_text(why + "\n", encoding="utf-8")
+    except OSError:
+        pass  # without the mark the next re-check asks the gate, which refuses: held, with the --resolved hint
+    say(f"This install is not re-checked: the server did not record it ({why}).")
 
 
 def resolve_hint(gate_id: str) -> str:
@@ -818,7 +828,7 @@ def recheck_installs(api: str, wait_s: float, poll_s: float, npm: str) -> int:
         gate_id = snap.name[len("pre-") :]
         if snap.is_symlink() or not snap.is_dir() or not GATE_ID.fullmatch(gate_id):
             continue
-        if (snap / RESTORED_MARK).exists() or (snap / RESOLVED_MARK).exists():
+        if any((snap / mark).exists() for mark in (RESTORED_MARK, RESOLVED_MARK, UNTRACKED_MARK)):
             continue
         status, result = signed_post(api, f"/api/v1/gates/{gate_id}/install/recheck", {})
         if status == 404:
@@ -960,7 +970,7 @@ def cmd_install(args) -> int:
         say(f"fail closed: could not run {args.npm} ({type(exc).__name__})")
         return ERROR
     if code == 0 and snap is not None:
-        report_installed(api, gate_id, hashes)
+        report_installed(api, gate_id, hashes, snap)
     return code
 
 
