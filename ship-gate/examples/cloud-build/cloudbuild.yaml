@@ -1,0 +1,74 @@
+# Ship Gate in Google Cloud Build. UNTESTED on a real Cloud Build run: the gate step calls the same
+# shell example (ship-gate/examples/shell) and CLI that were run against a local gate.
+#
+# Steps run one after another. A step that exits non-zero fails the build and no later step runs.
+# The gate step exits 0 only when a person's spoken go is bound to this artefact's sha256 digest.
+# Refused or blocked (2), still held at the timeout (3), setup or network error (1) or a changed
+# artefact (4) all fail the build, so the deploy step never runs. Fail closed.
+#
+# Secret: one Secret Manager secret named shipgate-ci-key holding the signing key (the shared
+# SHIPGATE_CI_HMAC_SECRET, or your team's key when you set _SHIPGATE_TEAM_ID). It is read through
+# availableSecrets and secretEnv only. It is never written in this file and never printed.
+#
+# IAM: the Cloud Build service account needs roles/secretmanager.secretAccessor on that one secret:
+#   gcloud secrets add-iam-policy-binding shipgate-ci-key \
+#     --member=serviceAccount:<CLOUD_BUILD_SERVICE_ACCOUNT> --role=roles/secretmanager.secretAccessor
+
+steps:
+  # 1. Build. Pack the folder into one file, then save its digest so the deploy step can check it.
+  #    Replace this with your own build. A .tgz with a package.json also gets dependency checks.
+  - id: build
+    name: python:3.12-slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        mkdir -p dist
+        tar -czf dist/app.tgz -C "${_BUILD_DIR}" .
+        sha256sum dist/app.tgz > dist/artefact.sha256
+        cat dist/artefact.sha256
+
+  # 2. Ship Gate. Opens a gate through the signed webhook and waits for a spoken go on the phone.
+  #    It uses the shell example from this checkout, which uses the CLI file in this checkout.
+  #    With no team id the key is used as the shared secret; with a team id, as that team's key.
+  - id: ship-gate
+    name: python:3.12-slim
+    entrypoint: bash
+    secretEnv: [SHIPGATE_TEAM_KEY]
+    env:
+      - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
+      - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
+      - GIT_COMMIT=${COMMIT_SHA}
+    timeout: 900s # above the wait below
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        if [ -z "$$SHIPGATE_TEAM_ID" ]; then export SHIPGATE_CI_HMAC_SECRET="$$SHIPGATE_TEAM_KEY"; unset SHIPGATE_TEAM_KEY; fi
+        bash ship-gate/examples/shell/release-with-ship-gate.sh "${_SERVICE}" dist/app.tgz "${_WAIT_SECONDS}"
+
+  # 3. Deploy. Runs only after the gate step passed. Check the bytes are still the approved ones first.
+  - id: deploy
+    name: python:3.12-slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        sha256sum -c dist/artefact.sha256
+        echo "deploy dist/app.tgz here"
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/shipgate-ci-key/versions/latest
+      env: SHIPGATE_TEAM_KEY
+
+substitutions:
+  _SHIPGATE_API_URL: "" # required: your gate, https
+  _SHIPGATE_TEAM_ID: "" # optional: set it to sign with a per-team key
+  _SERVICE: demo-payments
+  _BUILD_DIR: ship-gate/demo-release
+  _WAIT_SECONDS: "600"
+
+timeout: 1200s
