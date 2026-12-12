@@ -1,5 +1,6 @@
 """SHIPGATE_STATE=firestore: write-through to a fake Firestore, then rebuild a fresh store from it."""
 
+import json
 import os
 import subprocess
 import sys
@@ -227,7 +228,7 @@ def test_a_stale_tip_takes_in_the_saved_events_before_it_appends(fake, monkeypat
         new.persist.stop()
 
 
-def test_a_fork_refuses_that_action_then_resyncs_and_goes_on(fake, monkeypatch, tmp_path):
+def test_a_fork_resyncs_and_saves_the_same_event_on_the_saved_tip(fake, monkeypatch, tmp_path):
     old, new = _two_instances(fake, monkeypatch, tmp_path)
     try:
         # The new instance holds an event the saved chain never got (its write was lost).
@@ -236,17 +237,18 @@ def test_a_fork_refuses_that_action_then_resyncs_and_goes_on(fake, monkeypatch, 
         new.persist = writer
         old.append_event("g_old", "old.step", {"n": 0}, "2026-12-12T01:00:01Z")
         saved = {key: dict(body) for key, body in fake.data["test_events"].items()}
-        with pytest.raises(state_store.ChainConflict):
-            new.append_event("g_new", "new.step", {"n": 0}, "2026-12-12T01:00:02Z")
-        # No saved event was changed; the instance now follows the saved chain plus a resync record.
+        event = new.append_event("g_new", "new.step", {"n": 0}, "2026-12-12T01:00:02Z")
+        # No saved event was changed. The lost event is kept in full, and the same new event is saved on top.
         assert all(fake.data["test_events"][key] == body for key, body in saved.items())
-        resync = new.events[-1]
+        orphan = fake.data["test_events_orphaned"][lost["hash"]]
+        assert state_store.loads(orphan["json"]) == lost
+        unverified = [json.loads(line) for line in (tmp_path / "new.jsonl.unverified").read_text().splitlines()]
+        assert [row["hash"] for row in unverified] == [lost["hash"]]
+        resync = new.events[-2]
         assert resync["kind"] == "chain.resync"
         assert resync["payload"]["lost_count"] == 1 and resync["payload"]["lost_hashes"] == [lost["hash"]]
-        assert [row["hash"] for row in new.events[:-1]] == [row["hash"] for row in old.events]
-        assert "new.step" not in [row["kind"] for row in new.events]
-        after = new.append_event("g_new", "new.step", {"n": 1}, "2026-12-12T01:00:03Z")
-        assert after["prev_hash"] == resync["hash"]
+        assert event["prev_hash"] == resync["hash"] and new.events[-1] == event
+        assert [row["hash"] for row in new.events[:-2]] == [row["hash"] for row in old.events]
         assert new.chain_report()["ok"] is True
     finally:
         old.persist.stop()
@@ -254,3 +256,38 @@ def test_a_fork_refuses_that_action_then_resyncs_and_goes_on(fake, monkeypatch, 
     report = _reload_report(monkeypatch, tmp_path)
     assert report["ok"] is True
     assert [row["kind"] for row in report["events"]][-3:] == ["old.step", "chain.resync", "new.step"]
+
+
+def test_an_event_is_never_dropped_while_firestore_is_down(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(state_store, "MAX_ATTEMPTS", 1)
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        fake.fail = RuntimeError("firestore down")
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")
+        deadline = time.monotonic() + 5
+        while one.persist.counts()["state_failed"] < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert one.persist.counts()["state_failed"] >= 2  # retried past MAX_ATTEMPTS
+        assert one.persist.event_backlog() == 1
+        fake.fail = None
+        assert one.persist.flush(timeout=5.0)
+        assert len(fake.data["test_events"]) == 1
+    finally:
+        one.persist.stop()
+
+
+def test_decisions_are_refused_while_events_are_not_reaching_firestore(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(state_store, "MAX_EVENT_BACKLOG", 0)
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        fake.fail = RuntimeError("firestore down")
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")  # not a decision: queued, not refused
+        with pytest.raises(state_store.AuditRefused):
+            one.append_event("g_1", "voice.decision", {"intent": "go"}, "2026-12-12T01:00:01Z", decision=True)
+        assert [row["kind"] for row in one.events] == ["step"]
+        fake.fail = None
+        assert one.persist.flush(timeout=5.0)
+        one.append_event("g_1", "voice.decision", {"intent": "go"}, "2026-12-12T01:00:02Z", decision=True)
+        assert one.chain_report()["ok"] is True and len(fake.data["test_events"]) == 2
+    finally:
+        one.persist.stop()

@@ -216,9 +216,11 @@ class Store:
     def stop_watcher(self) -> None:
         self._stop.set()
 
-    def append_event(self, gate_id: str, kind: str, payload: dict, ts: str) -> dict:
+    def append_event(self, gate_id: str, kind: str, payload: dict, ts: str, decision: bool = False) -> dict:
+        """Append to the hash chain. decision=True marks an event that records a decision: it is refused
+        (AuditRefused) while the Firestore event queue is over its bound, so no decision goes unaudited."""
         with self._lock:
-            event, saved = self._link_and_save(gate_id, kind, payload, ts)
+            event, saved = self._link_and_save(gate_id, kind, payload, ts, decision)
             self.events.append(event)
             self._append_jsonl(event)
             if self.persist is not None:
@@ -243,15 +245,20 @@ class Store:
             log.exception("audit sink")
         return event
 
-    def _link_and_save(self, gate_id: str, kind: str, payload: dict, ts: str) -> tuple[dict, bool]:
+    def _link_and_save(self, gate_id: str, kind: str, payload: dict, ts: str, decision: bool = False) -> tuple[dict, bool]:
         """Link the event to the tip. With Firestore, claim its slot first (create, never overwrite).
-        A taken slot means another instance appended: take in its events and link again. Returns
-        (event, saved). Raises ChainConflict, refusing the action, when the chains have forked."""
-        from shipgate.state_store import ChainConflict, dumps
+        A taken slot means another instance appended: take in its events and link again. If the saved
+        chain forked below this instance's tip, resync to it and link the same event again. Returns
+        (event, saved). Raises AuditRefused when the event cannot be audited; the action is refused."""
+        from shipgate.state_store import MAX_EVENT_BACKLOG, AuditRefused, ChainConflict, dumps
 
-        if self.chain_forked:
-            self._resync_locked()
-        for _attempt in range(8):
+        if self.persist is not None:
+            if self.chain_forked:
+                self._resync_locked()
+            if decision and self.persist.event_backlog() > MAX_EVENT_BACKLOG:
+                raise AuditRefused("audit events are not reaching Firestore; decisions are refused until the queue drains")
+        resyncs = 0
+        for _attempt in range(12):
             prev = self.events[-1]["hash"] if self.events else GENESIS
             event = {
                 "gate_id": gate_id,
@@ -269,45 +276,67 @@ class Store:
                 return event, True
             except ChainConflict:
                 newer = self.persist.read_events_from(seq)
+            except AuditRefused:
+                raise
             except Exception as exc:
                 # Firestore unreachable: keep today's rule. Memory and the local file hold the event and
                 # the writer retries it, still with create(), so it can never overwrite another event.
                 log.warning("audit event %s not saved yet (%s); queued", seq, type(exc).__name__)
                 return event, False
-            if not newer or not verify_events(newer, prev)["ok"]:
-                # Fail closed for this one action, then follow the saved chain (the store is the authority).
-                self.chain_forked = True
-                log.error("audit chain forked at slot %s; action refused, resyncing from the saved chain", seq)
-                self._resync_locked()
-                raise ChainConflict(f"audit chain forked at slot {seq}; action refused, resynced")
-            for row in newer:
-                self.events.append(row)
-                self._append_jsonl(row)
-        raise ChainConflict("audit slot still taken after retries")
+            if newer and verify_events(newer, prev)["ok"]:
+                for row in newer:
+                    self.events.append(row)
+                    self._append_jsonl(row)
+                continue
+            # The saved chain forked below this tip. Follow it (the store is the authority), then retry.
+            resyncs += 1
+            if resyncs > 3:
+                break
+            log.error("audit chain forked at slot %s; resyncing from the saved chain", seq)
+            self.chain_forked = True
+            self._resync_locked()
+        raise ChainConflict("audit event could not be saved after retries; action refused")
 
     def _resync_locked(self) -> None:
-        """Replace this instance's chain with the saved one and record what was not saved. Never writes
-        over a saved event. Raises (the action is refused) if the saved chain cannot be read."""
+        """Follow the saved chain from the last event both agree on. Local events the saved chain never
+        took are kept in full (events_orphaned in Firestore and the local unverified file) and named in a
+        chain.resync event. Never writes over a saved event or the local audit file. Raises (the action
+        is refused, and the next append tries again) if Firestore cannot be read."""
         from datetime import datetime, timezone
 
-        from shipgate.state_store import loads
+        from shipgate.governance import LocalJsonlSink
 
-        rows = [(doc.id, doc.to_dict() or {}) for doc in self.persist.col("events").stream()]
-        saved = [loads(body["json"]) for _id, body in sorted(rows, key=lambda row: int(row[1].get("seq", 0)))]
-        known = {row.get("hash") for row in saved}
-        lost = [row.get("hash") for row in self.events if row.get("hash") not in known]
+        self.chain_forked = True
+        keep = len(self.events)
+        while keep > 0:
+            row = self.persist.read_event(keep - 1)
+            if row is not None and row.get("hash") == self.events[keep - 1].get("hash"):
+                break
+            keep -= 1
+        saved: list[dict] = []
+        while True:
+            more = self.persist.read_events_from(keep + len(saved))
+            saved.extend(more)
+            if len(more) < 200:
+                break
+        lost = self.events[keep:]
+        for row in lost:
+            self.persist.save_orphan(row)
         self.persist.drop_pending_events()
-        self.events = saved
-        path = audit_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(json.dumps(row, sort_keys=True) + "\n" for row in saved), encoding="utf-8")
-        self.chain_needs_look = not verify_events(saved)["ok"]
+        for row in lost:
+            LocalJsonlSink().emit(row, broken=True)
+        self.events = self.events[:keep] + saved
+        self.chain_needs_look = not verify_events(self.events)["ok"]
         self.chain_forked = False
-        # Hashes only, no payload text. The local events stay in Cloud Logging if the sink is on.
         self.append_event(
             "local",
             "chain.resync",
-            {"lost_count": len(lost), "lost_hashes": lost[:50], "saved_tip": saved[-1]["hash"] if saved else GENESIS},
+            {
+                "lost_count": len(lost),
+                "lost_hashes": [row.get("hash") for row in lost][:50],
+                "orphaned_to": "events_orphaned",
+                "from_slot": keep,
+            },
             datetime.now(timezone.utc).isoformat(),
         )
 

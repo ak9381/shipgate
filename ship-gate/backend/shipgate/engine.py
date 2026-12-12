@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import logging
@@ -238,6 +239,26 @@ def _public_reviewer(session: Session | None) -> dict | None:
     if not review.get("verdict"):
         return None
     return {key: review.get(key) for key in REVIEWER_FIELDS if key in review}
+
+
+def _snapshot(*records) -> "callable":
+    """Copy a gate's and a session's fields. Calling the result puts them back."""
+    saved = [(obj, copy.deepcopy({k: v for k, v in vars(obj).items() if k != "artefact"})) for obj in records if obj is not None]
+
+    def undo() -> None:
+        for obj, fields in saved:
+            vars(obj).update(fields)
+
+    return undo
+
+
+def _audit_decision(undo, gate_id: str, kind: str, payload: dict, ts: str) -> dict:
+    """Append a decision event. If it cannot be audited, undo what the decision changed and refuse it."""
+    try:
+        return store.append_event(gate_id, kind, payload, ts, decision=True)
+    except Exception:
+        undo()
+        raise
 
 
 def _publish_gate(gate: Gate, extra: dict | None = None) -> None:
@@ -1889,20 +1910,22 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
 
 def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken: str, speaker: str | None) -> dict:
     if intent == "block_install":
+        undo = _snapshot(gate, session)
         gate.status = "blocked"
         gate.decision = "block"
         session.state = "closed"
         session.prompt = "Block is recorded. The install stays blocked."
-        if gate.burst:
-            from shipgate import bursts
-
-            bursts.approve(gate, speaker or "")
-        store.append_event(
+        _audit_decision(
+            undo,
             gate.id,
             "voice.decision",
             {"intent": "block_install", "accepted": True, "speaker": speaker or "", "artefact_sha256": spoken},
             _now(),
         )
+        if gate.burst:
+            from shipgate import bursts
+
+            bursts.approve(gate, speaker or "")
         _publish_gate(gate)
         return {"accepted": True, "intent": "block_install", "status": gate.status, "install": False, "shipped": False}
     expected = getattr(gate, "identity_sha256", "") or ""
@@ -1928,15 +1951,13 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
             "reason": "package identity hash does not match",
             "shipped": False,
         }
+    undo = _snapshot(gate, session)
     gate.status = "clear"
     gate.decision = "allow"
     session.state = "bound"
     session.prompt = "Allow is bound to this package name, version, and integrity hash."
-    if gate.burst:
-        from shipgate import bursts
-
-        bursts.approve(gate, speaker or "")
-    store.append_event(
+    _audit_decision(
+        undo,
         gate.id,
         "voice.decision",
         {
@@ -1948,6 +1969,10 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
         },
         _now(),
     )
+    if gate.burst:
+        from shipgate import bursts
+
+        bursts.approve(gate, speaker or "")
     _publish_gate(gate)
     return {"accepted": True, "intent": "allow_install", "status": gate.status, "install": True, "shipped": False}
 
@@ -2191,6 +2216,8 @@ def _speak(
     if scripted_intent == "swap" and text.lower().startswith("swap"):
         _, arg = parse_intent(text)
     spoken = artefact_sha256 or ""
+    undo = _snapshot(gate, session)
+    grant_one_shot = False
     needs_hash = intent in {"go", "allow_once", "widen"}
     matched = _accepted_hash(gate, spoken) if needs_hash else True
     accepted = matched and intent != "unknown"
@@ -2243,7 +2270,7 @@ def _speak(
             gate.decision = "hold"
             accepted = True
     elif intent == "allow_once":
-        store.grant_one_shot(spoken, gate.id, gate.team)
+        grant_one_shot = True  # granted only after the decision is audited
         gate.status = "allow_once_granted"
         gate.decision = "hold"
     elif intent == "swap":
@@ -2267,11 +2294,31 @@ def _speak(
     if accepted and intent == "go":
         session.state = "bound"
         session.prompt = "Go is bound to this artefact. The ship tool still has to re-check the hash."
-        _write_review_record(gate, session, (session.review or {}).get("transcript") or text, speaker or "", spoken)
-        if gate.kind == "cloud_deploy":
-            from shipgate.cloud_deploy import approve_after_go
+    try:
+        if accepted and intent == "go":
+            _write_review_record(gate, session, (session.review or {}).get("transcript") or text, speaker or "", spoken)
+        _audit_decision(
+            undo,
+            gate.id,
+            "voice.decision",
+            {
+                "intent": intent,
+                "accepted": accepted,
+                "artefact_sha256": spoken,
+                **({"speaker": speaker} if speaker else {}),
+                **({"effect": "rolled_back"} if accepted and intent == "hold" and gate.status == "rolled_back" else {}),
+            },
+            decision["at"],
+        )
+    except Exception:
+        undo()  # the silence deadline is still armed, so a held or moving gate still falls back safely
+        raise
+    if grant_one_shot:
+        store.grant_one_shot(spoken, gate.id, gate.team)
+    if accepted and intent == "go" and gate.kind == "cloud_deploy":
+        from shipgate.cloud_deploy import approve_after_go
 
-            approve_after_go(gate, speaker or "")
+        approve_after_go(gate, speaker or "")
     keep_deadline = (
         session.alert_reason == "health_spike"
         and gate.status == "rolling_out"
@@ -2285,18 +2332,6 @@ def _speak(
     elif accepted and intent in {"go", "hold", "allow_once", "swap"}:
         _stamp(gate, "t3_owner_speech_done_ns")
         gate.latency["human_turn_channel"] = channel
-    store.append_event(
-        gate.id,
-        "voice.decision",
-        {
-            "intent": intent,
-            "accepted": accepted,
-            "artefact_sha256": spoken,
-            **({"speaker": speaker} if speaker else {}),
-            **({"effect": "rolled_back"} if accepted and intent == "hold" and gate.status == "rolled_back" else {}),
-        },
-        decision["at"],
-    )
     replay = _save_replay(gate, session, "decision", text, intent, spoken, accepted)
     _publish_gate(gate)
     return {
@@ -2775,8 +2810,11 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
             "announced": gate.announced_sha256,
             "status": gate.status,
         }
+    undo = _snapshot(gate, session)
     apply(gate)
     refused = False
+    moved = {"percent": int(gate.rollout.get("percent") or 0)} if gate.status in {"rolling_out", "paused"} else {}
+    _audit_decision(undo, gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True, **moved}, _now())
     if intent == "widen":
         decision["used"] = True
     if intent == "go":
@@ -2786,8 +2824,6 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
             from shipgate import bursts
 
             refused = not bursts.approve(gate, decision.get("speaker") or "")
-    moved = {"percent": int(gate.rollout.get("percent") or 0)} if gate.status in {"rolling_out", "paused"} else {}
-    store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True, **moved}, _now())
     _publish_gate(gate)
     return {"accepted": True, "status_code": 200, "status": gate.status, "rollout": gate.rollout, "artefact_sha256": recomputed,
             **({"ledger_refused": True} if refused else {})}

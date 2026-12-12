@@ -50,6 +50,11 @@ FIRESTORE = "firestore"
 # Firestore allows about 1 MiB per document. Keep each saved JSON string well under it.
 MAX_DOC_CHARS = 900_000
 MAX_ATTEMPTS = 5
+# Seconds for one Firestore read or write on the append path, which runs under the store lock.
+TIMEOUT_S = 5.0
+# Audit events waiting for Firestore beyond this: new decisions are refused until the queue drains.
+# A chosen limit, not a measured one.
+MAX_EVENT_BACKLOG = 50
 # Session fields that hold time.monotonic() values.
 MONOTONIC_FIELDS = ("deadline", "opened_at", "last_activity")
 
@@ -205,7 +210,11 @@ def gate_from_doc(body: dict, artefact: bytes, gate_cls: type) -> Any:
     return gate_cls(**kwargs)
 
 
-class ChainConflict(Exception):
+class AuditRefused(Exception):
+    """The event cannot be audited, so the action that wrote it is refused (fail closed)."""
+
+
+class ChainConflict(AuditRefused):
     """The audit slot is taken: another instance appended first, or this chain forked from the saved one."""
 
 
@@ -229,6 +238,7 @@ class FirestoreState:
         self._dirty: dict[tuple[str, str], int] = {}
         self._payloads: dict[tuple[str, str], dict] = {}
         self._busy = False
+        self._inflight_events = 0
         self._stopped = False
         self._artefact_sha: dict[str, str] = {}
         self.written = 0
@@ -275,6 +285,16 @@ class FirestoreState:
             self._payloads.clear()
             self._cv.notify_all()
 
+    def _stop_wait(self, seconds: float) -> None:
+        with self._cv:
+            if not self._stopped:
+                self._cv.wait_for(lambda: self._stopped, timeout=seconds)
+
+    def event_backlog(self) -> int:
+        """Audit events not yet saved (queued or being written)."""
+        with self._cv:
+            return self._inflight_events + sum(1 for item in self._dirty if item[0] == "event")
+
     def drop_pending_events(self) -> None:
         """Forget queued event writes. Used on a resync: they belong to a chain that was not saved."""
         with self._cv:
@@ -290,6 +310,7 @@ class FirestoreState:
                 "state_failed": self.failed,
                 "state_dropped": self.dropped,
                 "state_last_error": self.last_error,
+                "state_event_backlog": self._inflight_events + sum(1 for item in self._dirty if item[0] == "event"),
             }
 
     def _run(self) -> None:
@@ -303,7 +324,8 @@ class FirestoreState:
                 payloads = {item: self._payloads.pop(item) for item in batch if item in self._payloads}
                 self._dirty.clear()
                 self._busy = True
-            retry = False
+                self._inflight_events = sum(1 for item in batch if item[0] == "event")
+            retry = 0
             # Events first, in chain order, so a crash mid-batch leaves the shortest gap.
             for item in sorted(batch, key=lambda pair: (pair[0] != "event", pair)):
                 try:
@@ -325,18 +347,20 @@ class FirestoreState:
                     with self._cv:
                         self.failed += 1
                         self.last_error = f"{item[0]} write failed ({type(exc).__name__})"
-                        if attempts < MAX_ATTEMPTS and not self._stopped:
+                        # An audit event is never dropped: it is retried until it is saved or the chain resyncs.
+                        if (attempts < MAX_ATTEMPTS or item[0] == "event") and not self._stopped:
                             self._dirty.setdefault(item, attempts)
                             if item in payloads:
                                 self._payloads.setdefault(item, payloads[item])
-                            retry = True
+                            retry = max(retry, attempts)
                         else:
                             self.dropped += 1
             with self._cv:
                 self._busy = False
+                self._inflight_events = 0
                 self._cv.notify_all()
             if retry:
-                time.sleep(0.5)
+                self._stop_wait(min(30.0, 0.5 * 2 ** min(retry - 1, 6)))
 
     # Writes -----------------------------------------------------------------------------------------
 
@@ -346,31 +370,45 @@ class FirestoreState:
     def append_event(self, seq: int, payload: dict) -> None:
         """Compare-and-set on the chain: create slot seq, or raise ChainConflict if it is taken."""
         if len(payload["json"]) > MAX_DOC_CHARS:
-            log.error("event %s is too large to save (%s chars); skipped", seq, len(payload["json"]))
-            return
+            # A skipped slot would hold back every later event, so refuse the action instead.
+            raise AuditRefused(f"event {seq} is too large to save ({len(payload['json'])} chars)")
         if seq > 0:
             # create() alone cannot see a fork that starts below this slot, so check the link too.
-            before = self.col("events").document(f"{seq - 1:012d}").get()
-            if not before.exists:
+            before = self.read_event(seq - 1)
+            if before is None:
                 raise RuntimeError(f"audit slot {seq - 1} is not saved yet")  # transient: the writer retries
-            if loads((before.to_dict() or {})["json"]).get("hash") != loads(payload["json"]).get("prev_hash"):
+            if before.get("hash") != loads(payload["json"]).get("prev_hash"):
                 raise ChainConflict(f"audit slot {seq - 1} holds a different event")
         try:
-            self.col("events").document(f"{seq:012d}").create({"seq": seq, "json": payload["json"]})
+            self.col("events").document(f"{seq:012d}").create({"seq": seq, "json": payload["json"]}, retry=None, timeout=TIMEOUT_S)
         except Exception as exc:
             if _is_already_exists(exc):
                 raise ChainConflict(f"audit slot {seq} is taken") from exc
             raise
 
-    def read_events_from(self, seq: int) -> list[dict]:
-        """Saved events from slot seq on, in order, up to the first empty slot."""
-        out = []
-        while True:
-            snap = self.col("events").document(f"{seq:012d}").get()
-            if not snap.exists:
-                return out
-            out.append(loads((snap.to_dict() or {})["json"]))
-            seq += 1
+    def read_event(self, seq: int) -> dict | None:
+        snap = self.col("events").document(f"{seq:012d}").get(retry=None, timeout=TIMEOUT_S)
+        return loads((snap.to_dict() or {})["json"]) if snap.exists else None
+
+    def read_events_from(self, seq: int, limit: int = 200) -> list[dict]:
+        """Saved events from slot seq on (after this instance's tip), in order, up to the first empty slot."""
+        out: list[dict] = []
+        while len(out) < limit:
+            row = self.read_event(seq + len(out))
+            if row is None:
+                break
+            out.append(row)
+        return out
+
+    def save_orphan(self, event: dict) -> None:
+        """Keep a local event the shared chain never took, in full, keyed by its hash. Never overwrites."""
+        try:
+            self.col("events_orphaned").document(str(event.get("hash"))).create(
+                {"json": dumps(event)}, retry=None, timeout=TIMEOUT_S
+            )
+        except Exception as exc:
+            if not _is_already_exists(exc):
+                raise
 
     def _write(self, item: tuple[str, str], payload: dict | None) -> None:
         kind, key = item
@@ -451,7 +489,7 @@ class _FakeDoc:
             self.client.data.setdefault(self.collection, {})[self.id] = json.loads(json.dumps(data))
             self.client.writes += 1
 
-    def create(self, data: dict) -> None:
+    def create(self, data: dict, **_kwargs) -> None:
         self.client.check()
         with self.client.lock:
             docs = self.client.data.setdefault(self.collection, {})
@@ -460,7 +498,8 @@ class _FakeDoc:
             docs[self.id] = json.loads(json.dumps(data))
             self.client.writes += 1
 
-    def get(self) -> _FakeSnapshot:
+    def get(self, **_kwargs) -> _FakeSnapshot:
+        self.client.check()
         with self.client.lock:
             return _FakeSnapshot(self.id, self.client.data.get(self.collection, {}).get(self.id))
 

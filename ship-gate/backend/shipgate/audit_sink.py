@@ -276,6 +276,12 @@ def verify_gate(gate_id: str) -> dict:
         since_note = None
     elif since >= len(events):
         since_note = f"Broken at event {broken_at}. The last event does not match its hash."
+    elif walk["breaks"] and walk["breaks"][-1]["reason"] == "link" and walk["breaks"][-1]["index"] == since:
+        since_note = (
+            f"Broken at event {broken_at} ({walk['break_count']} break(s)). Event {since} matches its hash but points "
+            f"at a predecessor that is not in the chain. Events {since} to {len(events) - 1} each match their hash, "
+            "and each one after it links to the one before. The break stays on record."
+        )
     else:
         since_note = (
             f"Broken at event {broken_at} ({walk['break_count']} break(s)). Events {since} to {len(events) - 1} "
