@@ -45,6 +45,28 @@ jobs:
       - name: Take the README's step 2 and 3 blocks as written
         run: python .github/scripts/readme_blocks.py ${{ runner.temp }}
 
+      - name: "Steps 2 and 3 on Windows: server, the README's PowerShell block, the data rebuild"
+        # One step: Windows ends a step's child processes when the step ends, so the server must live here.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: ship-gate/backend
+        run: |
+          $srv = Start-Process -FilePath uv -ArgumentList "run","uvicorn","shipgate.main:app","--host","127.0.0.1","--port","8741" -RedirectStandardOutput "$env:RUNNER_TEMP\server.log" -RedirectStandardError "$env:RUNNER_TEMP\server.err" -NoNewWindow -PassThru
+          $up = $false
+          foreach ($i in 1..60) { try { Invoke-RestMethod http://127.0.0.1:8741/api/v1/health | Out-Null; $up = $true; break } catch { Start-Sleep 1 } }
+          if (-not $up) { Get-Content "$env:RUNNER_TEMP\server.err"; throw "server did not start" }
+          $out = & "$env:RUNNER_TEMP\step2.ps1" | Out-String
+          $out
+          if ($out -notmatch "(?m)^fake fake-LLM") { throw "health line missing" }
+          if ($out -notmatch "(?m)^go False") { throw "early go was not refused" }
+          if ($out -notmatch "(?m)^go True\s+held") { throw "go was not accepted after a passed reason" }
+          if ($out -notmatch '"status":"rolling_out"') { throw "ship did not start the rollout" }
+          $out3 = Get-Content "$env:RUNNER_TEMP\step3.txt" | ForEach-Object { "+ $_"; Invoke-Expression $_ } | Out-String
+          $out3
+          if ($out3 -notmatch "Passed: 51 of 51") { throw "eval did not pass 51 of 51" }
+          if ($out3 -notmatch '"ok": true') { throw "snapshot chain did not verify" }
+          Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+
       - name: "Step 2: start the server (bash)"
         if: runner.os != 'Windows'
         shell: bash
@@ -53,15 +75,6 @@ jobs:
           nohup uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741 > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8741/api/v1/health > /dev/null && exit 0; sleep 1; done
           cat "$RUNNER_TEMP/server.log"; exit 1
-
-      - name: "Step 2: start the server (PowerShell)"
-        if: runner.os == 'Windows'
-        shell: pwsh
-        working-directory: ship-gate/backend
-        run: |
-          Start-Process -FilePath uv -ArgumentList "run","uvicorn","shipgate.main:app","--host","127.0.0.1","--port","8741" -RedirectStandardOutput "$env:RUNNER_TEMP\server.log" -RedirectStandardError "$env:RUNNER_TEMP\server.err" -NoNewWindow
-          foreach ($i in 1..60) { try { Invoke-RestMethod http://127.0.0.1:8741/api/v1/health | Out-Null; exit 0 } catch { Start-Sleep 1 } }
-          Get-Content "$env:RUNNER_TEMP\server.err"; exit 1
 
       - name: "Step 2: the README's bash block"
         if: runner.os != 'Windows'
@@ -72,27 +85,6 @@ jobs:
           grep -q "^go False" "$RUNNER_TEMP/step2.out"
           grep -q "^go True None held" "$RUNNER_TEMP/step2.out"
           grep -q '"status":"rolling_out"' "$RUNNER_TEMP/step2.out"
-
-      - name: "Step 2: the README's PowerShell block"
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $out = & "$env:RUNNER_TEMP\step2.ps1" | Out-String
-          $out
-          if ($out -notmatch "(?m)^fake fake-LLM") { throw "health line missing" }
-          if ($out -notmatch "(?m)^go False") { throw "early go was not refused" }
-          if ($out -notmatch "(?m)^go True\s+held") { throw "go was not accepted after a passed reason" }
-          if ($out -notmatch '"status":"rolling_out"') { throw "ship did not start the rollout" }
-
-      - name: "Step 3: rebuild the data (PowerShell)"
-        if: runner.os == 'Windows'
-        working-directory: ship-gate/backend
-        shell: pwsh
-        run: |
-          $out = Get-Content "$env:RUNNER_TEMP\step3.txt" | ForEach-Object { "+ $_"; Invoke-Expression $_ } | Out-String
-          $out
-          if ($out -notmatch "Passed: 51 of 51") { throw "eval did not pass 51 of 51" }
-          if ($out -notmatch '"ok": true') { throw "snapshot chain did not verify" }
 
       - name: "Step 3: rebuild the data (bash)"
         if: runner.os != 'Windows'
