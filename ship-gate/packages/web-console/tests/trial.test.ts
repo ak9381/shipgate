@@ -5,7 +5,7 @@ import { isTrialTeam, trialError, trialSteps, tryLine, type TrialResult } from "
 
 const R: TrialResult = {
   team_id: "trial-abc123",
-  key: "k-SECRET-0123456789abcdef0123456789",
+  key: "test-key-not-real",
   code: "042917",
   principal: "octocat",
   repo: "octocat/chai-shop",
