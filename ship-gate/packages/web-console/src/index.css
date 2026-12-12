@@ -39,13 +39,23 @@
   --blur-sm: 22px;
   --shadow: 0 1px 2px rgba(13, 20, 25, 0.06), 0 10px 28px -14px rgba(13, 20, 25, 0.18);
   --shadow-float: 0 1px 2px rgba(13, 20, 25, 0.06), 0 12px 30px -14px rgba(13, 20, 25, 0.22);
-  /* State hues, darkened for a light ground: ochre, sage, clay. */
-  --ochre: #8a6a2f;
-  --ochre-soft: rgba(138, 106, 47, 0.12);
-  --sage: #2f6f55;
-  --sage-soft: rgba(47, 111, 85, 0.12);
-  --clay: #a2483a;
-  --clay-soft: rgba(162, 72, 58, 0.12);
+  /* One severity scale for every chip on every page: blocked red, held amber, allowed green, not checked grey.
+     Each text colour reaches WCAG AA (4.5:1) on white and on its own soft tint. */
+  --sev-blocked: #a2483a;
+  --sev-blocked-soft: rgba(162, 72, 58, 0.12);
+  --sev-held: #7a5c22;
+  --sev-held-soft: rgba(122, 92, 34, 0.12);
+  --sev-allowed: #2f6f55;
+  --sev-allowed-soft: rgba(47, 111, 85, 0.12);
+  --sev-unchecked: #56626a;
+  --sev-unchecked-soft: rgba(86, 98, 106, 0.12);
+  /* State hues, darkened for a light ground: ochre, sage, clay. The same scale as above. */
+  --ochre: var(--sev-held);
+  --ochre-soft: var(--sev-held-soft);
+  --sage: var(--sev-allowed);
+  --sage-soft: var(--sev-allowed-soft);
+  --clay: var(--sev-blocked);
+  --clay-soft: var(--sev-blocked-soft);
   --state: var(--faint);
   --state-soft: rgba(13, 20, 25, 0.06);
   --r-pane: 36px;

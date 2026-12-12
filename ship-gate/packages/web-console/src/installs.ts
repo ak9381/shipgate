@@ -52,7 +52,7 @@ export function statusWord(gate: Gate): string {
   if (gate.status === "installed") return "Installed";
   if (gate.status === "rolled_back") return "Rolled back";
   if (["clear", "allowed_once", "allow_once_granted"].includes(gate.status)) return "Allowed, not installed yet";
-  if (["rejected", "stopped"].includes(gate.status)) return "Not installed";
+  if (["blocked", "rejected", "stopped"].includes(gate.status)) return "Not installed";
   return "Awaiting the phone";
 }
 
@@ -118,8 +118,10 @@ export function findingGroups(gate: Gate): Group[] {
     const rows = items.filter((item) => item.kind === group.kind).map((item) => ({ text: String(item.text ?? ""), id: item.id, url: osvUrl(item.id) }));
     if (rows.length) out.push({ ...group, rows });
   }
-  const other = otherFindings(gate).map((finding) => ({ text: sentence(String(finding.summary ?? "")), id: finding.rule_id, url: osvUrl(finding.rule_id) }));
-  if (other.length) out.push({ kind: "other", title: items.length ? "Other checks" : "Findings", tone: toneOf(gate) === "blocked" ? "blocked" : "held", rows: other });
+  const others = otherFindings(gate);
+  const other = others.map((finding) => ({ text: sentence(String(finding.summary ?? "")), id: finding.rule_id, url: osvUrl(finding.rule_id) }));
+  const blocks = others.some((finding) => finding.severity === "block" || String(finding.rule_id ?? "").startsWith("MAL-"));
+  if (other.length) out.push({ kind: "other", title: items.length ? "Other checks" : "Findings", tone: blocks ? "blocked" : "held", rows: other });
   return out;
 }
 

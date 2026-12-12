@@ -45,13 +45,15 @@ def test_setup_only_on_empty_hash():
     assert '.has("tour")' in app and '.has("focus")' in app
     assert '"#/setup"' in app and '"#/demo"' in app
     assert re.search(r"\^#\\/node\\/", app), "the #/node/* route must stay"
-    # The canvas top bar stays as it was: Pair a phone and Skip to canvas render only on the setup views,
-    # and the canvas has no Setup link (a bare URL still opens Setup).
+    # The canvas has no Setup link (a bare URL still opens Setup).
     assert 'href="#/setup"' not in app
-    assert re.search(r"\{onSetup \? \(\s*<>\s*<button[^>]*pair-open", app), "Pair a phone must render only on setup views"
-    assert "Skip to canvas" in app
-    assert '<a className="pillbtn glass sm" href="#/"' in app
-    assert "<SetupView" in app
+    # Redesign (12 Dec 2026): one top bar on every page. Tabs for Releases, Installs and security and Judges'
+    # evidence replace "Skip to canvas", and Pair a phone shows on every page, not only on setup.
+    assert 'role="tab"' in app and "aria-selected={selected}" in app
+    assert '"#/installs"' in app and '"#/node/judges"' in app
+    assert not re.search(r"\{onSetup \? \(\s*<>\s*<button[^>]*pair-open", app)
+    assert "pair-open" in app
+    assert "<SetupView" in app and "<InstallsView" in app
 
 
 def test_demo_prefills_chai_shop():
