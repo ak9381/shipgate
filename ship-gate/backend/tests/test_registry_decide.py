@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 from shipgate import ledger, registry_live, registry_proxy
 from shipgate.registry_proxy import decide
 from shipgate.store import store
@@ -64,6 +66,35 @@ def test_osv_down_blocks(client, live):
     d = _decide(clean)
     assert d.action == "block"
     assert d.reason == "advisory state for demo-clean@1.0.0 is unknown; fail closed"
+    # An outage is not a finding: no permanent row, and the version is served again once OSV answers.
+    assert ledger.by_version("acme", "npm", "demo-clean", "1.0.0")[0]["state"] == "approved"
+    assert [r for r in ledger.by_version("acme", "npm", "demo-clean", "1.0.0") if r["state"] == "blocked"] == []
+    registry_fakes.install([clean])
+    assert _decide(clean).action == "serve"
+
+
+def test_osv_down_writes_no_ledger_row(client, live):
+    registry_fakes.install([clean], osv=TimeoutError("fake OSV timeout"))
+    assert _decide(clean).action == "block"
+    assert ledger.by_version("acme", "npm", "demo-clean", "1.0.0") == []
+    registry_fakes.install([clean])
+    assert _decide(clean).action == "held"
+
+
+def test_mal_block_is_flagged_for_the_ledger_not_matched_by_words(client, live):
+    registry_fakes.install([mal], osv={"demo-mal": [MAL_RECORD]})
+    facts = registry_proxy.version_facts("npm", "demo-mal", "1.0.0", mal["integrity"])
+    assert facts.action == "block" and facts.ledger_block is True
+    registry_fakes.install([clean], osv=TimeoutError("fake OSV timeout"))
+    facts = registry_proxy.version_facts("npm", "demo-clean", "1.0.0", clean["integrity"])
+    assert facts.action == "block" and facts.ledger_block is False
+
+
+def test_route_packument_for_another_name_is_refused(client, live):
+    registry_fakes.install([clean])
+    other = registry_fakes.npm_package("demo-other", "1.0.0")
+    with pytest.raises(registry_live.RegistryError):
+        registry_live.lookup("demo-clean@1.0.0", packument=other["packument"])
 
 
 def test_registry_down_blocks(client, live):

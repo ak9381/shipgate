@@ -221,6 +221,7 @@ def lookup(spec: str, *, read_at: datetime | None = None, packument: dict | None
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="npm-version-doc")
     doc_future = pool.submit(_fetch, f"{REGISTRY}/{path}/{quote(version)}", DOC_MAX)
     pool.shutdown(wait=False)
+    given = packument is not None
     try:
         if packument is None:
             packument = json.loads(_fetch(f"{REGISTRY}/{path}", PACKUMENT_MAX))
@@ -232,6 +233,8 @@ def lookup(spec: str, *, read_at: datetime | None = None, packument: dict | None
         raise RegistryError(f"{type(exc).__name__}") from exc
     if not isinstance(packument, dict):
         raise RegistryError("registry reply is not an object")
+    if given and packument.get("name") != name:
+        raise RegistryError("the packument given is for another package")
     versions = packument.get("versions")
     times = packument.get("time")
     if not isinstance(versions, dict) or not isinstance(times, dict):

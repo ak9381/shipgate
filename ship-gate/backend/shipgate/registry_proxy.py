@@ -6,7 +6,7 @@ The team key comes from main._team_key (team keys and trial keys), or SHIPGATE_C
 the Basic auth password. SHIPGATE_REGISTRY_DENY (comma list of team.laptop) revokes one laptop.
 Every refusal raises Unauthorized with one fixed message: the token is never logged or echoed.
 
-decide() is the answer for one version: OSV asked fresh (MAL or unknown blocks), then the team ledger. Only a
+decide() is the answer for one version: OSV asked fresh (MAL or unknown blocks; only MAL is written to the ledger), then the team ledger. Only a
 version a person allowed (ledger "approved") is served. Everything else is held. There is no clean cache.
 """
 
@@ -87,6 +87,8 @@ class Decision:
     action: str  # "serve" | "held" | "block" | "busy" (busy is a 503: the decide cap is full)
     reason: str
     gate_id: str = ""
+    # True only for an OSV malicious listing: that block is written to the ledger. An outage is not.
+    ledger_block: bool = False
 
 
 @dataclass
@@ -118,7 +120,7 @@ def version_facts(ecosystem: str, name: str, version: str, file_hash: str, packu
         return Decision("block", f"advisory state for {spec} is unknown; fail closed")
     bad = sorted((row for row in rows if row.get("malicious")), key=lambda row: (not row["id"].startswith("MAL-"), row["id"]))
     if bad:
-        return Decision("block", f"OSV marks {spec} as malicious ({bad[0]['id']}). Blocked.")
+        return Decision("block", f"OSV marks {spec} as malicious ({bad[0]['id']}). Blocked.", ledger_block=True)
     # An empty hash on either side never matches: a file with no integrity is never served.
     if body.get("registry_failed") or not file_hash or (body.get("lock_integrity") or {}).get(spec) != file_hash:
         return Decision("block", CHANGED)
@@ -173,7 +175,7 @@ def decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file
     try:
         facts = version_facts(ecosystem, name, version, file_hash, packument)
         if isinstance(facts, Decision):
-            if facts.reason.startswith(("OSV marks", "advisory state for")):
+            if facts.ledger_block:
                 row_key = ledger.key(team, ecosystem, name, version, file_hash)
                 ledger.put(row_key, {"team": team, "ecosystem": ecosystem, "name": name, "version": version,
                                      "file_hash": file_hash, "state": "blocked", "gate_id": "", "who": "OSV",
