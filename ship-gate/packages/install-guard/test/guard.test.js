@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addedPackages, requestedTarget } from "../lib/guard.js";
+import { addedPackages, aliasSpec, partialParse, requestedTarget } from "../lib/guard.js";
 
 const dryRun = "add lodahs 0.0.1\nadd left-pad 1.3.0\nchange is-odd 1.0.0 => 3.0.1\n{\"added\":2}\n";
 
@@ -12,4 +12,22 @@ test("test_shim_reports_the_requested_package_not_the_project", () => {
   // a flag value before the spec is skipped when the spec is in the added list
   assert.deepEqual(requestedTarget(["./dir", "left-pad"], added), { name: "left-pad", version: "1.3.0" });
   assert.equal(requestedTarget([], added), null);
+});
+
+test("test_shim_refuses_a_partial_parse", () => {
+  const text = "add a 1.0.0\n{\"added\":2}\n";
+  assert.match(partialParse(text, { added: 2 }), /1 of 2/);
+  // change lines are not adds
+  assert.match(partialParse("change b 1.0.0 => 2.0.0\n", { added: 1 }), /0 of 1/);
+  assert.match(partialParse(text, { added: "two" }), /unreadable/);
+  assert.match(partialParse(text, { added: -1 }), /unreadable/);
+  assert.equal(partialParse(dryRun, { added: 2 }), "");
+  assert.equal(partialParse("", { added: 0 }), "");
+  assert.equal(partialParse("", {}), "");
+});
+
+test("test_shim_refuses_npm_alias_specs", () => {
+  assert.equal(aliasSpec(["x@npm:evil@1.0.0"]), "x@npm:evil@1.0.0");
+  assert.equal(aliasSpec(["left-pad@1.3.0", "npm:evil"]), "npm:evil");
+  assert.equal(aliasSpec(["left-pad@1.3.0", "@scope/pkg@2"]), "");
 });

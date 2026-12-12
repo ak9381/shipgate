@@ -169,3 +169,17 @@ def test_ghsa_alias_is_not_a_second_finding(monkeypatch):
     assert len(ghsa) == 1 and ghsa[0].severity == "high" and "CVE-2021-23337" in ghsa[0].summary
     mal = [item for item in found if item.rule_id == "MAL-2025-0001"]
     assert len(mal) == 1 and "GHSA-mal0-0000-0001" in mal[0].summary
+
+
+@posix_only
+def test_shim_says_it_does_not_check_dependency_age(tmp_path):
+    proc, seen = _run_shim(tmp_path, ["add left-pad 1.3.0", '{"added":1}'])
+    assert seen and "Dependency age is not checked here. Use shipgate install for the full check." in proc.stderr
+
+
+@posix_only
+def test_shim_refuses_a_partial_parse_and_an_alias_before_the_gate(tmp_path):
+    proc, seen = _run_shim(tmp_path, ["add left-pad 1.3.0", '{"added":2}'])
+    assert proc.returncode != 0 and not seen and "1 of 2" in proc.stderr
+    proc, seen = _run_shim(tmp_path, ["add evil 1.0.0", '{"added":1}'], spec="left-pad@npm:evil@1.0.0")
+    assert proc.returncode != 0 and not seen and "alias" in proc.stderr

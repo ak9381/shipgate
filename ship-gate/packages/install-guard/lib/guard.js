@@ -84,6 +84,21 @@ export function addedPackages(text) {
   return out;
 }
 
+// Every package npm adds must be checked: fewer "add" lines than npm's added count, or a count that cannot be
+// read, refuses. Same rule as the shipgate CLI. "" when the parse is whole.
+export function partialParse(text, parsed) {
+  const raw = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed.added : 0;
+  const count = raw ? Number(raw) : 0;
+  if (!Number.isInteger(count) || count < 0) return "npm dry run gave an unreadable added count";
+  const adds = String(text).split(/\r?\n/).filter((line) => /^add \S+ \S+$/.test(line.trim())).length;
+  return adds < count ? `npm dry run listed only ${adds} of ${count} added packages` : "";
+}
+
+// x@npm:y installs y under the name x, so the gate would check the wrong package. The first such spec, or "".
+export function aliasSpec(specs) {
+  return specs.find((spec) => spec.includes("npm:")) || "";
+}
+
 function specName(spec) {
   const at = spec.indexOf("@", 1);
   return at === -1 ? spec : spec.slice(0, at);
@@ -136,6 +151,10 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
     return passed.status ?? 1;
   }
 
+  const specs = tool === "npx" ? [commandName(argv)] : argv.slice(argv.indexOf(commandName(argv)) + 1).filter((arg) => !arg.startsWith("-"));
+  const alias = aliasSpec(specs);
+  if (alias) return fail(`npm alias specs like ${alias} are not checked here. Install the real package name`);
+
   let dryArgs;
   let dryCwd = cwd;
   if (tool === "npx") {
@@ -155,8 +174,9 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
     return fail("npm dry-run did not resolve a package tree");
   }
 
+  const partial = partialParse(dry.stdout || "", parsed);
+  if (partial) return fail(partial);
   const added = addedPackages(dry.stdout || "");
-  const specs = tool === "npx" ? [commandName(argv)] : argv.slice(argv.indexOf(commandName(argv)) + 1).filter((arg) => !arg.startsWith("-"));
   const target = requestedTarget(specs, added);
   // Already installed at that version: npm prints no add line, so read the installed copy.
   if (target && !target.version && /^(@[\w.-]+\/)?[\w][\w.-]*$/.test(target.name)) {
@@ -165,6 +185,7 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
   if (target && !target.version) return fail(`could not resolve the version of ${target.name}`);
   const dependencies = [...added, ...extractDeps(parsed)];
   if (Number(parsed.added) > 0 && !dependencies.length) return fail("npm dry run listed no packages to check");
+  process.stderr.write("ship-gate install-guard: Dependency age is not checked here. Use shipgate install for the full check.\n");
   const pkg = target ? { name: target.name, version: target.version } : readPackage(cwd);
   const api = (env.SHIPGATE_API_URL || "http://127.0.0.1:8741").replace(/\/$/, "");
   const body = {
