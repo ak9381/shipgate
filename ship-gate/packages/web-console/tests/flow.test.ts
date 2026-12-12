@@ -74,10 +74,10 @@ test("release dependency card shows the ledger line", () => {
     kind: "ci", repo: "demo-payments", change_kind: "dependency",
     checks: [
       { id: "1", name: "publish age", decision: "hold", reason: "package is newer than 72 hours", package: "demo-young@1.0.0" },
-      { id: "ledger", name: "team ledger", decision: "allow", reason: "approved by alice on 2026-12-11: 'we need it for the console build'", package: "demo-young@1.0.0" },
+      { id: "ledger", name: "team ledger", decision: "allow", reason: "approved on a laptop by alice on 2026-12-11. Their reason: we need it for the console build", package: "demo-young@1.0.0" },
     ],
   });
-  assert.equal(ledgerLine(gate), "demo-young@1.0.0 approved by alice on 2026-12-11: 'we need it for the console build'");
+  assert.equal(ledgerLine(gate), "demo-young@1.0.0 approved on a laptop by alice on 2026-12-11. Their reason: we need it for the console build");
   assert.equal(ledgerLine(g({ checks: [{ id: "ledger", name: "team ledger", decision: "block", reason: "blocked on a laptop by bob on 2026-12-11" }] })), "");
   assert.equal(ledgerLine(null), "");
 });

@@ -95,8 +95,9 @@ export function installOutcomeNodes(gate: Gate | null, blockedLine?: string): Re
   return out;
 }
 
-/* A release dependency a person approved on a laptop (the team ledger row the backend adds). Words only: the
-   release still makes its call. The reason is the person's own text, shown as labelled text, never as markup. */
+/* A release dependency a person approved on a laptop (the team ledger row the backend adds), on its own line under
+   the card's kind line. Words only: the release still makes its call. The row's reason ends "Their reason: ...",
+   the person's own words, rendered as text, never as markup. */
 export function ledgerLine(gate: Gate | null): string {
   const row = (gate?.checks ?? []).find((check) => check.id === "ledger" && check.decision === "allow") as { package?: string; reason: string } | undefined;
   return row ? `${row.package ?? "dependency"} ${row.reason}` : "";

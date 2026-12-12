@@ -484,7 +484,7 @@ export type NodeId =
 
 export type NState = "todo" | "run" | "ok" | "warn" | "held" | "no" | "skip";
 export type Row = { k: string; v: string; m?: string; denied?: boolean };
-export type NView = { state: NState; word: string; line: string; fact?: string; rows?: Row[]; active: boolean; receipt?: boolean; link?: string };
+export type NView = { state: NState; word: string; line: string; fact?: string; note?: string; rows?: Row[]; active: boolean; receipt?: boolean; link?: string };
 
 export const STAGE_KEY: Record<string, string> = { resolve: "resolve", vulns: "vulnerabilities", behave: "install", build: "build_test", react: "react" };
 export const STAGE_IDS = ["resolve", "vulns", "behave", "build", "react"] as const;
@@ -635,7 +635,8 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
         state: blocked ? "no" : held ? "warn" : "ok",
         word: blocked ? "Blocked" : held ? "Flag" : "Pass",
         line: blocked ? sentence(blocked.reason) : held ? sentence(held.reason) : `${sentence(kind)} Rule: ${gate.tier?.tier ?? "default"}.`,
-        fact: ledger || `${kind} · tier ${gate.tier?.tier ?? "not recorded"}`,
+        fact: `${kind} · tier ${gate.tier?.tier ?? "not recorded"}`,
+        note: ledger || undefined,
       });
       continue;
     }
