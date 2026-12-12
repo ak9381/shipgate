@@ -9,7 +9,7 @@ export const TITLES: Record<PageId, string> = {
   npm: "npm registry",
   osv: "OSV.dev",
   install: "Install code",
-  kind: "Change type",
+  kind: "Checks",
   sandbox: "Sandbox",
   resolve: "Resolve",
   vulns: "Vulnerabilities",

@@ -475,6 +475,10 @@ export const STAGE_KEY: Record<string, string> = { resolve: "resolve", vulns: "v
 export const STAGE_IDS = ["resolve", "vulns", "behave", "build", "react"] as const;
 export const CHECK_IDS = ["npm", "osv", "install", "kind"] as const;
 export const OUTCOME_IDS = ["released", "canary", "refused", "held", "blocked"] as const;
+/* The Releases canvas. The install-only cards (npm, osv, install, behave, react) are off it: installs have
+   their own page. Their card pages stay, so old links still open. The one checks card sums every check. */
+export const CANVAS_CHECKS = ["kind"] as const;
+export const CANVAS_STAGES = ["resolve", "vulns", "build"] as const;
 
 /* What each card does, in one line. Shown while it has nothing to report. */
 export const DOES: Record<NodeId, string> = {
@@ -482,7 +486,7 @@ export const DOES: Record<NodeId, string> = {
   npm: "Reads the package from npm, live.",
   osv: "Looks up known flaws for this version.",
   install: "Finds code that runs at install.",
-  kind: "Sorts the change so the right rule applies.",
+  kind: "Runs every check and sorts the change.",
   sandbox: "Installs and builds it with the network cut.",
   resolve: "Resolves the package tree.",
   vulns: "Reads known flaws in the tree.",
@@ -516,7 +520,7 @@ export function cardChecks(gate: Gate | null, id: string): Check[] {
   if (id === "osv") return list.filter(isOsv);
   if (id === "install") return list.filter((check) => !isOsv(check) && isInstall(check));
   if (id === "npm") return list.filter((check) => !isOsv(check) && !isInstall(check) && isNpm(check));
-  if (id === "kind") return list.filter((check) => !isOsv(check) && !isInstall(check) && !isNpm(check));
+  if (id === "kind") return list;
   return [];
 }
 
@@ -785,10 +789,10 @@ export function activeIds(j: Journey, view?: Partial<Record<NodeId, NView>>): No
     case "start":
       return ["change"];
     case "checking":
-      return ["change", "npm", "osv", "install", "kind"];
+      return ["change", ...CANVAS_CHECKS];
     case "sandbox_running": {
-      const running = STAGE_IDS.filter((id) => view?.[id]?.state === "run");
-      return ["sandbox", ...(running.length ? running : [...STAGE_IDS])];
+      const running = CANVAS_STAGES.filter((id) => view?.[id]?.state === "run");
+      return ["sandbox", ...(running.length ? running : [...CANVAS_STAGES])];
     }
     case "ringing":
       return ["call"];
@@ -824,7 +828,7 @@ export function activeIds(j: Journey, view?: Partial<Record<NodeId, NView>>): No
 /* Where the camera looks. Usually the active cards; an ending far from where it happened keeps the view on the place it happened. */
 export function cameraIds(j: Journey, view: Record<NodeId, NView>): NodeId[] {
   /* The taken outcome card is part of the frame, so the ending is always on screen. */
-  if (j.outcome === "blocked") return view.sandbox.state === "no" ? ["sandbox", ...STAGE_IDS, "blocked"] : ["kind", "blocked"];
+  if (j.outcome === "blocked") return view.sandbox.state === "no" ? ["sandbox", ...CANVAS_STAGES, "blocked"] : ["kind", "blocked"];
   if (j.outcome === "canary") return ["kind", "canary"];
   if (j.outcome === "held") return [j.step >= 6 ? "bind" : j.step === 5 ? "reason" : "call"];
   return activeIds(j, view);
@@ -838,13 +842,13 @@ export type EdgeDef = { id: string; from: NodeId; to: NodeId; kind: "main" | "ta
 export function edgeList(gate: Gate | null, j: Journey, view: Record<NodeId, NView>): EdgeDef[] {
   const list: EdgeDef[] = [];
   const add = (from: NodeId, to: NodeId, kind: EdgeDef["kind"] = "main") => list.push({ id: `${from}>${to}`, from, to, kind });
-  for (const id of CHECK_IDS) add("change", id);
+  for (const id of CANVAS_CHECKS) add("change", id);
   /* No sandbox asked for: the check edges pass straight through the dashed Sandbox card to Call. */
   const through = view.sandbox.state === "skip" && view.call.state !== "skip";
-  for (const id of CHECK_IDS) add(id, "sandbox", through ? "through" : "main");
+  for (const id of CANVAS_CHECKS) add(id, "sandbox", through ? "through" : "main");
   if (through) add("sandbox", "call", "through");
-  for (const id of STAGE_IDS) add("sandbox", id);
-  for (const id of STAGE_IDS) add(id, "call");
+  for (const id of CANVAS_STAGES) add("sandbox", id);
+  for (const id of CANVAS_STAGES) add(id, "call");
   add("call", "reason");
   add("reason", "bind");
   add("bind", "rehash");
