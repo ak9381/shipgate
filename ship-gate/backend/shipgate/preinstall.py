@@ -106,6 +106,7 @@ def check_maintainer_and_young_dependency(body: dict, now: datetime) -> dict:
 
 
 DEP_NAME = re.compile(r"^(@[a-z0-9][\w.-]{0,100}/)?[a-z0-9][\w.-]{0,200}$", re.I)
+MAX_DEPENDENCIES = 1000
 DEP_VERSION = re.compile(r"^[\w.+-]{1,64}$")
 
 
@@ -140,6 +141,8 @@ def check_dependencies(body: dict, now: datetime) -> dict:
 
     if not isinstance(body.get("dependencies"), list):
         return _check("deps", "dependencies", "block", "the dependency list from the npm dry run is not a list; fail closed")
+    if len(body["dependencies"]) > MAX_DEPENDENCIES:
+        return _check("deps", "dependencies", "block", f"the npm dry run lists more than {MAX_DEPENDENCIES} dependencies, too many to check; fail closed")
     top = (str(body.get("package_name") or ""), str(body.get("version") or ""))
     deps = [dep for dep in triage.extract_deps(None, body.get("dependencies")) if (dep.get("name"), dep.get("version")) != top]
     if not deps:

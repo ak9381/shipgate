@@ -2729,8 +2729,7 @@ def _osv_now(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], list]:
     """Fresh OSV findings per (name, version). The cache is dropped for these pairs: a re-check must see new listings."""
     for pair in pairs:
         advisories._LIVE_CACHE.pop(pair, None)
-    advisories._live_batch(pairs)
-    return {pair: advisories._live_batch([pair]) for pair in pairs}
+    return advisories._live_rows(pairs)
 
 
 def mark_installed(gate_id: str, lockfile_sha256: str, packages: list[tuple[str, str]], snapshot: dict[str, str], team: str = "") -> dict:

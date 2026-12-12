@@ -883,6 +883,10 @@ def cmd_install(args) -> int:
     if problem:
         say(f"fail closed: {problem}")
         return ERROR
+    if any("npm:" in item for item in [args.package, *args.npm_args]):
+        # x@npm:y installs y under the name x; the gate would check the wrong package.
+        say("fail closed: npm alias specs (name@npm:other) are not checked here. Install the real package name. Not installed.")
+        return ERROR
     name, version = split_spec(args.package)
     if not name or not version or any(ch in version for ch in "^~*<> |"):
         say("fail closed: pin an exact version, for example: shipgate install left-pad@1.3.0")

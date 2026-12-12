@@ -210,3 +210,75 @@ def test_cli_dry_run_refuses_a_partial_parse(monkeypatch):
     monkeypatch.setattr(cli.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, out, ""))
     added, problem = cli.dry_run_packages("npm", "x@1.0.0", [])
     assert added == [] and "1 of 2" in problem
+
+
+def test_more_than_a_thousand_dependencies_block():
+    deps = [{"name": f"dep{i}", "version": "1.0.0"} for i in range(1001)]
+    item = check_dependencies({"package_name": "a", "version": "1.0.0", "dependencies": deps}, READ_AT)
+    assert item["decision"] == "block" and "more than 1000" in item["reason"]
+
+
+def test_osv_failure_is_not_cached_and_the_cache_is_bounded(monkeypatch):
+    advisories.clear_cache()
+
+    def down(url, json=None, timeout=None):  # noqa: A002 - httpx keyword
+        raise RuntimeError("OSV down")
+
+    monkeypatch.setattr(advisories.httpx, "post", down)
+    found = advisories._live_batch([("a", "1.0.0")])
+    assert found and found[0].rule_id == "advisory-unknown"
+    assert ("a", "1.0.0") not in advisories._LIVE_CACHE
+    # OSV back: the same pair is asked again, not served from a cached failure.
+    batch = _OSVBatch()
+    monkeypatch.setattr(advisories.httpx, "post", batch)
+    assert advisories._live_batch([("a", "1.0.0")]) == [] and batch.queries
+    monkeypatch.setattr(advisories, "LIVE_CACHE_MAX", 3)
+    advisories._live_batch([(f"p{i}", "1.0.0") for i in range(5)])
+    assert len(advisories._LIVE_CACHE) == 3 and ("p4", "1.0.0") in advisories._LIVE_CACHE
+    advisories.clear_cache()
+
+
+def test_dependency_age_reads_stop_at_the_total_deadline(monkeypatch):
+    import threading
+
+    monkeypatch.setenv("SHIPGATE_REGISTRY", "live")
+    monkeypatch.setattr(registry_live, "DEP_TIME_DEADLINE_S", 0.2)
+    release = threading.Event()
+    calls: list[str] = []
+
+    def fetch(url, max_bytes):
+        calls.append(url)
+        if url.endswith("/fast"):
+            return json.dumps({"time": {"1.0.0": "2024-01-01T00:00:00.000Z"}}).encode()
+        release.wait(2)  # a slow registry: far past the deadline
+        raise TimeoutError("slow")
+
+    registry_live.set_fetcher(fetch)
+    monkeypatch.setattr(advisories.httpx, "post", _OSVBatch())
+    advisories.clear_cache()
+    import time
+
+    started = time.monotonic()
+    try:
+        times = registry_live.publish_times([("fast", "1.0.0")] + [(f"slow{i}", "1.0.0") for i in range(9)])
+    finally:
+        release.set()
+        registry_live.set_fetcher(None)
+        advisories.clear_cache()
+    assert time.monotonic() - started < 1.5
+    assert times.get(("fast", "1.0.0")) == "2024-01-01T00:00:00.000Z"
+    assert times.get(("slow0", "1.0.0")) is None
+
+
+def test_cli_refuses_an_npm_alias_spec(monkeypatch, capsys):
+    cli = _cli(monkeypatch)
+    monkeypatch.setattr(cli.subprocess, "run", lambda argv, **kw: pytest.fail("npm ran for an alias spec"))
+    assert cli.main(["install", "x@npm:evil@1.0.0", "--no-warm"]) != 0
+    assert "alias" in capsys.readouterr().out
+
+
+def test_install_check_refuses_more_than_a_thousand_dependencies(client):
+    deps = [{"name": f"dep{i}", "version": "1.0.0"} for i in range(1001)]
+    response = client.post("/api/v1/install/check", json={"package_name": "a", "version": "1.0.0", "dependencies": deps})
+    assert response.status_code == 400
+    assert response.json()["decision"] == "block" and "more than 1000" in response.json()["reasons"][0]

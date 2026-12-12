@@ -46,6 +46,7 @@ JDK_ADVISORY = {
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 NVD_CVE = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 _LIVE_CACHE: dict[tuple[str, str], list[Finding]] = {}
+LIVE_CACHE_MAX = 5000  # pairs kept; the oldest go first, so callers cannot grow memory without end
 
 
 def clear_cache() -> None:
@@ -228,7 +229,14 @@ def _unknown(name: str, version: str, reason: str) -> list[Finding]:
 def _live_batch(pairs: list[tuple[str, str]]) -> list[Finding]:
     """OSV querybatch. Its rows carry only id and modified, so a MAL- or GHSA id is seen as the id
     itself; aliases, when a row has them, are merged into one finding. A failed call fails closed."""
-    missing = [pair for pair in pairs if pair not in _LIVE_CACHE]
+    rows = _live_rows(pairs)
+    return [finding for pair in pairs for finding in rows[pair]]
+
+
+def _live_rows(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], list[Finding]]:
+    """Findings per pair, from the cache or one OSV querybatch. A failure is returned, never cached."""
+    rows_by_pair = {pair: _LIVE_CACHE[pair] for pair in pairs if pair in _LIVE_CACHE}
+    missing = list(dict.fromkeys(pair for pair in pairs if pair not in rows_by_pair))
     if missing:
         try:
             response = httpx.post(
@@ -246,15 +254,14 @@ def _live_batch(pairs: list[tuple[str, str]]) -> list[Finding]:
             if len(rows) < len(missing):
                 raise RuntimeError("short OSV batch")
             for pair, row in zip(missing, rows):
-                _LIVE_CACHE[pair] = _findings_from_osv(pair[0], pair[1], row if isinstance(row, dict) else {})
+                rows_by_pair[pair] = _LIVE_CACHE[pair] = _findings_from_osv(pair[0], pair[1], row if isinstance(row, dict) else {})
+            while len(_LIVE_CACHE) > LIVE_CACHE_MAX:
+                del _LIVE_CACHE[next(iter(_LIVE_CACHE))]
         except Exception as exc:
             log.warning("OSV querybatch failed: %s", exc)
             for name, version in missing:
-                _LIVE_CACHE[(name, version)] = _unknown(name, version, type(exc).__name__)
-    found: list[Finding] = []
-    for pair in pairs:
-        found.extend(_LIVE_CACHE[pair])
-    return found
+                rows_by_pair[(name, version)] = _unknown(name, version, type(exc).__name__)
+    return rows_by_pair
 
 
 def jdk_findings(dockerfile: str | None, manifest: dict | None) -> list[Finding]:

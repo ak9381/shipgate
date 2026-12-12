@@ -18,12 +18,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from shipgate import engine, state_store, trial
 from shipgate.config import advisory_mode, llm_mode, provider_label
 from shipgate.limits import RateLimitMiddleware
 from shipgate.llm import startup_banner
+from shipgate.preinstall import DEP_NAME
 from shipgate.store import store
 from shipgate.tools import adk_registration
 
@@ -380,6 +381,14 @@ class InstalledPackage(BaseModel):
     name: str = Field(min_length=1, max_length=214)
     version: str = Field(min_length=1, max_length=64)
 
+    @field_validator("name")
+    @classmethod
+    def _package_name(cls, value: str) -> str:
+        # Same rule as preinstall.DEP_NAME (a pydantic pattern with it is over the Rust regex size limit).
+        if not DEP_NAME.match(value):
+            raise ValueError("not a package name")
+        return value
+
 
 class InstalledIn(BaseModel):
     lockfile_sha256: str = Field(pattern=SHA256_HEX)
@@ -425,6 +434,19 @@ async def install_recheck(gate_id: str, request: Request) -> dict:
 
 @app.post("/api/v1/install/check")
 def install_check(body: InstallIn) -> JSONResponse:
+    from shipgate.preinstall import MAX_DEPENDENCIES
+
+    if len(body.dependencies) > MAX_DEPENDENCIES:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "decision": "block",
+                "fail_closed": True,
+                "reasons": [f"more than {MAX_DEPENDENCIES} dependencies, too many to check; fail closed"],
+                "live_gemini": False,
+                "provider_label": "unavailable",
+            },
+        )
     try:
         payload = engine.check_install(body.model_dump())
     except Exception:

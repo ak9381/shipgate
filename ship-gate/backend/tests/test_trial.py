@@ -596,3 +596,51 @@ def test_trial_api_url_is_https_behind_a_tls_front_end(client, trials, monkeypat
 def test_trial_api_url_uses_the_public_url_when_set(client, trials, monkeypatch):
     monkeypatch.setenv("SHIPGATE_PUBLIC_URL", " https://ship-gate.example.run.app/ ")
     assert _ask(client).json()["api_url"] == "https://ship-gate.example.run.app"
+
+
+# Trial gates stay out of the public list and can be stopped or paused only by their own trial.
+def _empty_signed(team: str, key: str) -> dict:
+    import hashlib
+    import hmac
+
+    return {"x-shipgate-team": team, "x-shipgate-signature": "sha256=" + hmac.new(key.encode(), b"", hashlib.sha256).hexdigest()}
+
+
+def test_trial_gates_are_hidden_from_the_anonymous_list(client, paired):
+    gate_id, tid, key = _trial_gate(client)
+    ids = lambda response: {gate["id"] for gate in response.json()["gates"]}  # noqa: E731
+    assert gate_id not in ids(client.get("/api/v1/gates"))
+    # An owner phone (no scope) and another trial do not see it either.
+    assert gate_id not in ids(client.get("/api/v1/gates", headers={"x-shipgate-device": device_auth.mint("ak9381", days=1)}))
+    other, other_key = _other_team()
+    assert gate_id not in ids(client.get("/api/v1/gates", headers={"x-shipgate-device": _scoped(other)}))
+    assert gate_id not in ids(client.get("/api/v1/gates", headers=_empty_signed(other, other_key)))
+    # Its own scoped phone or its own key: shown.
+    assert gate_id in ids(client.get("/api/v1/gates", headers={"x-shipgate-device": _scoped(tid)}))
+    assert gate_id in ids(client.get("/api/v1/gates", headers=_empty_signed(tid, key)))
+
+
+@pytest.mark.parametrize("action", ["stop", "pause"])
+def test_trial_gate_stop_and_pause_need_its_own_trial(client, paired, action):
+    from shipgate.store import store
+
+    gate_id, tid, key = _trial_gate(client)
+    path = f"/api/v1/gates/{gate_id}/{action}"
+    other, other_key = _other_team()
+    for headers in ({}, {"x-shipgate-device": _scoped(other)}, _empty_signed(other, other_key), {"x-shipgate-device": device_auth.mint("ak9381", days=1)}):
+        response = client.post(path, headers=headers)
+        assert response.status_code == 403, (headers, response.text)
+        assert "pair" not in response.text and "token" not in response.text  # the phone drops its pairing on those words
+    assert store.get_gate(gate_id).status not in {"stopped", "paused"}
+    assert client.post(path, headers={"x-shipgate-device": _scoped(tid)}).status_code == 200
+
+
+def test_trial_gate_stop_with_its_key(client, live):
+    gate_id, tid, key = _trial_gate(client)
+    assert client.post(f"/api/v1/gates/{gate_id}/stop", headers=_empty_signed(tid, key)).status_code == 200
+
+
+def test_non_trial_gate_stop_is_open_as_before(client, live):
+    opened = client.post("/api/v1/preinstall", json={"package_name": "left-pad", "version": "1.3.0", "ecosystem": "npm", "phase": "install"}).json()
+    assert client.post(f"/api/v1/gates/{opened['gate_id']}/stop").status_code == 200
+    assert opened["gate_id"] in {gate["id"] for gate in client.get("/api/v1/gates").json()["gates"]}
