@@ -23,7 +23,8 @@ _ID = re.compile(r"^trial-(\d{10})-([0-9a-f]{8})-([0-9a-f]{6})$")
 _HANDLE = re.compile(r"[A-Za-z0-9-]{1,39}")
 _REPO = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}")
 _lock = threading.Lock()
-_issued: dict[str, int] = {}  # UTC day -> trials issued; one process, like limits.py
+# Global cap counter: in-process, resets on restart or scale-to-zero; meant for the single-instance finale service.
+_issued: dict[str, int] = {}  # UTC day -> trials issued
 
 
 class TrialCapReached(Exception):

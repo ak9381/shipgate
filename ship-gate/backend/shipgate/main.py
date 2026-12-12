@@ -339,10 +339,23 @@ def trial_issue(request: Request, body: dict = Body(...)):
     store.append_event(
         issued["team_id"],
         "trial.issued",
-        {"team_id": issued["team_id"], "repo": issued["repo"], "principal": issued["principal"]},
+        # principal_claimed: the handle is self-declared, not verified against GitHub.
+        {"team_id": issued["team_id"], "repo": issued["repo"], "principal": issued["principal"], "principal_claimed": True},
         engine._now(),
     )
-    return {"ok": True, **issued, "api_url": str(request.base_url).rstrip("/")}
+    return {"ok": True, **issued, "api_url": _public_url(request)}
+
+
+def _public_url(request: Request) -> str:
+    """SHIPGATE_PUBLIC_URL when set. Else the request base, https when the TLS front end says so:
+    uvicorn on Cloud Run does not trust X-Forwarded-Proto, so base_url alone is http."""
+    configured = os.environ.get("SHIPGATE_PUBLIC_URL", "").strip().rstrip("/")
+    if configured:
+        return configured
+    base = request.base_url
+    if request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower() == "https":
+        base = base.replace(scheme="https")
+    return str(base).rstrip("/")
 
 
 @app.post("/api/v1/warm")

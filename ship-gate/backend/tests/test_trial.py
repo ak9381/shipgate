@@ -572,7 +572,12 @@ def test_trial_key_never_in_audit_or_logs(client, trials, caplog):
     body = _ask(client).json()
     issued = [e for e in store.events if e["kind"] == "trial.issued"]
     assert len(issued) == 1
-    assert issued[0]["payload"] == {"team_id": body["team_id"], "repo": "ak9381/chai-shop", "principal": "ak9381"}
+    assert issued[0]["payload"] == {
+        "team_id": body["team_id"],
+        "repo": "ak9381/chai-shop",
+        "principal": "ak9381",
+        "principal_claimed": True,
+    }
     assert body["key"] not in json.dumps(store.events) and body["key"] not in caplog.text
 
 
@@ -580,3 +585,14 @@ def test_health_reports_trial_enabled(client, trials, monkeypatch):
     assert client.get("/api/v1/health").json()["trial_enabled"] is True
     monkeypatch.delenv("SHIPGATE_TRIAL")
     assert client.get("/api/v1/health").json()["trial_enabled"] is False
+
+
+def test_trial_api_url_is_https_behind_a_tls_front_end(client, trials, monkeypatch):
+    monkeypatch.delenv("SHIPGATE_PUBLIC_URL", raising=False)
+    body = _ask(client, headers={**XFF, "x-forwarded-proto": "https"}).json()
+    assert body["api_url"] == "https://testserver"
+
+
+def test_trial_api_url_uses_the_public_url_when_set(client, trials, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_PUBLIC_URL", " https://ship-gate.example.run.app/ ")
+    assert _ask(client).json()["api_url"] == "https://ship-gate.example.run.app"
