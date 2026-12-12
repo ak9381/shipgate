@@ -18,6 +18,8 @@ SECRET = "k" * 48 + "-not-a-real-key"
 DEVICE_KEY = "d" * 40
 API = "https://gate.example.test"
 REPO = "example-org/demo-payments"
+TRIAL_TEAM = "trial-1999999999-0123abcd-a1b2c3"
+TRIAL_KEY = "t" * 64
 
 
 def _load(path: Path, name: str):
@@ -68,6 +70,8 @@ class FakeGh:
             return done(json.dumps([{"url": self.open_pr}] if self.open_pr else []))
         if a[:2] == ["pr", "create"]:
             return done("", 1, "pr refused") if "pr" in self.fail else done("https://github.com/example-org/demo-payments/pull/7\n")
+        if a[:2] == ["api", "user"]:
+            return done("alice\n")
         if a[0] == "api":
             path = next(x for x in a[1:] if x.startswith("repos/"))
             if "-X" in a:
@@ -96,14 +100,18 @@ class FakeGh:
 
 
 class FakeHttp:
-    def __init__(self, health=200, probe=400, pair=(200, {"ok": True, "code": "123456", "principal": "alice", "expires_in_s": 600})):
+    def __init__(self, health=200, probe=400, pair=(200, {"ok": True, "code": "123456", "principal": "alice", "expires_in_s": 600}), trial_enabled=False):
         self.calls = []
-        self.health, self.probe, self.pair = health, probe, pair
+        self.health, self.probe, self.pair, self.trial_enabled = health, probe, pair, trial_enabled
 
     def __call__(self, method, url, raw=None, headers=None, timeout=20):
         self.calls.append((method, url, raw, headers or {}))
         if url.endswith("/api/v1/health"):
-            return (self.health, {"ok": self.health == 200, "provider_label": "fake-LLM"})
+            return (self.health, {"ok": self.health == 200, "provider_label": "fake-LLM", "trial_enabled": self.trial_enabled})
+        if url.endswith("/api/v1/trial"):
+            asked = json.loads(raw)
+            return (200, {"ok": True, "team_id": TRIAL_TEAM, "key": TRIAL_KEY, "code": "654321", "principal": asked["handle"],
+                          "repo": asked["repo"], "code_expires_in_s": 600, "api_url": API})
         if url.endswith("/api/v1/ci/webhook"):
             return (self.probe, {"detail": "fail closed: bad webhook" if self.probe == 400 else "fail closed: bad signature"})
         if url.endswith("/api/v1/devices/code"):
@@ -148,8 +156,11 @@ def test_pr_path_opens_a_pull_request_and_never_touches_the_default_branch(conne
     code, out, gh, _ = run(connect, monkeypatch, capsys, ["--repo", REPO, "--service", "demo-payments"])
     assert code == 0, out
     puts = [args for args in gh.changed() if args[0] == "api" and "PUT" in args]
-    assert len(puts) == 1 and "branch=shipgate/connect" in puts[0]
+    assert len(puts) == 2 and all("branch=shipgate/connect" in put for put in puts)
     content = next(x for x in puts[0] if x.startswith("content="))[len("content="):]
+    owners = base64.b64decode(next(x for x in puts[1] if x.startswith("content="))[len("content="):]).decode()
+    assert "repos/example-org/demo-payments/contents/.github/CODEOWNERS" in puts[1]
+    assert ".github/workflows/ship-gate-release.yml @alice" in owners and "__SHIPGATE_" not in owners
     workflow = base64.b64decode(content).decode()
     assert f"gate-action@{connect.ACTION_SHA}" in workflow
     assert "service: demo-payments" in workflow and "__SHIPGATE_" not in workflow
@@ -227,7 +238,7 @@ def test_pairing_prints_code_and_phone_url_never_the_device_key(connect, monkeyp
     auth = _load(ROOT / "backend" / "shipgate" / "device_auth.py", "device_auth_for_connect_test")
     assert body["principal"] == "Alice" and body["proof"] == auth.proof("Alice", body["ts"], key=DEVICE_KEY.encode())
     assert DEVICE_KEY.encode() not in raw
-    assert "Add a CODEOWNERS file" in out
+    assert "Add @Alice to .github/CODEOWNERS on main" in out
 
 
 def test_pairing_dry_run_mints_nothing(connect, monkeypatch, capsys):
@@ -364,3 +375,93 @@ def test_action_sha_override_is_pinned_in_the_rendered_workflow(connect):
     text = connect.render_workflow("svc", "dist/svc.tgz", "make", other)
     assert f"gate-action@{other}" in text and connect.ACTION_SHA not in text
     assert "__SHIPGATE_" not in text
+
+
+# ---------------------------------------------------------------- connect from a link, with no checkout
+
+
+@pytest.mark.parametrize("given", [
+    "https://github.com/example-org/demo-payments", "https://github.com/example-org/demo-payments/",
+    "https://github.com/example-org/demo-payments.git", "http://www.github.com/example-org/demo-payments",
+    "github.com/example-org/demo-payments", "example-org/demo-payments", "git@github.com:example-org/demo-payments.git",
+])
+def test_repo_links_parse_to_owner_and_name(connect, given):
+    assert connect.parse_repo(given) == REPO
+
+
+@pytest.mark.parametrize("given", [
+    "", "owner/repo;rm -rf ~", "owner/repo rm", "owner/../x", "owner/..", "-owner/repo", "owner/repo/extra",
+    "https://gitlab.com/owner/repo", "https://github.com.evil.test/owner/repo", "https://github.com/owner",
+    "git@evil.test:owner/repo.git", "owner/re$po", "owner/repo\nx", "a" * 40 + "/repo", "$(id)/repo",
+])
+def test_bad_repo_links_are_refused(connect, given):
+    assert connect.parse_repo(given) is None
+
+
+def test_link_with_injection_stops_before_any_call(connect, monkeypatch, capsys):
+    gh = FakeGh()
+    code, out, gh, http = run(connect, monkeypatch, capsys, ["https://github.com/owner/repo;rm", "--dry-run"], gh=gh)
+    assert code == 1 and gh.calls == [] and http.calls == []
+
+
+def test_dry_run_trial_mints_nothing_and_changes_nothing(connect, monkeypatch, capsys):
+    http = FakeHttp(trial_enabled=True)
+    code, out, gh, http = run(connect, monkeypatch, capsys, [f"https://github.com/{REPO}", "--dry-run"], http=http)
+    assert code == 0, out
+    assert gh.changed() == []
+    assert not any(c[1].endswith("/api/v1/trial") for c in http.calls)
+    assert "would ask the gate for a 24 hour trial key" in out
+    assert "would set secret SHIPGATE_TEAM_KEY" in out
+
+
+def test_trial_key_goes_to_gh_on_stdin_and_the_code_is_printed(connect, monkeypatch, capsys):
+    code, out, gh, http = run(connect, monkeypatch, capsys, [REPO, "--trial"], http=FakeHttp(trial_enabled=True))
+    assert code == 0, out
+    assert TRIAL_KEY not in gh.argv_text() and TRIAL_KEY not in out
+    assert [(a, given) for a, given in gh.calls if a[:2] == ["secret", "set"]] == [
+        (["secret", "set", "SHIPGATE_TEAM_KEY", "--repo", REPO], TRIAL_KEY)
+    ]
+    assert gh.variables == {"SHIPGATE_API_URL": API, "SHIPGATE_TEAM_ID": TRIAL_TEAM}
+    asked = next(json.loads(c[2]) for c in http.calls if c[1].endswith("/api/v1/trial"))
+    assert asked == {"handle": "alice", "repo": REPO}
+    assert "654321" in out and f"{API}/phone" in out
+    # A trial key was just issued by this gate: no signed probe.
+    assert not any(c[1].endswith("/api/v1/ci/webhook") for c in http.calls)
+
+
+def test_without_a_checkout_the_templates_come_from_the_gate(connect, monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(connect, "TEMPLATE", tmp_path / "missing.yml")
+    monkeypatch.setattr(connect, "OWNERS_TEMPLATE", tmp_path / "missing")
+    served = {
+        "/install/templates/ship-gate-release.yml": (ROOT / "examples" / "github-actions" / "ship-gate-release.yml").read_bytes(),
+        "/install/templates/CODEOWNERS": (ROOT / "installer" / "CODEOWNERS").read_bytes(),
+    }
+    fetched = []
+
+    def fetch(url, timeout=30):
+        fetched.append(url)
+        return (200, served[url[len(API):]]) if url[len(API):] in served else (404, b"")
+
+    monkeypatch.setattr(connect.cli, "fetch", fetch)
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, [REPO])
+    assert code == 0, out
+    assert sorted(fetched) == sorted(API + p for p in served)
+
+
+def test_a_missing_template_on_the_gate_changes_nothing(connect, monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr(connect, "TEMPLATE", tmp_path / "missing.yml")
+    monkeypatch.setattr(connect.cli, "fetch", lambda url, timeout=30: (404, b""))
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", SECRET)
+    code, out, gh, _ = run(connect, monkeypatch, capsys, [REPO])
+    assert code == 2 and gh.changed() == []
+
+
+def test_inline_pairing_proof_matches_the_server():
+    import sys
+
+    sys.path.insert(0, str(ROOT / "backend"))
+    from shipgate import device_auth
+
+    module = _load(ROOT / "scripts" / "shipgate_connect.py", "shipgate_connect_proof")
+    assert module.pair_proof("@Alice", 1700000000, b"d" * 40) == device_auth.proof("@Alice", 1700000000, key=b"d" * 40)

@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Connect a GitHub repo to Ship Gate in one command. Python 3.10+, stdlib only, uses the `gh` CLI.
 
-    export SHIPGATE_API_URL=https://<your-gate>
-    export SHIPGATE_CI_HMAC_SECRET=...          # or pipe it in with --secret-stdin
-    python ship-gate/scripts/shipgate_connect.py --repo owner/name --dry-run
+    shipgate connect https://github.com/owner/name --dry-run       (after the one-line installer)
+    shipgate connect owner/name --trial                             (a 24 hour trial key from the gate)
     python ship-gate/scripts/shipgate_connect.py --repo owner/name [--pair <github-handle>]
 
-Also runs as `shipgate connect ...` from a checkout of this repo.
+The repo may be a GitHub link, owner/name or git@github.com:owner/name.git. The gate is --api-url, else
+SHIPGATE_API_URL, else the one `shipgate setup` saved. The key is SHIPGATE_CI_HMAC_SECRET (or SHIPGATE_TEAM_KEY
+with --team-id) from the environment, or stdin with --secret-stdin, or with --trial (or when the gate offers
+trials and no key is set here and none is on the repo) a 24 hour trial key the gate issues for this repo.
+Without a checkout of the Ship Gate repo, the workflow and CODEOWNERS templates come from the gate.
 
 What it does, in order. Every check runs before any change, so a failed check changes nothing.
   1. Checks gh is installed and signed in, and that you can reach the repo (admin is needed to set
@@ -21,10 +24,13 @@ What it does, in order. Every check runs before any change, so a failed check ch
      .github/workflows/ship-gate-release.yml from ship-gate/examples/github-actions/, with the gate
      action pinned to a full commit SHA. It never pushes to the default branch.
   5. Sets the Actions variable SHIPGATE_API_URL and the secret SHIPGATE_CI_HMAC_SECRET (or, with
-     --team-id, the variable SHIPGATE_TEAM_ID and the secret SHIPGATE_TEAM_KEY). The secret goes to
-     `gh secret set` on stdin. It is never in argv, never printed, never logged.
-  6. With --pair <handle>: mints a 6-digit pairing code the same way as mint_device_token.py (needs
-     SHIPGATE_DEVICE_KEY in this shell; never printed) and prints the code and the phone URL.
+     --team-id or a trial, the variable SHIPGATE_TEAM_ID and the secret SHIPGATE_TEAM_KEY). The secret goes
+     to `gh secret set` on stdin. It is never in argv, never printed, never logged.
+  4b. In the same pull request, adds a CODEOWNERS line naming the approver (--pair, else your gh login)
+     for the workflow file, unless CODEOWNERS already names them.
+  6. A trial prints its pairing code. Else with --pair <handle>: mints a 6-digit pairing code the same way
+     as mint_device_token.py (needs SHIPGATE_DEVICE_KEY in this shell; never printed). Both print the
+     phone URL.
   7. Prints what it did and what is left.
 
 Idempotent: a file, variable or open pull request that is already right is left alone. A different
@@ -44,6 +50,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
+import hmac
 import importlib.util
 import json
 import os
@@ -56,7 +64,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SHIP_GATE = HERE.parent
+# In a checkout the templates are read from disk; installed (no checkout) they come from the gate.
 TEMPLATE = SHIP_GATE / "examples" / "github-actions" / "ship-gate-release.yml"
+OWNERS_TEMPLATE = SHIP_GATE / "installer" / "CODEOWNERS"
 WORKFLOW_PATH = ".github/workflows/ship-gate-release.yml"
 # The gate action commit this script pins by default (Chai Shop pins the same one). Override with --action-sha.
 ACTION_SHA = "c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853"
@@ -80,8 +90,41 @@ def _load(path: Path, name: str):
     return module
 
 
-# The generic CLI: same HTTP client (certifi retry), URL rules and HMAC signing as a release.
-cli = _load(SHIP_GATE / "cli" / "shipgate.py", "shipgate_cli_for_connect")
+# The generic CLI: same HTTP client (certifi retry), URL rules and HMAC signing as a release. Installed, it sits
+# next to this file in ~/.shipgate/bin; in a checkout it is ship-gate/cli/shipgate.py.
+_CLI = HERE / "shipgate.py" if (HERE / "shipgate.py").is_file() else SHIP_GATE / "cli" / "shipgate.py"
+cli = _load(_CLI, "shipgate_cli_for_connect")
+
+
+def parse_repo(text: str) -> str | None:
+    """owner/name from a GitHub link, owner/name or git@github.com:owner/name.git. None for anything else."""
+    text = (text or "").strip()
+    for prefix in ("https://github.com/", "https://www.github.com/", "http://github.com/", "http://www.github.com/",
+                   "github.com/", "www.github.com/", "git@github.com:"):
+        if text.lower().startswith(prefix):
+            text = text[len(prefix):]
+            break
+    text = text[:-1] if text.endswith("/") else text
+    text = text[:-4] if text.endswith(".git") else text
+    if not REPO_RE.fullmatch(text) or text.split("/", 1)[1] in {".", ".."}:
+        return None
+    return text
+
+
+def template(api: str, local: Path, name: str) -> str | None:
+    """A template from the checkout, else from the gate's /install/templates/. None when neither has it."""
+    if local.is_file():
+        return local.read_text(encoding="utf-8")
+    status, body = cli.fetch(f"{api}/install/templates/{name}")
+    try:
+        return body.decode("utf-8") if status == 200 and body else None
+    except UnicodeDecodeError:
+        return None
+
+
+def pair_proof(principal: str, ts: int, key: bytes) -> str:
+    """Same as backend shipgate/device_auth.proof (a test keeps them equal), so no checkout is needed."""
+    return hmac.new(key, f"pair-code.{principal.strip().lstrip('@').lower()}.{int(ts)}".encode(), hashlib.sha256).hexdigest()
 
 
 def say(*parts: object) -> None:
@@ -128,8 +171,8 @@ def read_file(repo: str, path: str, ref: str) -> tuple[str | None, str]:
 # ---------------------------------------------------------------- pieces
 
 
-def render_workflow(service: str, artefact: str, build: str, action_sha: str) -> str:
-    text = TEMPLATE.read_text(encoding="utf-8")
+def render_workflow(service: str, artefact: str, build: str, action_sha: str, text: str | None = None) -> str:
+    text = TEMPLATE.read_text(encoding="utf-8") if text is None else text
     for key, value in (
         (f"gate-action@{ACTION_SHA}", f"gate-action@{action_sha}"),
         ("__SHIPGATE_SERVICE__", service),
@@ -157,9 +200,8 @@ def probe_key(api: str, secret: str, team: str) -> tuple[bool, str]:
 
 def mint_code(api: str, handle: str, device_key: str) -> tuple[bool, dict | str]:
     """Same request as mint_device_token.py: an HMAC proof over the handle and time buys a code."""
-    auth = _load(SHIP_GATE / "backend" / "shipgate" / "device_auth.py", "shipgate_device_auth_for_connect")
     ts = int(time.time())
-    signed = auth.proof(handle, ts, key=device_key.encode())
+    signed = pair_proof(handle, ts, device_key.encode())
     raw = json.dumps({"principal": handle, "ts": ts, "proof": signed}).encode()
     status, body = cli.call("POST", f"{api}/api/v1/devices/code", raw, timeout=30)
     if status == 200 and body.get("ok") and body.get("code"):
@@ -178,7 +220,9 @@ def build_parser() -> argparse.ArgumentParser:
         description="Connect a GitHub repo to Ship Gate: workflow pull request, Actions variable and secret, optional phone pairing.",
         epilog="Exit codes: 0 done, 1 setup problem, 2 a Ship Gate check failed, 3 a GitHub change failed part way.",
     )
-    p.add_argument("--repo", required=True, help="the GitHub repo, owner/name")
+    p.add_argument("link", nargs="?", default="", help="the GitHub repo: a link, owner/name or git@github.com:owner/name.git")
+    p.add_argument("--repo", default="", help="the GitHub repo, same forms as the link")
+    p.add_argument("--trial", action="store_true", help="ask the gate for a 24 hour trial key for this repo instead of using one from the environment")
     p.add_argument("--api-url", default="", help="Ship Gate URL (default: SHIPGATE_API_URL)")
     p.add_argument("--service", default="", help="service name shown on the phone (default: the repo name)")
     p.add_argument("--artefact", default="", help="artefact path the workflow builds and binds (default: dist/<service>.tgz)")
@@ -207,9 +251,9 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
         say(("would " if dry else "") + text)
 
     # ---- arguments (no network yet)
-    repo = args.repo.strip()
-    if not REPO_RE.fullmatch(repo):
-        say("stop: --repo must look like owner/name")
+    repo = parse_repo(args.link or args.repo)
+    if not repo or (args.link and args.repo):
+        say("stop: give one GitHub repo, as https://github.com/owner/name or owner/name")
         return SETUP
     service = (args.service or repo.split("/", 1)[1]).strip()
     if not SERVICE_RE.fullmatch(service):
@@ -227,6 +271,9 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     if team and not TEAM_RE.fullmatch(team):
         say("stop: --team-id may hold letters, digits, dot, dash and underscore only")
         return SETUP
+    if args.trial and (team or args.secret_stdin or args.skip_secrets):
+        say("stop: --trial brings its own team and key; leave out --team-id, --secret-stdin and --skip-secrets")
+        return SETUP
     if not BRANCH_RE.fullmatch(args.branch) or ".." in args.branch:
         say("stop: --branch is not a plain branch name")
         return SETUP
@@ -237,7 +284,7 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     if args.pair and not HANDLE_RE.fullmatch(handle):
         say("stop: --pair must be a GitHub handle")
         return SETUP
-    api = (args.api_url or env.get("SHIPGATE_API_URL") or "").strip().rstrip("/")
+    api = (args.api_url or env.get("SHIPGATE_API_URL") or cli.configured_api()).strip().rstrip("/")
     problem = cli.check_api(api)
     if problem:
         say(f"stop: {problem} (pass --api-url or set SHIPGATE_API_URL)")
@@ -255,8 +302,8 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     if secret and len(secret) < 32:
         say("note: the key is shorter than 32 characters. Consider a new one (openssl rand -hex 32) on the server and here.")
     device_key = (env.get("SHIPGATE_DEVICE_KEY") or "").strip()
-    if handle and len(device_key) < 32:
-        say("stop: --pair needs SHIPGATE_DEVICE_KEY (at least 32 bytes, the same value the server holds) in this shell")
+    if handle and not args.trial and len(device_key) < 32:
+        say("stop: --pair needs SHIPGATE_DEVICE_KEY (at least 32 bytes, the same value the server holds) in this shell, or --trial")
         return SETUP
 
     say(f"Connecting {repo} to Ship Gate at {api}" + (" (dry run: nothing will change)" if dry else ""))
@@ -306,16 +353,50 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
         return CHECK_FAILED
     say(f"ok   gate healthy ({health.get('provider_label') or 'provider not stated'})")
 
-    # ---- 3. the key
-    secret_on_repo = False
-    if not args.skip_secrets:
-        names = gh_json(["secret", "list", "--repo", repo, "--json", "name"]) or []
-        secret_on_repo = any(isinstance(item, dict) and item.get("name") == secret_name for item in names)
-        if not secret and not secret_on_repo:
-            how = f"set {secret_name} in this shell or pipe it with --secret-stdin"
-            say(f"stop: no signing key to save, and the repo has no secret {secret_name} yet ({how})")
+    # ---- 2b. the approver, and a trial key when asked for (or offered, with no key here and none on the repo)
+    approver = handle
+    if not approver:
+        login = first_line(gh(["api", "user", "--jq", ".login"]).stdout)
+        if not HANDLE_RE.fullmatch(login):
+            say("stop: could not read your GitHub login from gh. Pass --pair <handle> for the approver.")
             return SETUP
-    if secret and not args.skip_key_check:
+        approver = login
+    names: list[str] = []
+    if not args.skip_secrets:
+        listed = gh_json(["secret", "list", "--repo", repo, "--json", "name"]) or []
+        names = [str(item.get("name")) for item in listed if isinstance(item, dict)]
+    use_trial = args.trial or (
+        bool(health.get("trial_enabled")) and not secret and not team and not args.skip_secrets
+        and not {"SHIPGATE_CI_HMAC_SECRET", "SHIPGATE_TEAM_KEY"} & set(names)
+    )
+    issued: dict = {}
+    trial_planned = False
+    if use_trial:
+        if not health.get("trial_enabled"):
+            say("fail closed: this gate does not offer trials. Set SHIPGATE_CI_HMAC_SECRET in this shell instead.")
+            return CHECK_FAILED
+        secret_name = "SHIPGATE_TEAM_KEY"
+        if dry:
+            would(f"ask the gate for a 24 hour trial key for {repo}, with {approver} as the approver (POST /api/v1/trial)")
+            team, trial_planned = "<trial team id from the gate>", True
+        else:
+            raw = json.dumps({"handle": approver, "repo": repo}).encode()
+            code, issued = cli.call("POST", f"{api}/api/v1/trial", raw, timeout=60)
+            team, secret = str(issued.get("team_id") or ""), str(issued.get("key") or "").strip()
+            if code != 200 or not issued.get("ok") or not TEAM_RE.fullmatch(team) or not secret:
+                say(f"fail closed: the gate gave no trial (HTTP {code}): {issued.get('reason') or 'no reason given'}")
+                return CHECK_FAILED
+            say(f"ok   trial key issued for {repo}, good until {issued.get('expires_at') or 'its end'} (not shown)")
+
+    # ---- 3. the key
+    secret_on_repo = secret_name in names
+    if not args.skip_secrets and not secret and not secret_on_repo and not trial_planned:
+        how = f"set {secret_name} in this shell, pipe it with --secret-stdin, or pass --trial"
+        say(f"stop: no signing key to save, and the repo has no secret {secret_name} yet ({how})")
+        return SETUP
+    if use_trial:
+        pass  # this gate issued the key a moment ago, so there is nothing to probe
+    elif secret and not args.skip_key_check:
         matched, detail = probe_key(api, secret, team)
         if not matched:
             say(f"fail closed: key check: {detail}")
@@ -341,11 +422,21 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
             owners_text, owners_path = text, path
             break
 
+    owners_target = owners_path or ".github/CODEOWNERS"
+    owners_named = owners_text is not None and re.search(rf"(?<![\w-])@{re.escape(approver)}(?![\w-])", owners_text, re.I)
+
     # ---- plan the workflow
     changes_ok = True
     workflow_note = ""
+    owners_in_pr = False
     if not args.skip_workflow:
-        wanted = render_workflow(service, artefact, build, args.action_sha)
+        workflow_text = template(api, TEMPLATE, "ship-gate-release.yml")
+        snippet = template(api, OWNERS_TEMPLATE, "CODEOWNERS")
+        if workflow_text is None or snippet is None:
+            say(f"fail closed: could not read the workflow and CODEOWNERS templates from {api}/install/templates/")
+            return CHECK_FAILED
+        snippet = snippet.replace("__SHIPGATE_HANDLE__", approver)
+        wanted = render_workflow(service, artefact, build, args.action_sha, workflow_text)
         on_default, _ = read_file(repo, WORKFLOW_PATH, default)
         if on_default == wanted:
             workflow_note = f"{WORKFLOW_PATH} is already on {default}; left as is"
@@ -386,6 +477,25 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
                         if wrote.returncode != 0:
                             raise RuntimeError(f"could not write the workflow: {first_line(wrote.stderr)}")
                     done.append(f"Write {WORKFLOW_PATH} on {args.branch}.")
+                if not owners_named:
+                    owners_in_pr = True
+                    current, owners_blob = read_file(repo, owners_target, args.branch) if not dry else (owners_text, "")
+                    if current is None or not re.search(rf"(?<![\w-])@{re.escape(approver)}(?![\w-])", current, re.I):
+                        would(f"add @{approver} for the workflow to {owners_target} on {args.branch}")
+                        if not dry:
+                            body = (current or "") + ("\n" if current and not current.endswith("\n") else "") + snippet
+                            put = [
+                                "api", "-X", "PUT", f"repos/{repo}/contents/{owners_target}",
+                                "-f", f"message=Name @{approver} as a Ship Gate approver",
+                                "-f", "content=" + base64.b64encode(body.encode()).decode(),
+                                "-f", f"branch={args.branch}",
+                            ]
+                            if owners_blob:
+                                put += ["-f", f"sha={owners_blob}"]
+                            wrote = gh(put)
+                            if wrote.returncode != 0:
+                                raise RuntimeError(f"could not write {owners_target}: {first_line(wrote.stderr)}")
+                        done.append(f"Add @{approver} to {owners_target} on {args.branch}.")
                 if pr_url:
                     say(f"ok   pull request already open: {pr_url}")
                     workflow_note = f"pull request {pr_url}"
@@ -397,7 +507,8 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
                             "--title", "Add Ship Gate release workflow",
                             "--body", (
                                 "Adds a release workflow that waits for a spoken go on the Ship Gate phone page, "
-                                f"bound to the sha256 of `{artefact}`. The gate action is pinned to `{args.action_sha}`.\n\n"
+                                f"bound to the sha256 of `{artefact}`. The gate action is pinned to `{args.action_sha}`. "
+                                f"CODEOWNERS names @{approver}: with phone pairing on, only a listed owner can say go.\n\n"
                                 "Before merging: edit the build and deploy steps, and make sure the repo has the variable "
                                 "`SHIPGATE_API_URL` and the signing key secret."
                             ),
@@ -430,9 +541,10 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
                     changes_ok = False
                     break
             done.append(f"Set variable {name}.")
-        if changes_ok and secret:
+        if changes_ok and (secret or trial_planned):
             verb = "replace" if secret_on_repo else "set"
-            would(f"{verb} secret {secret_name} (value read from {'stdin' if args.secret_stdin else 'the environment'}; not shown)")
+            source = "the trial" if use_trial else "stdin" if args.secret_stdin else "the environment"
+            would(f"{verb} secret {secret_name} (value from {source}; not shown)")
             if not dry:
                 out = gh(["secret", "set", secret_name, "--repo", repo], input_text=secret)
                 if out.returncode != 0:
@@ -444,7 +556,15 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
 
     # ---- 6. pairing
     pair_ok = True
-    if handle:
+    phone = f"     On the approver's phone open {api}/phone and type it into Pair this phone."
+    if use_trial:
+        if dry:
+            would(f"print the trial's 6-digit pairing code for {approver}")
+        elif changes_ok:
+            minutes = int(issued.get("code_expires_in_s") or 600) // 60
+            say(f"ok   pairing code for {issued.get('principal') or approver}: {issued.get('code')} (one use, {minutes} minutes)")
+            say(phone)
+    elif handle:
         if dry:
             would(f"mint a 6-digit pairing code for {handle} (POST /api/v1/devices/code)")
         elif changes_ok:
@@ -452,26 +572,26 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
             if minted:
                 minutes = int(result.get("expires_in_s") or 600) // 60
                 say(f"ok   pairing code for {result.get('principal') or handle}: {result['code']} (one use, {minutes} minutes)")
-                say(f"     On the approver's phone open {api}/phone and type it into Pair this phone.")
+                say(phone)
                 done.append(f"Mint a pairing code for {handle}.")
             else:
                 say(f"fail closed: {result}")
                 pair_ok = False
-        if owners_text is None:
-            left.append(f"Add a CODEOWNERS file on {default} that lists @{handle}; with pairing on, only a listed owner can say go.")
-        elif f"@{handle.lower()}" not in owners_text.lower():
-            left.append(f"Add @{handle} to {owners_path} on {default}; with pairing on, only a listed owner can say go.")
     else:
         left.append("Pair the approver's phone: the console's Pair a phone button, or run this again with --pair <handle>.")
-        if owners_text is None:
-            left.append(f"Add a CODEOWNERS file on {default} that lists the approvers (only a listed owner can say go when pairing is on).")
+    if not owners_named and not owners_in_pr:
+        # The pull request adds the line only when it is the one adding the workflow.
+        left.append(f"Add @{approver} to {owners_target} on {default}; with pairing on, only a listed owner can say go.")
 
     # ---- 7. checklist
-    left.append(
-        "The Ship Gate server must hold the same key: "
-        + (f'SHIPGATE_TEAM_KEYS containing "{team}"' if team else "SHIPGATE_CI_HMAC_SECRET")
-        + " in its service env. This script never changes the server."
-    )
+    if use_trial:
+        left.append("The trial key and team work for 24 hours. For a lasting setup, run your own gate with its own key.")
+    else:
+        left.append(
+            "The Ship Gate server must hold the same key: "
+            + (f'SHIPGATE_TEAM_KEYS containing "{team}"' if team else "SHIPGATE_CI_HMAC_SECRET")
+            + " in its service env. This script never changes the server."
+        )
     left.append("Keep the phone page open when a release runs: there is no push notification yet.")
     say("")
     say("Done" + (" (dry run, nothing changed):" if dry else ":"))
