@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import os
+import threading
 from collections.abc import Callable
 
 from shipgate.chain import sha256_hex
@@ -44,6 +45,16 @@ def hash_ok(gate, decision: dict) -> tuple[bool, str]:
 # shortcut: copied from the plan, import them from install_tools once Task 9 lands.
 TOOL_NAMES = ("osv_lookup", "registry_facts", "install_scripts", "file_list_diff")
 MAX_TOOL_CALLS = 4  # policy, not a measurement
+MAX_LLM_CALLS = 2  # policy: the tool request, and one spare if ADK asks again
+
+
+def adk_deadline_s() -> float:
+    """Wall clock for one ADK run (SHIPGATE_ADK_DEADLINE_S, default 25 s). A policy choice, not a measurement."""
+    try:
+        value = float(os.environ.get("SHIPGATE_ADK_DEADLINE_S", "") or 25)
+    except ValueError:
+        value = 25.0
+    return value if value > 0 else 25.0
 
 _LAST_RUN: list = [None]
 _ACK = "Recorded. The result is added to the evidence bundle as a fenced excerpt."
@@ -118,7 +129,7 @@ def adk_runner(toolbox) -> Callable[[str, str], dict] | None:
     goes through llm.reserve_call. Any failure raises ModelFailed: the gate holds.
     """
     try:
-        from google.adk.agents import Agent
+        from google.adk.agents import Agent, RunConfig
         from google.adk.runners import InMemoryRunner
         from google.genai import types
     except Exception as exc:
@@ -161,10 +172,35 @@ def adk_runner(toolbox) -> Callable[[str, str], dict] | None:
             runner = InMemoryRunner(agent=agent, app_name="shipgate")
             session = runner.session_service.create_session_sync(app_name="shipgate", user_id="gate")
             message = types.Content(role="user", parts=[types.Part(text=f"{evidence_text}\n\nDraft:\n{draft}")])
-            for _event in runner.run(user_id="gate", session_id=session.id, new_message=message):
-                pass
+            outcome: dict = {}
+
+            def drive() -> None:
+                try:
+                    for _event in runner.run(
+                        user_id="gate",
+                        session_id=session.id,
+                        new_message=message,
+                        run_config=RunConfig(max_llm_calls=MAX_LLM_CALLS),
+                    ):
+                        pass
+                    outcome["ok"] = True
+                except BaseException as exc:  # handed back to the caller below
+                    outcome["error"] = exc
+
+            # A worker thread with a join timeout works whether or not the caller is inside an event loop.
+            # shortcut: a run past the deadline is abandoned, not cancelled; its thread ends on the HTTP timeout.
+            worker = threading.Thread(target=drive, name="shipgate-adk", daemon=True)
+            worker.start()
+            worker.join(adk_deadline_s())
+            if worker.is_alive():
+                raise TimeoutError("ADK run passed SHIPGATE_ADK_DEADLINE_S")
+            if "error" in outcome:
+                raise outcome["error"]
         except llm.PaidCallsDisabled:
             raise
+        except TimeoutError as exc:
+            log.warning("ADK investigator run timed out after %ss", adk_deadline_s())
+            raise llm.ModelFailed("ADK run timed out; held") from exc
         except Exception as exc:
             log.warning("ADK investigator run failed: %s", type(exc).__name__)
             raise llm.ModelFailed(f"ADK run failed ({type(exc).__name__}). Fail closed.") from exc
