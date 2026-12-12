@@ -330,7 +330,8 @@ def test_spoken_latency_counts_from_the_last_voiced_frame(client, live, monkeypa
     measured = [r for r in rows if r["latency_ms"] is not None]
     assert len(measured) == 1, rows
     assert measured[0]["latency_source"] == "voice_energy"
-    assert measured[0]["latency_ms"] >= 50.0
+    # The 0.05 s scripted gap, less up to 5 ms: on Windows asyncio wakes on a ~15 ms clock and can fire early.
+    assert measured[0]["latency_ms"] >= 45.0
 
 
 def test_live_speech_and_tool_results_keep_the_call_alive(client, live, monkeypatch):
