@@ -33,7 +33,7 @@ def new_team_id(repo: str, now: float) -> str:
 
 
 def key_for(team_id: str, now: float | None = None) -> str:
-    m = _ID.match(team_id or "")
+    m = _ID.fullmatch(team_id or "")
     key = device_auth._key()
     if not enabled() or not m or len(key) < 32:
         return ""
@@ -45,5 +45,5 @@ def key_for(team_id: str, now: float | None = None) -> str:
 
 
 def repo_matches(team_id: str, repo: str) -> bool:
-    m = _ID.match(team_id or "")
-    return bool(m) and hmac.compare_digest(m.group(2), _repo8(repo))
+    m = _ID.fullmatch(team_id or "")
+    return enabled() and bool(m) and hmac.compare_digest(m.group(2), _repo8(repo))
