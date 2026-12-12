@@ -3,10 +3,10 @@
 import type { NodeId } from "./flow";
 
 export const WORLD_W = 3070;
-export const WORLD_H = 1090;
+export const WORLD_H = 1010;
 /* Vertical span the camera keeps in view: from the group labels to the bottom of the record lane. */
 const SPAN_TOP = 70;
-const SPAN_BOTTOM = 1050;
+const SPAN_BOTTOM = 970;
 /* Half the height the camera frames around a card when it follows one lane. */
 const FRAME_HALF = 170;
 /* Room at the top of a followed frame for the step pill that floats over the canvas. */
@@ -17,14 +17,14 @@ export type Place = { id: NodeId; group: number; x: number; cy: number; w: numbe
 
 const STAGE_TITLES = ["Resolve", "Vulnerabilities", "Install behaviour", "Build and tests", "React security"];
 const INSTALL_TITLES = ["Registry", "OSV.dev", "Publish age", "Install scripts", "Look alike name"];
-const INSTALL_OUTCOME_TITLES = ["Installed", "Re-checked", "Rolled back", "Held", "Blocked"];
+const INSTALL_OUTCOME_TITLES = ["Installed", "Re-checked", "Rolled back", "Install held", "Install blocked"];
 const INSTALL_OUTCOME_ICONS = ["check", "list", "cross", "held", "block"];
 /* The install lane's first row, and the record lane under both lanes. */
-export const INSTALL_CY = 600;
-const RECORD_CY = 1000;
+export const INSTALL_CY = 520;
+const RECORD_CY = 930;
 
 export const LAYOUT: Place[] = [
-  { id: "change", group: 1, x: 60, cy: 300, w: 220, size: "main", title: "Change", icon: "branch" },
+  { id: "change", group: 1, x: 60, cy: 300, w: 240, size: "main", title: "Change", icon: "branch" },
   /* npm registry, OSV.dev and Install code live on Installs and security. */
   { id: "kind", group: 2, x: 380, cy: 300, w: 230, size: "child", title: "Checks", icon: "tag" },
   { id: "sandbox", group: 3, x: 690, cy: 300, w: 300, size: "main", title: "Sandbox", icon: "flask" },
@@ -79,7 +79,7 @@ export const LAYOUT: Place[] = [
 export const PLACE: Record<string, Place> = Object.fromEntries(LAYOUT.map((place) => [place.id, place]));
 
 export const GROUPS: { n: number; name: string; x: number; w: number }[] = [
-  { n: 1, name: "Change", x: 60, w: 220 },
+  { n: 1, name: "Change", x: 60, w: 240 },
   { n: 2, name: "Checks", x: 380, w: 230 },
   { n: 3, name: "Sandbox", x: 690, w: 636 },
   { n: 4, name: "Call", x: 1400, w: 240 },
@@ -89,7 +89,7 @@ export const GROUPS: { n: number; name: string; x: number; w: number }[] = [
 ];
 
 /* The record bus runs under both lanes. Only the shared middle drops to it: the lanes' own cards would cross it. */
-export const BUS_Y = 952;
+export const BUS_Y = 885;
 export const BUS_DROPS: NodeId[] = ["reason", "bind"];
 
 export type Cam = { x: number; y: number; z: number };
@@ -140,9 +140,11 @@ export function followCam(ids: NodeId[], area: Area, zoom?: number): Cam | null 
   const height = area.bottom - area.top;
   const cx = (box.x1 + box.x2) / 2;
   /* The whole span fits: centre it. Else centre the frame, so the lane being followed stays on screen. */
-  const z2 = Math.min(z, (height - FRAME_PAD - 24) / Math.max(1, box.y2 - box.y1));
+  /* A phone's strip of canvas is too short to spare the pad. */
+  const pad = height > 320 ? FRAME_PAD : 0;
+  const z2 = Math.min(z, (height - pad - 24) / Math.max(1, box.y2 - box.y1));
   const fits = (SPAN_BOTTOM - SPAN_TOP) * z2 <= height;
-  const y = fits ? area.top + (height - (SPAN_BOTTOM - SPAN_TOP) * z2) / 2 - SPAN_TOP * z2 : area.top + FRAME_PAD + (height - FRAME_PAD) / 2 - ((box.y1 + box.y2) / 2) * z2;
+  const y = fits ? area.top + (height - (SPAN_BOTTOM - SPAN_TOP) * z2) / 2 - SPAN_TOP * z2 : area.top + pad + (height - pad) / 2 - ((box.y1 + box.y2) / 2) * z2;
   const cam = { z: z2, x: area.left + width / 2 - cx * z2, y };
   return clampCam(cam, area);
 }

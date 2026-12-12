@@ -11,6 +11,7 @@ import { INSTALL_CHECK_IDS, INSTALL_IDS, INSTALL_OUTCOME_IDS, laneDim, type Lane
 const INSTALL_CARDS = new Set<string>([...INSTALL_IDS, ...INSTALL_OUTCOME_IDS]);
 const INSTALL_CHECKS = new Set<string>(INSTALL_CHECK_IDS);
 const INSTALL_OUTCOMES = new Set<string>(INSTALL_OUTCOME_IDS);
+const LIT = new Set<EState>(["done", "act", "no"]);
 /* The install checks merge here, then run under the release lane into the bottom of Call. */
 const MERGE_X = 720;
 const MERGE_Y = INSTALL_CY + 136;
@@ -173,7 +174,8 @@ function EdgeLayer({ edges, states, reduced, dim }: { edges: EdgeDef[]; states: 
   return (
     <svg className="edges" width={WORLD_W} height={WORLD_H} viewBox={`0 0 ${WORLD_W} ${WORLD_H}`} aria-hidden="true">
       <path className="bus" d={lanes.join(" ")} />
-      {edges.map((edge) => {
+      {/* Lit edges draw last, so a shared trunk shows its lit state over a resting one. */}
+      {[...edges].sort((a, b) => Number(LIT.has(states[a.id] ?? "idle")) - Number(LIT.has(states[b.id] ?? "idle"))).map((edge) => {
         const state = states[edge.id] ?? "idle";
         const d = edgePath(edge);
         return (

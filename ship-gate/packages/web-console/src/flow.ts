@@ -958,10 +958,11 @@ function middleReached(view: Record<NodeId, NView>): NodeId {
 
 /* Where the camera looks on the install lane. */
 export function laneCameraIds(gate: Gate | null, j: Journey, view: Record<NodeId, NView>, wide = true): NodeId[] {
-  if (laneOf(gate) === "release") return cameraIds(j, view);
+  /* Wide screens frame both lanes' full rows, the outcome column included; the other lane shows dimmed. */
+  if (laneOf(gate) === "release") return wide ? [...new Set<NodeId>(["package", "blocked", ...cameraIds(j, view)])] : cameraIds(j, view);
   /* The package and the checks that held or blocked it stay in frame, so the install lane is on screen with the middle.
      A phone has room for one row: it follows the active cards only. */
-  const flagged: NodeId[] = wide ? ["package", ...INSTALL_CHECK_IDS.filter((id) => view[id].state === "held" || view[id].state === "no")] : [];
+  const flagged: NodeId[] = wide ? ["package", ...INSTALL_CHECK_IDS.filter((id) => view[id].state === "held" || view[id].state === "no"), "blocked_install"] : [];
   return [...new Set([...flagged, ...(Object.keys(view) as NodeId[]).filter((id) => view[id].active)])];
 }
 
@@ -987,7 +988,10 @@ export function laneEdgeStates(list: EdgeDef[], j: Journey, view: Record<NodeId,
   const viaTaken = new Set(list.filter((edge) => edge.kind === "taken").map((edge) => edge.to));
   for (const edge of list) {
     if (laneDim(lane, edge.from) || laneDim(lane, edge.to)) out[edge.id] = "idle";
-    else if (outcomes.has(edge.to)) {
+    /* A check that ran feeds Call: solid once Call is reached, never the dashed waiting line. */
+    else if (edge.to === "call" && view[edge.from].state !== "todo" && (INSTALL_CHECK_IDS as readonly string[]).includes(edge.from)) {
+      if (out[edge.id] === "act") out[edge.id] = "done";
+    } else if (outcomes.has(edge.to)) {
       const b = view[edge.to];
       const taken = b.state !== "todo" && b.state !== "skip";
       if (edge.kind === "taken") out[edge.id] = "no";

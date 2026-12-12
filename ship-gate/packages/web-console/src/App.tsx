@@ -754,6 +754,13 @@ export default function App() {
     window.location.hash = "#/";
   }
 
+  /* After an install, the next one starts on Installs and security; after a release, on the canvas. */
+  const installShown = laneOf(shown) === "install";
+  function nextOne() {
+    startAnother();
+    if (installShown) window.location.hash = "#/installs";
+  }
+
   function openPanel(withQr = false) {
     setPanelOpen(true);
     setQrOpen(withQr);
@@ -1009,8 +1016,8 @@ export default function App() {
 
   /* Starting a new release is always one press away. The current one keeps its own state; nothing is cancelled. */
   const startLink = (
-    <button type="button" className="dashlink dk-new" disabled={busy} onClick={startAnother}>
-      Start a new release
+    <button type="button" className="dashlink dk-new" disabled={busy} onClick={nextOne}>
+      {installShown ? "Try another install" : "Start a new release"}
     </button>
   );
 
@@ -1083,8 +1090,8 @@ export default function App() {
       </a>
     );
     const another = (
-      <button type="button" className={proofFirst ? "tonal big" : "solid big"} onClick={startAnother}>
-        Start another
+      <button type="button" className={proofFirst ? "tonal big" : "solid big"} onClick={nextOne}>
+        {installShown ? "Try another install" : "Start another"}
       </button>
     );
     action = (
