@@ -856,6 +856,7 @@ class LiveRelay:
         self.delivery = None
         self.delivery_in = asyncio.Event()
         self.delivery_on = False  # set by the phone's first delivery message; older phones are never waited for
+        self.delivery_turn = 0  # each tool_started carries it; a delivery for another turn is stale
 
     async def send_json(self, message: dict) -> None:
         async with self.send_lock:
@@ -1024,8 +1025,9 @@ class LiveRelay:
                     await self.live.send_realtime_input(text=text)
             elif kind == "delivery":
                 self.delivery_on = True
-                self.delivery = body.get("delivery")
-                self.delivery_in.set()
+                if body.get("turn") == self.delivery_turn and self.delivery_turn and not self.delivery_in.is_set():
+                    self.delivery = body.get("delivery")
+                    self.delivery_in.set()
             elif kind == "end":
                 return "end"
             else:
@@ -1243,7 +1245,8 @@ class LiveRelay:
                 # Tell the phone at once; the reviewer takes 1.5-2.3 s and the model may stay quiet meanwhile.
                 self.delivery = None
                 self.delivery_in.clear()
-                await self.send_json({"type": "tool_started", "name": name})
+                self.delivery_turn += 1
+                await self.send_json({"type": "tool_started", "name": name, "turn": self.delivery_turn})
                 try:
                     if not self.delivery_on:
                         raise asyncio.TimeoutError

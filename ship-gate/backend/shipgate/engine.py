@@ -1820,8 +1820,6 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         return {"accepted": False, "intent": "reason", "status": gate.status, "reviewer": held, "shipped": False, "reason": "escalate"}
     base = int(previous.get("followups") or 0)
     asks_before = int(previous.get("voice_check_asks") or 0)
-    # Delivery was measured on this piece of speech only, so the check reads this piece's words.
-    check = voice_check.assess(text, delivery)
     followed_up = (
         str(previous.get("transcript") or "").strip()
         if not can_continue and previous.get("verdict") == "ask_follow_up"
@@ -1833,13 +1831,16 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         text = str(previous["transcript"]).strip() + " " + text.strip()
         base = int(previous.get("followups_before", base) or 0)
         asks_before = int(previous.get("voice_check_asks_before", asks_before) or 0)
+    check = voice_check.assess(text, delivery)
 
     view = _gate_view(gate)
     if gate.kind == "ci" and gate.repo and gate.repo != view.get("package"):
         # A CI release names the service and the change. A reason may name either one.
         view["service"] = gate.repo
-    # Fenced data for the reviewer: it may ask a sharper question. The decision below stays in code.
-    view["voice_check"] = {"label": check["label"], "why": check["why"]}
+    # Fenced data for the reviewer, only when it can tighten. The delivery is client data, so a "Confident"
+    # is never shown to the reviewer. The decision below stays in code.
+    if check["label"] in {"Unsure", "Hedging"}:
+        view["voice_check"] = {"label": check["label"], "why": check["why"]}
     result = reviewer.review_answer(text, view)
     if result["verdict"] != "pass" and followed_up:
         # An answer to a follow-up question may only add what was asked for. If it fails alone, judge it with the

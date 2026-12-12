@@ -278,7 +278,9 @@ def _dial_vertex_review(text: str, gate_like: dict, project: str, region: str) -
         return str(value or "").replace("<<", "< <").replace(">>", "> >")
 
     voice = gate_like.get("voice_check") or {}
-    voice_line = f"Voice check: {_neutralise(voice.get('label'))}. {_neutralise(voice.get('why'))}\n" if voice else ""
+    # Only a label that can tighten reaches the model; a client-measured "Confident" never does.
+    tighten = voice.get("label") in {"Unsure", "Hedging"}
+    voice_line = f"Voice check: {_neutralise(voice.get('label'))}. {_neutralise(voice.get('why'))}\n" if tighten else ""
     risks = _risk_lines(gate_like)
     risk_text = "\n".join("- " + _neutralise(line) for line in risks) or "- none flagged"
     contents = (

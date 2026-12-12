@@ -5,8 +5,8 @@ over the last 600 ms of voiced audio, and a short series of [ms, dBFS, Hz] point
 cleans those numbers, adds pace and hedge words from the transcript, and names the answer's certainty.
 
 Certainty rule (first match wins, no model):
+  Hedging       2 or more hedge words (from the transcript, so it holds without delivery data)
   Not measured  delivery missing or invalid (never Confident by default)
-  Hedging       2 or more hedge words
   Unsure        1 hedge word AND (rising inflection OR more than 1.5 s of pauses)
   Rushed        pace above 210 words a minute AND the answer is shorter than 6 s
   Confident     anything else
@@ -141,6 +141,8 @@ def assess(text: str, raw_delivery) -> dict:
     }
     base = {"rule": RULE, "stats": stats, "series": [], "marks": [], "tone": None, "tone_note": TONE_NOTE}
     if clean is None:
+        if len(hedges) >= 2:
+            return {**base, "label": "Hedging", "why": f"{_quoted(hedges)} are hedge words. Delivery was not measured."}
         return {**base, "label": "Not measured", "why": "Delivery was not measured. The reviewer judged the words alone."}
     speech = clean["speech_ms"]
     pace = words / (speech / 60000.0)
@@ -211,7 +213,7 @@ def tighten(result: dict, check: dict, failed_before: int, asks_before: int) -> 
     asks = asks_before
     if fire:
         asks += 1
-        question = str(result.get("question") or "").strip() or QUESTION
+        question = QUESTION  # fixed words only: never a model's text
         out["verdict"] = "ask_follow_up"
         out["question"] = question
         out["reasons"] = list(result.get("reasons") or []) + [f"voice check: {label} (fixed rule)"]

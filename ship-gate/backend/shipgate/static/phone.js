@@ -3042,12 +3042,12 @@ function vcFeed(buf) {
 }
 
 // Sent when the relay starts submit_reason: numbers only, or null when nothing was measured.
-function sendDelivery() {
+function sendDelivery(turn = 0) {
   const delivery = vcap.frames.length ? measureDelivery(vcap.frames, VC_FRAME_MS) : null;
   vcap.frames = [];
   vcap.fresh = true;
   if (live.ws && live.ws.readyState === WebSocket.OPEN) {
-    try { live.ws.send(JSON.stringify({ type: "delivery", delivery })); } catch { /* close handler falls back */ }
+    try { live.ws.send(JSON.stringify({ type: "delivery", turn, delivery })); } catch { /* close handler falls back */ }
   }
 }
 
@@ -3068,7 +3068,8 @@ function onLiveMessage(m) {
       live.ready = true;
       live.model = String(m.model || "unknown model");
       live.outRate = Number(m.out_rate) || 24000;
-      sendDelivery(); // tells the relay this phone measures delivery
+      vcap.frames = []; vcap.fresh = true;
+      if (live.ws && live.ws.readyState === WebSocket.OPEN) { try { live.ws.send(JSON.stringify({ type: "delivery", delivery: null })); } catch { /* falls back */ } } // this phone measures delivery
       renderVoiceMode();
       setPhase("listening");
       break;
@@ -3082,7 +3083,7 @@ function onLiveMessage(m) {
       break;
     case "tool_started":
       // The reviewer is working (about 2 s). Say so now instead of leaving the line silent.
-      if (m.name === "submit_reason") { sendDelivery(); toast("Checking your reason with the reviewer…"); state.tx.checking = true; renderTx(); }
+      if (m.name === "submit_reason") { sendDelivery(Number(m.turn) || 0); toast("Checking your reason with the reviewer…"); state.tx.checking = true; renderTx(); }
       break;
     case "tool":
       onLiveTool(m);
