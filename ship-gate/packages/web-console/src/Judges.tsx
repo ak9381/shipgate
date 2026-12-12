@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from "react";
 import { readJson } from "./api";
-import { clock, flapFor, sinkLine, stateLine, usd, type Gate } from "./derive";
+import { agentLine, clock, flapFor, sinkLine, stateLine, usd, type AgentRuntime, type Gate } from "./derive";
 import { cohortMix, heldSummary } from "./cohorts";
 import type { Timeline } from "./types";
 
@@ -131,6 +131,7 @@ export function JudgesView({
   meter,
   economics,
   compact,
+  agent = null,
 }: {
   gates: Gate[];
   selected: Gate | null;
@@ -140,6 +141,8 @@ export function JudgesView({
   meter: Meter | null;
   economics: Economics | null;
   compact: boolean;
+  /* /api/v1/health agent_runtime: which runtime ran the investigator's tools. */
+  agent?: AgentRuntime | null;
 }) {
   const ci = latestCi(gates);
   const target = ci ?? selected ?? latest;
@@ -391,6 +394,10 @@ export function JudgesView({
             </span>
           </Ev>
         ) : null}
+        <Ev label="Agent runtime" empty={agent?.last_run !== "adk"}>
+          {agentLine(agent)}
+          {agent?.reason ? <span className="sub">{agent.reason}</span> : null}
+        </Ev>
         <Ev label="Note">The Live API is part of Gemini Enterprise Agent Platform.</Ev>
       </Card>
 

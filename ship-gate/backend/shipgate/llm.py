@@ -550,8 +550,15 @@ class _Replay:
 
 
 def adk_tool_step(toolbox):
-    """Stub on this branch: Task 10 (real-adk) returns an ADK runner here in Gemini mode. None: the local loop runs."""
-    return None
+    """Gemini mode with google-adk importable: the ADK Agent and Runner that run the investigator's tool step.
+
+    None otherwise, and then the local tool loop runs. Fake mode returns before anything imports ADK.
+    """
+    if llm_mode() != "gemini":
+        return None
+    from shipgate.tools import adk_runner
+
+    return adk_runner(toolbox)
 
 
 def startup_banner() -> str:

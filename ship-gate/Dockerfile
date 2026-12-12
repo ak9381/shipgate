@@ -26,13 +26,14 @@ COPY examples/github-actions/ship-gate-release.yml /app/examples/github-actions/
 COPY installer /app/installer
 COPY --from=console /console/dist /app/packages/web-console/dist
 # The gemini extra (google-genai) is needed for the Live relay. It is only used when the flags turn it on.
+# The adk extra (google-adk, Apache-2.0) runs the investigator's tool step in Gemini mode. Fake mode never imports it.
 # The audit extra (google-cloud-logging) is only used when SHIPGATE_AUDIT_SINK=cloud-logging.
 # The state extra (google-cloud-firestore) is only used when SHIPGATE_STATE=firestore.
 # Install the exact versions in uv.lock. A plain pip install took whatever was newest: on 4 Dec 2026 at 17:20 UTC
 # opentelemetry-api 1.46.0 came out, broke FastAPI's telemetry hook, and the next build answered 500 to everything.
 RUN pip install --no-cache-dir uv==0.13.1 \
  && cd /app/backend \
- && uv export --frozen --no-hashes --no-dev --extra gemini --extra audit --extra state --no-emit-project -o /tmp/requirements.txt \
+ && uv export --frozen --no-hashes --no-dev --extra gemini --extra adk --extra audit --extra state --no-emit-project -o /tmp/requirements.txt \
  && pip install --no-cache-dir -r /tmp/requirements.txt \
  && pip install --no-cache-dir --no-deps /app/backend \
  && rm /tmp/requirements.txt

@@ -661,3 +661,14 @@ export function msText(value: unknown): string {
   if (value < 1) return "under 1 ms";
   return `${Math.round(value)} ms`;
 }
+
+export type AgentRuntime = { installed: boolean; mode: "adk" | "local"; last_run: "adk" | "local" | null; reason?: string };
+
+/* The Judges' evidence row for the investigator's runtime, from /api/v1/health agent_runtime. Says ADK only after an ADK run. */
+export function agentLine(runtime: AgentRuntime | null | undefined): string {
+  if (!runtime) return "not loaded";
+  if (!runtime.installed) return "local tools (ADK not installed)";
+  if (runtime.last_run === "adk") return "ADK ran";
+  if (runtime.last_run === "local") return "local tools ran (ADK installed)";
+  return runtime.mode === "adk" ? "ADK installed, not yet run" : "local tools (ADK installed, not in use)";
+}

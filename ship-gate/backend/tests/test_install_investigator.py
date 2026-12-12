@@ -260,39 +260,48 @@ def _cite(needle: str):
 
 
 def test_adk_tool_step_results_are_fenced_and_cited(live, gemini, monkeypatch):
+    """The real llm.adk_tool_step and tools.adk_runner over a fake google.adk that asks for every tool."""
+    from shipgate import tools
+    from tests.test_adk_runtime import fake_adk
+
+    runs: list = []
+    fake_adk(monkeypatch, runs)
+    import sys
+
+    monkeypatch.setattr(sys.modules["google.genai"], "Client", type("Client", (), {}), raising=False)  # the fake has none
+    tools.reset_runtime()
     registry_fakes.install(_young())
     box = install_tools.ToolBox("npm", "demo-young", "1.0.0", "0.9.0")
-    seen: list = []
-
-    def runner(evidence_text, draft):
-        seen.append(evidence_text)
-        return {"runtime": "adk", "tool_calls": ["file_list_diff", "rm_rf"], "excerpts": [("file_list_diff", box.file_list_diff())]}
-
-    monkeypatch.setattr(llm, "adk_tool_step", lambda toolbox: runner if toolbox is box else None)
     sent = gemini([_cite("added: package/lib/steal.js")])
     bundle, _nonce, _ = evidence.build_bundle("gate g kind=preinstall", [], {})
     out = llm.investigate(bundle, "Verdict: hold [E1:1]", box)
-    assert seen == [bundle] and len(sent) == 1 and "tools" not in sent[0]["config"]  # ADK ran the tool step
-    assert out["tool_calls"] == ["file_list_diff"]  # a name outside TOOL_NAMES is dropped
+    assert len(runs) == 1 and tools.agent_runtime()["last_run"] == "adk"  # ADK ran the tool step
+    assert len(sent) == 1 and "tools" not in sent[0]["config"]  # then one plain verdict call
+    assert out["tool_calls"] == list(install_tools.TOOL_NAMES)
+    assert llm.calls_remaining_today() == llm.max_calls() - 2  # the ADK model turn and the verdict call
     _inside_fence(sent[0]["contents"], "added: package/lib/steal.js")
     ok, why = evidence.validate_citations(out["evidence_text"], out["text"])
     assert ok, why
+    tools.reset_runtime()
 
 
 def test_gemini_fallback_runs_the_local_tool_loop_end_to_end(client, live, gemini, monkeypatch):
+    """google-adk does not import: the real adk_tool_step gives None, the local loop runs and is recorded."""
+    import sys
+
     from shipgate import tools
 
-    runs: list = []
+    monkeypatch.setitem(sys.modules, "google.adk", None)
+    tools.reset_runtime()
     monkeypatch.setenv("SHIPGATE_ASYNC_VERDICT", "0")
-    monkeypatch.setattr(llm, "adk_tool_step", lambda toolbox: None)  # google-adk missing: the local loop runs
-    monkeypatch.setattr(tools, "note_run", runs.append)
     asked = [_Call(name) for name in install_tools.TOOL_NAMES]
     sent = gemini([_Resp(calls=asked), _cite("added: package/lib/steal.js")])
     gate = _open()
-    assert runs == ["local"] and len(sent) == 2
+    assert tools.agent_runtime()["last_run"] == "local" and len(sent) == 2
     assert gate.provider_label == "gemini" and not gate.fail_closed and gate.decision == "hold"
     assert gate.tool_calls == list(install_tools.TOOL_NAMES)
     _inside_fence(sent[1]["contents"], "added: package/lib/steal.js")
     ok, why = evidence.validate_citations(gate.evidence_text, gate.verdict_text)
     assert ok, why
     assert _prompt(gate).endswith("Verdict: hold. A new file runs at install")
+    tools.reset_runtime()
