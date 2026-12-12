@@ -4,14 +4,14 @@
 
 Risky releases often ship on a click, with no reason given and no proof that the approved bytes are the bytes that ship. Ship Gate holds the release in CI, rings the approver's phone, and Gemini Live says why it is held and asks why you need it. A Gemini reviewer checks the spoken reason, and only then does "go" count, bound to that build's SHA-256.
 
-**Live:** https://ship-gate-387831123481.us-central1.run.app · **Video (1:58):** https://youtu.be/DkFJewOEcpc · Build with Google Gemini, problem statement 04, Real-World Voice AI.
+**Live:** https://ship-gate-387831123481.us-central1.run.app · **Demo video (13 Dec 2026 update):** VIDEO_LINK_TBD · **First video (1:58):** https://youtu.be/DkFJewOEcpc · Build with Google Gemini, problem statement 04, Real-World Voice AI.
 
 ## Contents
 
 - [Setup and run](#setup-and-run): install, open a gate with no key, rebuild the data, Gemini with your own key, the site, the API, the tests
 - [Links](#links): the live site, the demo, the phone page, the video, the public CI runs
 - [For judges](#for-judges): a 2-minute look, the [walk-through](#walkthrough), [live or recorded](#live-or-recorded), [connect your own repo](#connect-your-own-repo)
-- [Why it matters](#why-it-matters) · [How it works](#how-it-works) · [Use case](#use-case) · [How it uses Gemini](#how-it-uses-gemini)
+- [Why it matters](#why-it-matters) · [How it works](#how-it-works) · [Use case](#use-case) · [How it uses Gemini](#how-it-uses-gemini) · [How Ship Gate uses Google Cloud](#how-ship-gate-uses-google-cloud)
 - [Where the data lives](#where-the-data-lives) · [Results](#results) · [Limits](#limits)
 - [Licence](#licence)
 
@@ -300,7 +300,7 @@ Tested on Chai Shop, public runs of 4 to 6 Dec 2026. You need your own Ship Gate
    ```
    ![The Ship Gate step in Chai Shop's release.yml](docs/images/connect-1-workflow-step.jpg)
    ![GitHub Actions secrets and variables: SHIPGATE_API_URL and SHIPGATE_CI_HMAC_SECRET, names only](docs/images/connect-2-secrets-and-variables.jpg)
-3. **Connect CI/CD.** Run the workflow once, or send one signed ping: `python ship-gate/cli/shipgate.py ping --repo owner/name`. The CI check is green after one signed call. GitLab CI, Jenkins, CircleCI and Cloud Build: [docs/CONNECT.md](docs/CONNECT.md). Cloud Build example: `ship-gate/examples/cloud-build`.
+3. **Connect CI/CD.** Run the workflow once, or send one signed ping: `python ship-gate/cli/shipgate.py ping --repo owner/name`. The CI check is green after one signed call. GitLab CI, Jenkins, CircleCI and Cloud Build: [docs/CONNECT.md](docs/CONNECT.md). Cloud Build example and its real runs: `ship-gate/examples/cloud-build` (see [How Ship Gate uses Google Cloud](#how-ship-gate-uses-google-cloud)).
    ![Run workflow on Chai Shop's Release, with Ship Gate](docs/images/connect-4-run-workflow.jpg)
 
 ## Why it matters
@@ -412,7 +412,31 @@ Chai Shop's payday release adds `chai-pay-sdk` from a vendor folder and changes 
 | 2. Governance and audit | Our hash-chained log with a verify route; the same entries in Cloud Logging (log `shipgate-audit`); Google Cloud Audit Logs (Data Access) on for Vertex AI. **Not registered in Gemini Enterprise.** Google requires a verified Google Workspace or Cloud Identity organization to activate Gemini Enterprise ([Google codelab](https://codelabs.developers.google.com/building-ai-agents-3-ways), read 12 Dec 2026), and a solo developer's personal account has none. We checked on the console: the project can open the subscription form, but nothing was created or bought. Registration stays a request shape that was never sent. | `GET /api/v1/gates/{id}/audit-verify`, `GET /api/v1/governance/enterprise` (`integrated: false`) |
 | 3. Clear unit economics | **$0.034 per decision** (mean, n = 8) at list price. Model cost only, not a bill, no Cloud Run, no saving claimed. | `GET /api/v1/cost`, `GET /api/v1/economics`, `ship-gate/config/prices.json` |
 
-On other points: known flaws come from OSV.dev, read live (NVD only through what OSV aggregates). The pipeline sends the base branch's CODEOWNERS, so a release cannot add its own approver. The seven tools are plain function declarations on the Live API; we do not claim an ADK agent.
+On other points: known flaws come from OSV.dev, read live (NVD only through what OSV aggregates). The pipeline sends the base branch's CODEOWNERS, so a release cannot add its own approver. The seven Live tools are plain function declarations on the Live API. The investigator's tool step runs on Google ADK (below); the Live call is not an ADK agent.
+
+### How Ship Gate uses Google Cloud
+
+Only services we can point to in the code, the config or the live service. Health is `GET /api/v1/health` on the live URL. Gemini Enterprise is not registered: it needs a Google Workspace or Cloud Identity organization (see the judges' asks above).
+
+| Service | What it does | How to check |
+| --- | --- | --- |
+| Gemini on Vertex AI, investigator | Writes the hold reasons with cited evidence lines | Health: `"llm": "gemini"`, `last_real_gemini_text_call_at`; code `llm.py` |
+| Gemini on Vertex AI, reviewer | Judges the spoken reason: pass or a follow-up | Health: `"reviewer_label": "gemini-reviewer"`; a gate's `reviewer.verdict` event |
+| Gemini Live API | The voice call on the phone or laptop, through the server relay | Health: `"live_model": "gemini-3.8-live"`, `"live_provider_label": "gemini-live"`; `live_relay.py` |
+| Google ADK | Runs the investigator's tool step in Gemini mode | Health: `agent_runtime.mode` is `adk` (`last_run` shows whether it ran since the last restart); `tools.py` |
+| Cloud Run | Hosts Ship Gate; in the Cloud Build release it also serves the 10 percent canary and rolls it back | The live URL; `ship-gate/examples/cloud-build/cloud-run-canary.sh` |
+| Cloud Build | The release pipeline: sandbox, gate, re-hash, image, canary, follow | `ship-gate/examples/cloud-build/chai-shop-release.yaml` and `cloudbuild.yaml`; runs below |
+| Firestore | Gate state, sessions, audit events and the approvals ledger | Health: `"state_backend": "firestore"`, `state_persisted`; `state_store.py` |
+| Cloud Logging | A copy of every audit event | Log name `shipgate-audit`, insertId = event hash; `audit_sink.py` |
+| Cloud Audit Logs | Data Access logs for the Vertex AI calls | Turned on in the project console; nothing in the repo shows it |
+| Secret Manager | The CI signing key `shipgate-ci-hmac` for Cloud Build | `availableSecrets` in both Cloud Build YAML files; for the service, set up per [SETUP.md](SETUP.md) |
+| Artifact Registry | Holds the release image built from the approved bytes | `chai-shop-release.yaml` step `image` (`*-docker.pkg.dev`); a `--source` deploy also uses it ([SETUP.md](SETUP.md)) |
+
+**Real Cloud Build runs** (project ship-gate, Chai Shop test release):
+
+- 12 Dec 2026, build d0106678: the gate held the release, nobody answered, and the build failed closed after its 180 s wait. Nothing deployed.
+- 13 Dec 2026 (IST), full go and 409 run: Gemini Live refused "just ship it", the Gemini reviewer passed the real reason, and the spoken go was bound to build `5b84fb8d`. The pipeline then sent a different digest, got HTTP 409, and the gate is `rejected`. Nothing deployed.
+- 13 Dec 2026 (IST), canary rehearsal: deploy, canary and follow ran. The new revision took 10 percent, a test fault gave 20 percent errors against 0 on stable, Ship Gate saw the spike and the canary went back to 0 percent. The phone alert during a moving rollout was fixed on 13 Dec (PR #14).
 
 ## Where the data lives
 
