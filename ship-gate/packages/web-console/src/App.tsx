@@ -1,7 +1,7 @@
 /* Ship Gate console, flow v2: one workflow canvas, a fixed dock, a journey pill, a page per card,
    and the approver phone on this laptop. Everything on screen is derived from the gate's own fields. */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { postJson, readHealth, readJson, wsUrl, type Health } from "./api";
 import { Canvas } from "./Canvas";
 import { clampCam, fitCam, followCam, inView, type Area, type Cam } from "./camera";
@@ -250,38 +250,16 @@ const TABS: { id: TabId; label: string; href: string }[] = [
   { id: "judges", label: "Judges’ evidence", href: "#/node/judges" },
 ];
 
-/* Page tabs: buttons with aria-selected. Arrow keys, Home and End move focus; Enter or Space opens. */
+/* Page tabs: plain links, since each one changes the page by hash. The current page has aria-current. */
 function Tabs({ current }: { current: TabId | null }) {
-  const list = useRef<HTMLDivElement>(null);
-  function onKey(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("[role=tab]") ?? [])];
-    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: buttons.length - 1 }[event.key];
-    if (to === undefined || at < 0) return;
-    event.preventDefault();
-    buttons[(to + buttons.length) % buttons.length]?.focus();
-  }
   return (
-    <div className="tabs glass sm" role="tablist" aria-label="Pages" ref={list} onKeyDown={onKey}>
-      {TABS.map((item, index) => {
-        const selected = item.id === current;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            className="view-tab"
-            aria-selected={selected}
-            tabIndex={selected || (current === null && index === 0) ? 0 : -1}
-            onClick={() => {
-              if (!selected || window.location.hash !== item.href) window.location.hash = item.href;
-            }}
-          >
-            {item.label}
-          </button>
-        );
-      })}
-    </div>
+    <nav className="tabs glass sm" aria-label="Pages">
+      {TABS.map((item) => (
+        <a key={item.id} className="view-tab" href={item.href} aria-current={item.id === current ? "page" : undefined}>
+          {item.label}
+        </a>
+      ))}
+    </nav>
   );
 }
 
@@ -337,12 +315,12 @@ function LatencyPage({ gate, latest, gates, timeline }: { gate: Gate | null; lat
         </li>
       </ul>
 
-      <h3 className="pg-sub">Held to verdict, all gates (not voice latency)</h3>
+      <h3 className="pg-sub">Held to verdict (not voice latency)</h3>
       <ul className="pg-rows">
         <li>
           <div className="pg-row">
             <span />
-            <span className="pg-name">Every source</span>
+            <span className="pg-name">Every source, all gates</span>
             <span className="pg-line mono">{stat(timeline)}</span>
             <span className="pg-time mono">audit log</span>
           </div>
@@ -365,7 +343,7 @@ function LatencyPage({ gate, latest, gates, timeline }: { gate: Gate | null; lat
                 <span />
                 <span className="pg-name">{row.label} · held to verdict</span>
                 <span className="pg-line mono">{stat(row)}</span>
-                <span className="pg-time">audit log · cohort {row.cohort}</span>
+                <span className="pg-time">audit log · release gates · cohort {row.cohort}</span>
               </div>
             </li>
           ))}

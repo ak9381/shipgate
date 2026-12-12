@@ -1935,7 +1935,14 @@ summary.pg-row:hover .pg-name {
 .topbar > .tabs {
   justify-self: center;
 }
-.view-tab[aria-selected="true"] {
+.topbar .view-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  text-decoration: none;
+}
+.view-tab[aria-current="page"] {
   background: var(--tint-2);
   color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--rule);
@@ -2023,8 +2030,9 @@ summary.pg-row:hover .pg-name {
   .pg-scroll {
     top: 164px;
   }
+  /* No room above the map on a phone: the dock below says the same. */
   .start-hint {
-    top: 168px;
+    display: none;
   }
   .topbar > .tabs .view-tab {
     height: auto;
@@ -2063,19 +2071,19 @@ summary.pg-row:hover .pg-name {
 }
 .sev-blocked {
   --sev-c: var(--sev-blocked);
-  --sev-s: var(--sev-blocked-soft);
+  --sev-s: var(--sev-blocked-chip);
 }
 .sev-held {
   --sev-c: var(--sev-held);
-  --sev-s: var(--sev-held-soft);
+  --sev-s: var(--sev-held-chip);
 }
 .sev-allowed {
   --sev-c: var(--sev-allowed);
-  --sev-s: var(--sev-allowed-soft);
+  --sev-s: var(--sev-allowed-chip);
 }
 .sev-unchecked {
   --sev-c: var(--sev-unchecked);
-  --sev-s: var(--sev-unchecked-soft);
+  --sev-s: var(--sev-unchecked-chip);
 }
 
 /* ---------------------------------------------------------------- installs and security */

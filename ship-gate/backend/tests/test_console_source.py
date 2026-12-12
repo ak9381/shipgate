@@ -49,7 +49,7 @@ def test_setup_only_on_empty_hash():
     assert 'href="#/setup"' not in app
     # Redesign (12 Dec 2026): one top bar on every page. Tabs for Releases, Installs and security and Judges'
     # evidence replace "Skip to canvas", and Pair a phone shows on every page, not only on setup.
-    assert 'role="tab"' in app and "aria-selected={selected}" in app
+    assert '<nav className="tabs' in app and 'aria-current={item.id === current ? "page" : undefined}' in app
     assert '"#/installs"' in app and '"#/node/judges"' in app
     assert not re.search(r"\{onSetup \? \(\s*<>\s*<button[^>]*pair-open", app)
     assert "pair-open" in app

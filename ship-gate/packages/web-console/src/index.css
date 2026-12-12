@@ -49,6 +49,11 @@
   --sev-allowed-soft: rgba(47, 111, 85, 0.12);
   --sev-unchecked: #56626a;
   --sev-unchecked-soft: rgba(86, 98, 106, 0.12);
+  /* Opaque chip fills (the soft tint over white), so chip text keeps 5:1 or more on any background. */
+  --sev-blocked-chip: #f4e9e7;
+  --sev-held-chip: #efebe4;
+  --sev-allowed-chip: #e6eeeb;
+  --sev-unchecked-chip: #ebeced;
   /* State hues, darkened for a light ground: ochre, sage, clay. The same scale as above. */
   --ochre: var(--sev-held);
   --ochre-soft: var(--sev-held-soft);
