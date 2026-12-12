@@ -1169,6 +1169,16 @@ def line_edit(path: Path, line: str, add: bool) -> bool:
         new = text[len(line) + 1 :]
     else:
         return False
+    created = ship_home() / "created-files"
+    made = created.read_text(encoding="utf-8").splitlines() if created.is_file() else []
+    if add and not path.exists():
+        # Remember the file was ours, so taking the line out deletes it instead of leaving it empty.
+        created.parent.mkdir(parents=True, exist_ok=True)
+        created.write_text("\n".join([*made, str(path)]) + "\n", encoding="utf-8")
+    if not add and not new and str(path) in made:
+        path.unlink()
+        created.write_text("".join(f"{m}\n" for m in made if m != str(path)), encoding="utf-8")
+        return True
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(new.encode("utf-8", "surrogateescape"))
     return True
@@ -1221,6 +1231,22 @@ def windows_npm_check(guard_bin: Path) -> tuple[bool, list[tuple[str, str]], lis
             lines.append(f"not on in {exe}: a new window did not report an npm")
     lines.append("cmd.exe windows: Windows puts the machine PATH before your user PATH, so cmd.exe may still run the real npm")
     return any(npm and _same_folder(Path(npm).parent, guard_bin) for _exe, npm in found), found, lines
+
+
+SHELL_NAMES = {"pwsh": "PowerShell 7", "powershell": "Windows PowerShell"}
+
+
+def _and(names: list[str]) -> str:
+    return " and ".join(names) if len(names) < 3 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def windows_headline(found: list[tuple[str, str]], guard_bin: Path) -> str:
+    """'guard on for X. Y and cmd.exe still run the real npm.' naming every shell, or '' when none is guarded."""
+    guarded = [SHELL_NAMES[e] for e, npm in found if npm and _same_folder(Path(npm).parent, guard_bin)]
+    if not guarded:
+        return ""
+    rest = [SHELL_NAMES[e] for e, npm in found if SHELL_NAMES[e] not in guarded] + ["cmd.exe"]
+    return f"guard on for {_and(guarded)}. {_and(rest)} still {'runs' if len(rest) == 1 else 'run'} the real npm."
 
 
 def ps_profile_lines(add: bool) -> list[str]:
@@ -1303,8 +1329,10 @@ def cmd_guard(args) -> int:
     if args.action == "status" and IS_WINDOWS:
         # Asks a new PowerShell window, which loads the profile: what a person will actually get.
         on, found, lines = windows_npm_check(guard_bin)
-        npm = next((n for _e, n in found if n and _same_folder(Path(n).parent, guard_bin)), "") if on else (found[0][1] if found else "")
-        say(f"guard {'on' if on else 'off'}: npm is {npm or 'not found'} in a new PowerShell window")
+        if on:
+            say(windows_headline(found, guard_bin))
+        else:
+            say(f"guard off: npm is {(found[0][1] if found else '') or 'not found'} in a new PowerShell window")
         for line in lines:
             say(line)
         if not installed:
@@ -1340,7 +1368,7 @@ def cmd_guard(args) -> int:
     for line in lines:
         say(line)
     if on:
-        say("guard on: npm install and npx ask the gate first in new PowerShell windows.")
+        say(windows_headline(_found, guard_bin))
         return OK
     say("fail closed: a new PowerShell window does not run the guard yet (see above). shipgate guard off undoes this.")
     return ERROR

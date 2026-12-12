@@ -212,7 +212,7 @@ def windows(cli, home, monkeypatch):
         if "ExecutionPolicy" in command:
             return state["policy"]
         prof = docs / ("PowerShell" if exe == "pwsh" else "WindowsPowerShell") / "profile.ps1"
-        loaded = profile and prof.exists() and cli.PS_LINE in prof.read_text().splitlines()
+        loaded = profile and prof.exists() and cli.PS_LINE in prof.read_text().splitlines() and exe not in state.get("skip", ())
         return guard_npm if loaded and state["first"] != "machine-wins" else "C:/Program Files/nodejs/npm.cmd"
 
     monkeypatch.setattr(cli, "_run_ps", run_ps)
@@ -229,14 +229,15 @@ def test_windows_guard_on_adds_a_profile_line_and_off_restores_it(cli, windows, 
             prof.write_bytes(original)
     assert cli.main(["guard", "on", "--yes"]) == 0
     out = capsys.readouterr().out
-    assert "npm now asks the gate first in new pwsh windows" in out and "cmd.exe" in out
+    assert out.count("guard on for PowerShell 7 and Windows PowerShell. cmd.exe still runs the real npm.") == 1
     assert all(cli.PS_LINE in p.read_text().splitlines() for p in profiles)
     assert windows["user_path"]  # cmd.exe still gets the user PATH entry
     assert cli.main(["guard", "status"]) == 0
-    assert capsys.readouterr().out.startswith("guard on: npm is ")
+    assert capsys.readouterr().out.startswith("guard on for PowerShell 7 and Windows PowerShell. cmd.exe still runs the real npm.")
     assert cli.main(["guard", "off"]) == 0
     for prof in profiles:
-        assert prof.read_bytes() == (original if original is not None else b"")
+        # A profile guard on created is deleted again; one that was there comes back byte for byte.
+        assert (prof.read_bytes() == original) if original is not None else not prof.exists()
 
 
 def test_windows_guard_on_never_claims_on_when_a_new_shell_still_finds_the_real_npm(cli, windows, capsys):
@@ -264,3 +265,13 @@ def test_windows_uninstall_removes_the_profile_lines(cli, windows):
     assert cli.main(["guard", "on", "--yes"]) == 0
     assert cli.main(["uninstall", "--yes"]) == 0
     assert prof.read_bytes() == b"mine\n"
+
+
+def test_windows_headline_names_the_shells_that_are_not_guarded(cli, windows, capsys, monkeypatch):
+    windows["state"]["skip"] = {"powershell"}  # PowerShell 7 runs the guard; Windows PowerShell 5.1 still finds the real npm
+    assert cli.main(["guard", "on", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "guard on for PowerShell 7. Windows PowerShell and cmd.exe still run the real npm." in out
+    assert "guard on for PowerShell 7 and" not in out
+    assert cli.main(["guard", "status"]) == 0
+    assert capsys.readouterr().out.startswith("guard on for PowerShell 7. Windows PowerShell and cmd.exe still run the real npm.")
