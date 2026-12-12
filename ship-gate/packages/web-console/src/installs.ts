@@ -76,6 +76,12 @@ function sentence(text: string): string {
   return text.replace(/\.+$/, "") + ".";
 }
 
+/* Display only: a capital first letter. A line that starts with a package spec (name@version) keeps it as
+   written, so a package name is never changed. */
+export function cap(text: string): string {
+  return /^\S*@/.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function osvUrl(id: string | undefined): string | null {
   return id && OSV_ID.test(id) ? `https://osv.dev/vulnerability/${encodeURIComponent(id)}` : null;
 }
@@ -86,7 +92,8 @@ export function allFindings(gate: Gate): string[] {
   return (gate.findings ?? [])
     .filter((finding) => !PROCESS_CHECKS.has(String(finding.detail ?? "").toLowerCase()))
     .flatMap((finding) => (items.length && finding.rule_id === "preinstall-deps" ? items.map((item) => String(item.text ?? "")) : [String(finding.summary ?? "")]))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map(cap);
 }
 
 /* Findings outside the dependency groups, most serious first (a malicious listing, then blocks). */
@@ -115,11 +122,11 @@ export function findingGroups(gate: Gate): Group[] {
   const items = depItems(gate);
   const out: Group[] = [];
   for (const group of GROUPS) {
-    const rows = items.filter((item) => item.kind === group.kind).map((item) => ({ text: String(item.text ?? ""), id: item.id, url: osvUrl(item.id) }));
+    const rows = items.filter((item) => item.kind === group.kind).map((item) => ({ text: cap(String(item.text ?? "")), id: item.id, url: osvUrl(item.id) }));
     if (rows.length) out.push({ ...group, rows });
   }
   const others = otherFindings(gate);
-  const other = others.map((finding) => ({ text: sentence(String(finding.summary ?? "")), id: finding.rule_id, url: osvUrl(finding.rule_id) }));
+  const other = others.map((finding) => ({ text: cap(sentence(String(finding.summary ?? ""))), id: finding.rule_id, url: osvUrl(finding.rule_id) }));
   const blocks = others.some((finding) => finding.severity === "block" || String(finding.rule_id ?? "").startsWith("MAL-"));
   if (other.length) out.push({ kind: "other", title: items.length ? "Other checks" : "Findings", tone: blocks ? "blocked" : "held", rows: other });
   return out;
@@ -162,7 +169,7 @@ function dependencyRisks(items: DepItem[]): { summary: string; severity: string;
 export function spokenRisks(gate: Gate): { lines: string[]; more: number } {
   const grouped = dependencyRisks(depItems(gate));
   const other = otherFindings(gate).map((finding) => ({
-    summary: String(finding.summary ?? ""),
+    summary: cap(String(finding.summary ?? "")),
     severity: String(finding.severity ?? ""),
     malicious: String(finding.rule_id ?? "").startsWith("MAL-"),
   }));
@@ -178,7 +185,9 @@ export function verdictLine(gate: Gate): string {
   const groups = findingGroups(gate);
   const top = groups[0];
   if (!top) return tone === "allowed" ? `${head}. No check held it.` : `${head}.`;
-  const n = top.rows.length;
+  /* Count like live_relay._dependency_risks: distinct packages for advisories, one per item otherwise. */
+  const items = depItems(gate).filter((item) => item.kind === top.kind);
+  const n = top.kind === "advisory" ? new Set(items.map((item) => item.package)).size : top.rows.length;
   const deps = n === 1 ? "1 dependency" : `${n} dependencies`;
   const why: Record<string, string> = {
     malicious: `${deps} ${n === 1 ? "is" : "are"} listed as malicious.`,

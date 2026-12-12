@@ -29,7 +29,7 @@ function Detail({ gate }: { gate: Gate }) {
   const groups = findingGroups(gate);
   const all = allFindings(gate);
   const { steps, final } = timeline(gate);
-  const onCall = gate.live?.succeeded === true;
+  const liveRan = gate.live?.succeeded === true;
   const installed = gate.installed ?? {};
   const snapshot = Object.entries(installed.snapshot ?? {});
   return (
@@ -48,7 +48,7 @@ function Detail({ gate }: { gate: Gate }) {
       </header>
 
       <section className="ins-sec glass" aria-labelledby="ins-said">
-        <h3 id="ins-said">What the phone says</h3>
+        <h3 id="ins-said">What the call is given</h3>
         {spoken.lines.length ? (
           <>
             <ol className="ins-said">
@@ -57,7 +57,8 @@ function Detail({ gate }: { gate: Gate }) {
               ))}
             </ol>
             {spoken.more ? <p className="ins-fine">{`${spoken.more} more on the phone screen.`}</p> : null}
-            <p className="ins-fine">{onCall ? "Spoken on the call." : "The lines the call is given, most serious first. No Gemini Live call has run on this install."}</p>
+            <p className="ins-fine">The call is given these reasons, most serious first. Gemini Live puts them in its own words.</p>
+            {liveRan ? <p className="ins-fine">A Gemini Live call ran on this install.</p> : null}
           </>
         ) : (
           <p className="ins-fine">Nothing to say. No check held this install.</p>
@@ -151,7 +152,9 @@ export function InstallsView({ gates, selected }: { gates: Gate[]; selected: str
     <div className="ins">
       <header className="ins-head">
         <h1>Installs and security</h1>
-        <p>Every package install the gate checked. A malicious or unknown dependency blocks. Known advisories and new packages call the phone.</p>
+        <p>
+          Every package install the gate checked. A malicious dependency blocks the install and the phone is told why. Known advisories and new packages hold it until you answer on the phone.
+        </p>
       </header>
       {gates.length ? (
         <div className="ins-cols">

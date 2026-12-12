@@ -66,7 +66,9 @@ test("findings group malicious first, then unknown, CVEs, under 72 hours, not re
   assert.equal(groups[0].rows.length, 3);
   assert.equal(groups[0].rows[0].url, "https://osv.dev/vulnerability/MAL-2026-0");
   assert.equal(groups[1].rows[0].url, null, "advisory-unknown is not an OSV id");
-  assert.deepEqual(groups[5].rows.map((row) => row.text), ["install scripts were not inspected."]);
+  assert.deepEqual(groups[5].rows.map((row) => row.text), ["Install scripts were not inspected."]);
+  // A line that starts with a package name keeps the name as written.
+  assert.equal(groups[0].rows[0].text, "mal-a@1.0.0 is listed as malicious (MAL-2026-0).");
 });
 
 test("the phone's count: every dependency item plus the other findings", () => {
@@ -79,7 +81,7 @@ test("the spoken lines match the backend word for word", () => {
   assert.ok(lines.includes("The advisory state of one dependency is unknown, unknown-f at 1.0.0."));
   assert.equal(lines.length, 5);
   assert.equal(more, 1);
-  assert.equal(lines[2], "install scripts were not inspected", "a blocking check is said before the held groups, as in _hold_reasons");
+  assert.equal(lines[2], "Install scripts were not inspected", "a blocking check is said before the held groups, as in _hold_reasons");
   assert.equal(verdictLine(gate()), "Blocked. 3 dependencies are listed as malicious.");
 });
 
@@ -98,7 +100,7 @@ test("an install/check gate: advisory findings are not counted twice in the grou
     ],
   };
   assert.deepEqual(findingGroups(g).map((group) => [group.kind, group.rows.length]), [["malicious", 1], ["other", 1]]);
-  assert.deepEqual(spokenRisks(g).lines, ["One dependency is listed as malicious, m at 1.0.1.", "install scripts were not inspected"]);
+  assert.deepEqual(spokenRisks(g).lines, ["One dependency is listed as malicious, m at 1.0.1.", "Install scripts were not inspected"]);
   assert.equal(verdictLine(g), "Blocked. 1 dependency is listed as malicious.");
 });
 
@@ -106,4 +108,22 @@ test("only real OSV ids become links", () => {
   assert.equal(osvUrl("GHSA-abcd-1234"), "https://osv.dev/vulnerability/GHSA-abcd-1234");
   assert.equal(osvUrl("javascript:alert(1)"), null);
   assert.equal(osvUrl("scripts-not-inspected"), null);
+});
+
+test("one package with two advisories counts as one dependency, as the backend says it", () => {
+  const items = ["GHSA-a", "GHSA-b"].map((id) => ({ kind: "advisory", package: "p@1.0.0", id, text: `OSV lists ${id} for p@1.0.0.` }));
+  const g: Gate = {
+    id: "g_3",
+    kind: "install",
+    repo: "x",
+    status: "held",
+    decision: "hold",
+    artefact_sha256: "",
+    checks: [{ id: "deps", name: "dependencies", decision: "hold", reason: "", items }],
+    findings: items.map((item) => ({ rule_id: item.id, severity: "high", summary: item.text })),
+  };
+  // live_relay._dependency_risks counts distinct packages for advisories: n = 1, so "a known advisory".
+  assert.deepEqual(spokenRisks(g).lines, ["One dependency has a known advisory, GHSA-a."]);
+  assert.equal(verdictLine(g), "Held. 1 dependency has a known advisory.");
+  assert.equal(findingGroups(g)[0].rows.length, 2, "the screen still lists both advisories");
 });
