@@ -2348,3 +2348,26 @@ summary.pg-row:hover .pg-name {
     gap: 2px;
   }
 }
+
+/* The Gate canvas: the lane not selected rests behind the one that is. */
+.nd.is-lane-dim,
+.lane-tag.is-lane-dim {
+  opacity: 0.38;
+}
+.e.is-lane-dim {
+  opacity: 0.3;
+}
+.lane-tag {
+  position: absolute;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.far .lane-tag {
+  font-size: 24px;
+}

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import copy
 import json
 import logging
 import os
@@ -73,6 +74,8 @@ class Gate:
     # A laptop install the person allowed, after npm ran: {"package", "lockfile_sha256", "packages": [[name, version]],
     # "snapshot": {file: sha256}, "known": [advisory ids at install time]}. Empty until the CLI reports it.
     installed: dict = field(default_factory=dict)
+    # A laptop install burst through the registry proxy (bursts.py): {"team", "laptop", "members", "frozen", "blocked"}.
+    burst: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -119,6 +122,8 @@ class Store:
         self.campaigns: dict[str, dict] = {}
         self.one_shots: dict[str, dict] = {}
         self.file_fingerprints: dict[str, dict] = {}
+        # Approvals ledger rows (ledger.py), keyed by ledger.key.
+        self.approvals: dict[str, dict] = {}
         self.console_subs: dict[str, list] = defaultdict(list)
         self.voice_subs: dict[str, list] = defaultdict(list)
         self.chain_needs_look = False
@@ -140,6 +145,7 @@ class Store:
             self.campaigns = {}
             self.one_shots = {}
             self.file_fingerprints = {}
+            self.approvals = {}
             self.console_subs = defaultdict(list)
             self.voice_subs = defaultdict(list)
             self.chain_needs_look = False
@@ -315,6 +321,25 @@ class Store:
             self._persist_key("one_shot", artefact_sha)
             return True
 
+    def get_approval(self, key: str) -> dict | None:
+        with self._lock:
+            row = self.approvals.get(key)
+            return copy.deepcopy(row) if row is not None else None
+
+    def put_approval(self, key: str, row: dict) -> None:
+        with self._lock:
+            self.approvals[key] = copy.deepcopy(row)
+            self._persist_key("approval", key)
+
+    def approvals_for(self, team: str, ecosystem: str, name: str, version: str) -> list[dict]:
+        want = (team, ecosystem, name, version)
+        with self._lock:
+            return [
+                copy.deepcopy(row)
+                for row in self.approvals.values()
+                if (row.get("team"), row.get("ecosystem"), row.get("name"), row.get("version")) == want
+            ]
+
     def add_replay(self, replay: dict) -> None:
         with self._lock:
             self.replays.append(replay)
@@ -443,7 +468,12 @@ class Store:
             if kind == "session":
                 session = self.sessions.get(key)
                 return state_store.session_to_doc(session) if session is not None else None
-            table = {"campaign": self.campaigns, "one_shot": self.one_shots, "fingerprint": self.file_fingerprints}.get(kind)
+            table = {
+                "campaign": self.campaigns,
+                "one_shot": self.one_shots,
+                "fingerprint": self.file_fingerprints,
+                "approval": self.approvals,
+            }.get(kind)
             if table is None or key not in table:
                 return None
             return state_store.loads(state_store.dumps(table[key]))
@@ -539,6 +569,7 @@ class Store:
             self.campaigns = table(saved["campaigns"])
             self.one_shots = table(saved["one_shots"])
             self.file_fingerprints = table(saved["fingerprints"])
+            self.approvals = table(saved.get("approvals", []))
             # A saved chain that does not verify shows "Chain needs a look", as a broken local file does.
             self.chain_needs_look = not report["ok"]
         report.update({"gates": len(gates), "sessions": len(sessions), "backfill_from": len(saved_events)})
