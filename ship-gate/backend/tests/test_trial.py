@@ -479,3 +479,104 @@ def test_scoped_token_demo_live_socket_is_audited_as_unpaired(client, paired, mo
         assert ws.receive_json()["type"] == "relay_off"
     marks = _demo_marks(client, opened["gate_id"])
     assert marks and marks[-1]["route"] == "live" and marks[-1]["principal"] == ""
+
+
+# POST /api/v1/trial: a 24 h key and a pairing code for one repo, rate limited and capped.
+XFF = {"x-forwarded-for": "203.0.113.7"}
+
+
+@pytest.fixture()
+def trials(live, monkeypatch):
+    from shipgate import limits
+
+    monkeypatch.delenv("SHIPGATE_DEMO_KEY", raising=False)
+    monkeypatch.delenv("SHIPGATE_TRIAL_MAX_PER_DAY", raising=False)
+    limits.limiter.reset()
+    trial.reset_counts()
+    yield
+    limits.limiter.reset()
+    trial.reset_counts()
+
+
+def _ask(client, handle="ak9381", repo="ak9381/chai-shop", headers=XFF):
+    return client.post("/api/v1/trial", json={"handle": handle, "repo": repo}, headers=headers)
+
+
+def test_trial_route_is_404_when_off(client, trials, monkeypatch):
+    monkeypatch.delenv("SHIPGATE_TRIAL", raising=False)
+    response = _ask(client)
+    assert response.status_code == 404
+    assert response.json() == {"ok": False, "reason": "trials are off"}
+
+
+def test_trial_route_issues_key_code_and_team(client, trials):
+    response = _ask(client, handle="Judge-1")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["repo"] == "ak9381/chai-shop" and body["principal"] == "judge-1"
+    assert re.fullmatch(r"\d{6}", body["code"]) and body["code_expires_in_s"] == 600
+    assert body["key"] == trial.key_for(body["team_id"]) != ""
+    assert trial.repo_matches(body["team_id"], "ak9381/chai-shop")
+    assert body["expires_at"].endswith("Z") and body["api_url"].startswith("http")
+    signed = _post(client, _ci_body(), body["team_id"], body["key"])
+    assert signed.status_code == 200, signed.text
+    assert signed.json()["team"] == body["team_id"]
+
+
+@pytest.mark.parametrize(
+    "handle,repo",
+    [("../x", "ak9381/chai-shop"), ("a" * 40, "ak9381/chai-shop"), ("ak9381", "no-slash"), ("ak9381", "../x/y")],
+)
+def test_trial_route_rejects_bad_handle_and_repo(client, trials, handle, repo):
+    response = _ask(client, handle=handle, repo=repo)
+    assert response.status_code == 400
+    assert "key" not in response.json()
+
+
+def test_trial_route_rate_limits_one_address(client, trials):
+    for _ in range(3):
+        assert _ask(client).status_code == 200
+    response = _ask(client)
+    assert response.status_code == 429
+    assert response.json()["limit"] == "trial" and response.json()["retry_after_seconds"] > 0
+
+
+def test_trial_global_cap(client, trials, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_TRIAL_MAX_PER_DAY", "2")
+    assert _ask(client, headers={"x-forwarded-for": "203.0.113.1"}).status_code == 200
+    assert _ask(client, headers={"x-forwarded-for": "203.0.113.2"}).status_code == 200
+    response = _ask(client, headers={"x-forwarded-for": "203.0.113.3"})
+    assert response.status_code == 429
+    assert "cap" in response.json()["reason"] and response.json()["retry_after_seconds"] > 0
+
+
+def test_owner_demo_key_bypasses_trial_cap(client, trials, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_TRIAL_MAX_PER_DAY", "1")
+    monkeypatch.setenv("SHIPGATE_DEMO_KEY", "owner-demo-key")
+    assert _ask(client).status_code == 200
+    assert _ask(client, headers={"x-forwarded-for": "203.0.113.9"}).status_code == 429
+    owner = {**XFF, "x-shipgate-demo-key": "owner-demo-key"}
+    for _ in range(4):
+        assert _ask(client, headers=owner).status_code == 200
+    wrong = {**XFF, "x-shipgate-demo-key": "nope"}
+    assert _ask(client, headers=wrong).status_code == 429
+
+
+def test_trial_key_never_in_audit_or_logs(client, trials, caplog):
+    import json
+    import logging
+
+    from shipgate.store import store
+
+    caplog.set_level(logging.DEBUG)
+    body = _ask(client).json()
+    issued = [e for e in store.events if e["kind"] == "trial.issued"]
+    assert len(issued) == 1
+    assert issued[0]["payload"] == {"team_id": body["team_id"], "repo": "ak9381/chai-shop", "principal": "ak9381"}
+    assert body["key"] not in json.dumps(store.events) and body["key"] not in caplog.text
+
+
+def test_health_reports_trial_enabled(client, trials, monkeypatch):
+    assert client.get("/api/v1/health").json()["trial_enabled"] is True
+    monkeypatch.delenv("SHIPGATE_TRIAL")
+    assert client.get("/api/v1/health").json()["trial_enabled"] is False

@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import re
+import time
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -19,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from pydantic import BaseModel, Field
 
-from shipgate import engine, state_store
+from shipgate import engine, state_store, trial
 from shipgate.config import advisory_mode, llm_mode, provider_label
 from shipgate.limits import RateLimitMiddleware
 from shipgate.llm import startup_banner
@@ -310,7 +311,38 @@ def healthz() -> dict:
         **state_store.status(store.persist),
         "demo_package": registry_live.demo_package() if registry_live.enabled() else "",
         "note": startup_banner(),
+        "trial_enabled": trial.enabled(),
     }
+
+
+@app.post("/api/v1/trial")
+def trial_issue(request: Request, body: dict = Body(...)):
+    """A 24 h trial for one repo: team id, key and pairing code. Rate limited per client in limits.ROUTES.
+    The key goes back to the caller only: the audit gets team, repo and principal."""
+    from shipgate import limits
+
+    if not trial.enabled():
+        return JSONResponse(status_code=404, content={"ok": False, "reason": "trials are off"})
+    try:
+        issued = trial.issue(body.get("handle"), body.get("repo"), owner=limits.demo_key_ok(request.headers))
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"ok": False, "reason": str(exc)})
+    except trial.TrialCapReached as exc:
+        retry = limits._seconds_to_midnight(time.time())
+        return JSONResponse(
+            status_code=429,
+            content={"ok": False, "reason": str(exc), "retry_after_seconds": retry, "fail_closed": True},
+            headers={"Retry-After": str(int(retry))},
+        )
+    except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"ok": False, "reason": str(exc)})
+    store.append_event(
+        issued["team_id"],
+        "trial.issued",
+        {"team_id": issued["team_id"], "repo": issued["repo"], "principal": issued["principal"]},
+        engine._now(),
+    )
+    return {"ok": True, **issued, "api_url": str(request.base_url).rstrip("/")}
 
 
 @app.post("/api/v1/warm")

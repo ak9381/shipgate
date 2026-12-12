@@ -94,6 +94,13 @@ def rules() -> dict[str, Rule]:
             _env_int("SHIPGATE_RL_LIVE_PER_DAY", 20),
             "Live voice limit reached for this address. Still held. The phone uses browser speech.",
         ),
+        "trial": Rule(
+            "trial",
+            _env_int("SHIPGATE_RL_TRIAL_PER_10MIN", 3),
+            600.0,
+            _env_int("SHIPGATE_RL_TRIAL_PER_DAY", 10),
+            "Too many trial keys from this address. Try again later.",
+        ),
     }
 
 
@@ -107,6 +114,7 @@ ROUTES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^/api/v1/gates/[^/]+/sandbox-(events|report)$"), "sandbox"),
     (re.compile(r"^/api/v1/setup/(phone-hello|ci-ping)$"), "setup"),
     (re.compile(r"^/api/v1/devices/(pair|code)$"), "setup"),
+    (re.compile(r"^/api/v1/trial$"), "trial"),
 ]
 FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")
 

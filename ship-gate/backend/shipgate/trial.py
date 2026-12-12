@@ -12,12 +12,22 @@ import hmac
 import os
 import re
 import secrets
+import threading
 import time
+from datetime import datetime, timezone
 
 from . import device_auth
 
 TRIAL_TTL_S = 86400
 _ID = re.compile(r"^trial-(\d{10})-([0-9a-f]{8})-([0-9a-f]{6})$")
+_HANDLE = re.compile(r"[A-Za-z0-9-]{1,39}")
+_REPO = re.compile(r"[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}")
+_lock = threading.Lock()
+_issued: dict[str, int] = {}  # UTC day -> trials issued; one process, like limits.py
+
+
+class TrialCapReached(Exception):
+    pass
 
 
 def enabled() -> bool:
@@ -47,3 +57,47 @@ def key_for(team_id: str, now: float | None = None) -> str:
 def repo_matches(team_id: str, repo: str) -> bool:
     m = _ID.fullmatch(team_id or "")
     return enabled() and bool(m) and hmac.compare_digest(m.group(2), _repo8(repo))
+
+
+def _max_per_day() -> int:
+    from .limits import _env_int
+
+    return _env_int("SHIPGATE_TRIAL_MAX_PER_DAY", 50)
+
+
+def reset_counts() -> None:
+    with _lock:
+        _issued.clear()
+
+
+def issue(handle: str, repo: str, now: float | None = None, owner: bool = False) -> dict:
+    """A team id, its key and a pairing code for one repo. owner (the demo key) skips the daily cap.
+    ValueError on bad input, TrialCapReached past the cap, RuntimeError when the server cannot sign (fail closed)."""
+    from .limits import utc_day
+
+    if not isinstance(handle, str) or not _HANDLE.fullmatch(handle):
+        raise ValueError("handle must be a GitHub user name")
+    if not isinstance(repo, str) or not _REPO.fullmatch(repo):
+        raise ValueError("repo must be owner/name")
+    now = time.time() if now is None else now
+    day = utc_day(now)
+    with _lock:
+        if not owner and _issued.get(day, 0) >= _max_per_day():
+            raise TrialCapReached("trial cap reached for today")
+        team_id = new_team_id(repo, now)
+        exp = int(team_id.split("-")[1])
+        key = key_for(team_id, now)
+        code = device_auth.issue_code_for(principal=handle, scope=team_id, exp_cap=exp, now=now)
+        if not key or not code.get("ok"):
+            raise RuntimeError("trials cannot be signed on this server")
+        if not owner:
+            _issued[day] = _issued.get(day, 0) + 1
+    return {
+        "team_id": team_id,
+        "key": key,
+        "code": code["code"],
+        "principal": code["principal"],
+        "repo": repo,
+        "expires_at": datetime.fromtimestamp(exp, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "code_expires_in_s": code["expires_in_s"],
+    }
