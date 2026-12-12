@@ -74,7 +74,7 @@ function save(handle: string, repo: string) {
 
 /* ---------------------------------------------------------------- small parts */
 
-function CopyLine({ text, label }: { text: string; label: string }) {
+export function CopyLine({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState<"" | "ok" | "no">("");
   useEffect(() => {
     if (!copied) return;
@@ -430,12 +430,15 @@ export function SetupView({
   onTry,
   trialEnabled,
   liveEnabled,
+  blockedInstall = null,
 }: {
   demo: boolean;
   onPair: () => void;
   onTry: () => void;
   trialEnabled: boolean;
   liveEnabled: boolean;
+  /* The newest blocked install on this server, for "See a blocked install". */
+  blockedInstall?: string | null;
 }) {
   const [first] = useState(() => (demo ? { handle: DEMO_HANDLE, repo: DEMO_REPO } : readSaved()));
   const [handle, setHandle] = useState(first.handle);
@@ -577,11 +580,69 @@ export function SetupView({
 
   return (
     <div className={`su${demo ? " su-is-demo" : ""}`}>
-      <header className="su-hero">
-        <div className="su-intro">
-          <h1 ref={heading} tabIndex={-1}>
-            {demo ? "The chai-shop demo" : "Connect your repo"}
+      {demo ? null : (
+        <section className="paths" aria-labelledby="paths-h">
+          <h1 id="paths-h" ref={heading} tabIndex={-1} className="paths-h">
+            Two ways to start
           </h1>
+          <article className="path glass" aria-labelledby="path-release">
+            <span className="path-icon" aria-hidden="true">
+              <Icon name="pipe" size={18} width={1.4} />
+            </span>
+            <h2 id="path-release">Gate a release</h2>
+            <p>For CI and CD. Each release waits for a person.</p>
+            <ol className="path-steps">
+              <li>CI calls the gate before a deploy.</li>
+              <li>The phone rings and says why the release is held.</li>
+              <li>A spoken reason, then a spoken yes, releases one exact build.</li>
+            </ol>
+            <div className="su-actions">
+              <a className="solid big" href="#/demo">
+                <Icon name="play" />
+                See the chai-shop demo
+              </a>
+              <button
+                type="button"
+                className="tonal big"
+                onClick={() => {
+                  document.getElementById("su-setup")?.scrollIntoView({ block: "start" });
+                  handleInput.current?.focus({ preventScroll: true });
+                }}
+              >
+                Set up a repo
+              </button>
+            </div>
+            <p className="su-fine">Judging? Start with the demo. No setup, no phone needed.</p>
+          </article>
+          <article className="path glass" aria-labelledby="path-laptop">
+            <span className="path-icon" aria-hidden="true">
+              <Icon name="term" size={18} width={1.4} />
+            </span>
+            <h2 id="path-laptop">Guard a laptop</h2>
+            <p>Each npm install asks the gate first. A malicious dependency blocks. Known advisories and new packages call the phone.</p>
+            <CopyLine text={'pipx install "git+https://github.com/ak9381/shipgate#subdirectory=ship-gate/cli"'} label="Install the Ship Gate CLI" />
+            <p className="path-then">
+              Then ask before an install: <span className="mono">shipgate install left-pad@1.3.0</span>
+            </p>
+            <div className="su-actions">
+              <a className="tonal big" href={blockedInstall ? `#/installs/${blockedInstall}` : "#/installs"}>
+                <Icon name="shield" />
+                See a blocked install
+              </a>
+            </div>
+            <p className="su-fine">{blockedInstall ? "Opens the newest blocked install on this server." : "No blocked install on this server yet. The page shows how to start."}</p>
+          </article>
+        </section>
+      )}
+      <header className="su-hero" id="su-setup">
+        <div className="su-intro">
+          {demo ? (
+            <h1 ref={heading} tabIndex={-1}>
+              The chai-shop demo
+            </h1>
+          ) : (
+            <h2 className="su-h1">Connect your repo</h2>
+          )}
           <p className="su-lead">{demo ? "A small public repo. Every release waits for a spoken go." : "Every release waits for a spoken go from a paired phone."}</p>
           {demo ? (
             <>
@@ -596,17 +657,7 @@ export function SetupView({
               </div>
               <p className="su-fine">Opens a demo release. Answer it here. CI releases need the phone.</p>
             </>
-          ) : (
-            <>
-              <div className="su-actions">
-                <a className="solid big" href="#/demo">
-                  <Icon name="play" />
-                  See the chai-shop demo
-                </a>
-              </div>
-              <p className="su-fine">Judging? Start here. No setup, no phone needed.</p>
-            </>
-          )}
+          ) : null}
         </div>
 
         <form className="su-ids" onSubmit={onSubmit} aria-label="What to check" noValidate>
