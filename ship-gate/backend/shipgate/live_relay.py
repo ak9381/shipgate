@@ -438,6 +438,7 @@ def reason_settle_s() -> float:
 
 
 REASON_SETTLE_CAP_S = 3.0
+DELIVERY_WAIT_S = 0.8
 
 
 def continue_window_s() -> float:
@@ -627,7 +628,7 @@ def _said_go(heard: str) -> bool:
     return any(f" {word} " in cleaned for word in GO_WORDS)
 
 
-def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str = "", continues: bool = False) -> dict:
+def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str = "", continues: bool = False, delivery=None) -> dict:
     """Run one model tool call through the engine. `heard` is the person's own transcript since the last reason or go.
 
     `continues` (submit_reason only): `heard` is the rest of the previous reason, split by end of speech at a
@@ -648,7 +649,7 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
             result = {"accepted": False, "reason": "nothing heard from the person yet. Ask them to say the reason."}
         else:
             # The reviewer scores the person's transcript, not the model's paraphrase.
-            outcome = engine.speak(session_id, spoken, None, scripted_intent="reason", channel=PROVIDER, continues=continues)
+            outcome = engine.speak(session_id, spoken, None, scripted_intent="reason", channel=PROVIDER, continues=continues, delivery=delivery)
             review = outcome.get("reviewer") or {}
             result = {
                 "accepted": bool(outcome.get("accepted")),
@@ -661,6 +662,9 @@ def handle_live_tool(name: str, args: dict | None, session_id: str, heard: str =
             if result["accepted"]:
                 # Our own line from the gate's digest, never model output. The model says it word for word.
                 result["say"] = approve_line(gate.announced_sha256 or "")
+            elif (review.get("voice_check") or {}).get("outcome") == "asked":
+                # Fixed words from measured facts (voice_check.spoken_line), never model text.
+                result["say"] = review["voice_check"]["say"]
     elif name == "say_go":
         # The person's own transcript is the check (at least 3 of the first 4 build characters, in order). The
         # model's digest_prefix argument is its reading of the same words and is not trusted (4 Dec 2026).
@@ -848,6 +852,10 @@ class LiveRelay:
         from shipgate.decision_signals import VoiceMeter
 
         self.meter = VoiceMeter()
+        # Voice check: the phone answers each tool_started for submit_reason with its delivery numbers.
+        self.delivery = None
+        self.delivery_in = asyncio.Event()
+        self.delivery_on = False  # set by the phone's first delivery message; older phones are never waited for
 
     async def send_json(self, message: dict) -> None:
         async with self.send_lock:
@@ -1014,6 +1022,10 @@ class LiveRelay:
                     self.turn.speech_end, self.turn.speech_end_source = time.perf_counter(), "typed"
                     self._prefetch_review()  # a typed answer is final at once
                     await self.live.send_realtime_input(text=text)
+            elif kind == "delivery":
+                self.delivery_on = True
+                self.delivery = body.get("delivery")
+                self.delivery_in.set()
             elif kind == "end":
                 return "end"
             else:
@@ -1222,16 +1234,29 @@ class LiveRelay:
         for call in calls:
             name = str(getattr(call, "name", "") or "")
             args = dict(getattr(call, "args", None) or {})
+            extra_delivery = None
             if name == "submit_reason" and heard.strip():
                 from shipgate.decision_signals import note_live_reason
 
                 note_live_reason(self.session_id, heard.strip(), self.meter)
             if name == "submit_reason":
                 # Tell the phone at once; the reviewer takes 1.5-2.3 s and the model may stay quiet meanwhile.
+                self.delivery = None
+                self.delivery_in.clear()
                 await self.send_json({"type": "tool_started", "name": name})
+                try:
+                    if not self.delivery_on:
+                        raise asyncio.TimeoutError
+                    # One short wait for the phone's numbers; without them the check says "not measured".
+                    await asyncio.wait_for(self.delivery_in.wait(), DELIVERY_WAIT_S)
+                    extra_delivery = self.delivery
+                except asyncio.TimeoutError:
+                    pass
             # handle_live_tool is synchronous and submit_reason calls Gemini (1.5-2.3 s measured 3 Dec 2026).
             # Called inline it froze the whole event loop: phone audio, console sockets, everything.
             extra = {"continues": True} if name == "submit_reason" and continues else {}
+            if name == "submit_reason" and extra_delivery is not None:
+                extra["delivery"] = extra_delivery
             result = await asyncio.to_thread(handle_live_tool, name, args, self.session_id, heard, **extra)
             if name == "submit_reason" and continues:
                 self._audit("live.reason_continued", {"session_id": self.session_id, "text": heard})

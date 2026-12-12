@@ -316,7 +316,8 @@ def apply_reason_signals(gate, session, text: str, result: dict) -> dict:
         return result
     out = dict(result)
     try:
-        asked = _asked(gate.id, session.id)
+        # One shared budget: an earlier voice check question counts as this one.
+        asked = _asked(gate.id, session.id) or bool((session.review or {}).get("voice_check_asks"))
         # followups_before is the count before this answer; for a split answer it is the count before its first part.
         before = result.get("followups_before", (session.review or {}).get("followups"))
         prior = int(before or 0) + (1 if asked else 0)

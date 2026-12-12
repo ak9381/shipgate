@@ -230,7 +230,7 @@ def _public_sandbox(gate: Gate) -> dict:
     return public(getattr(gate, "sandbox", None))
 
 
-REVIEWER_FIELDS = ("verdict", "scores", "reasons", "question", "label", "live_gemini", "followups", "transcript", "escalated_to", "model_failed")
+REVIEWER_FIELDS = ("verdict", "scores", "reasons", "question", "label", "live_gemini", "followups", "transcript", "escalated_to", "model_failed", "voice_check")
 
 
 def _public_reviewer(session: Session | None) -> dict | None:
@@ -1786,9 +1786,9 @@ def _reviewer_blocks(gate: Gate, session: Session, text: str, intent: str, spoke
     }
 
 
-def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None, continues: bool = False) -> dict:
+def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None, continues: bool = False, delivery=None) -> dict:
+    from shipgate import reviewer, voice_check
     from shipgate.policy import allow_list
-    from shipgate.reviewer import review_answer
 
     previous = session.review or {}
     escalated_to = str(previous.get("escalated_to") or "")
@@ -1819,6 +1819,9 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         _publish_gate(gate)
         return {"accepted": False, "intent": "reason", "status": gate.status, "reviewer": held, "shipped": False, "reason": "escalate"}
     base = int(previous.get("followups") or 0)
+    asks_before = int(previous.get("voice_check_asks") or 0)
+    # Delivery was measured on this piece of speech only, so the check reads this piece's words.
+    check = voice_check.assess(text, delivery)
     followed_up = (
         str(previous.get("transcript") or "").strip()
         if not can_continue and previous.get("verdict") == "ask_follow_up"
@@ -1829,17 +1832,20 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         # where the count stood before its first part, so the split does not add a failed answer.
         text = str(previous["transcript"]).strip() + " " + text.strip()
         base = int(previous.get("followups_before", base) or 0)
+        asks_before = int(previous.get("voice_check_asks_before", asks_before) or 0)
 
     view = _gate_view(gate)
     if gate.kind == "ci" and gate.repo and gate.repo != view.get("package"):
         # A CI release names the service and the change. A reason may name either one.
         view["service"] = gate.repo
-    result = review_answer(text, view)
+    # Fenced data for the reviewer: it may ask a sharper question. The decision below stays in code.
+    view["voice_check"] = {"label": check["label"], "why": check["why"]}
+    result = reviewer.review_answer(text, view)
     if result["verdict"] != "pass" and followed_up:
         # An answer to a follow-up question may only add what was asked for. If it fails alone, judge it with the
         # reason it follows (rehearsal 4 Dec 2026, gate g_d88362e57cc0: judged alone, it escalated).
         joined = followed_up + " " + text.strip()
-        together = review_answer(joined, view)
+        together = reviewer.review_answer(joined, view)
         if together["verdict"] == "pass":
             result, text = together, joined
     followups = base
@@ -1863,6 +1869,9 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         # it waits for "a second approver" and stays held.
         result["escalated_to"] = others[0] if others else "a second approver"
         result["question"] = ("Two answers were not enough." if two else "The reviewer flagged this answer.") + " Escalated to " + result["escalated_to"] + "."
+    # Voice check can only tighten: an unsure or hedging pass asks one more question (voice_check.tighten).
+    result = voice_check.tighten(result, check, base, asks_before)
+    result["voice_check_asks_before"] = asks_before
     # Decision signals can only tighten: a low certainty band on a pass asks one more question, once.
     result = decision_signals.apply_reason_signals(gate, session, text, result)
     session.review = result
@@ -1888,6 +1897,7 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
             "speaker": speaker or "",
             "transcript": text,
             **({"escalated_to": result["escalated_to"]} if result.get("escalated_to") else {}),
+            "voice_check": voice_check.audit_view(result.get("voice_check")),
         },
         _now(),
     )
@@ -2083,15 +2093,16 @@ def speak(
     channel: str = "http",
     speaker: str | None = None,
     continues: bool = False,
+    delivery=None,
 ) -> dict:
     """`continues`: this reason is the rest of the previous one (a spoken answer split at a pause).
     Only the Live relay sets it. The two parts are reviewed together and count as one answer."""
     session = store.get_session(session_id)
     gate_id = session.gate_id if session is not None else ""
     if not gate_id:
-        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues)
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues, delivery)
     with gate_lock(gate_id):
-        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues)
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues, delivery)
 
 
 def _speak(
@@ -2102,6 +2113,7 @@ def _speak(
     channel: str = "http",
     speaker: str | None = None,
     continues: bool = False,
+    delivery=None,
 ) -> dict:
     session = store.get_session(session_id)
     store.touch(session)
@@ -2195,7 +2207,7 @@ def _speak(
     if intent == "unknown" and not scripted_intent and _awaiting_reason(gate, session) and text.strip():
         intent = "reason"
     if intent == "reason":
-        return _submit_reason(gate, session, text, speaker, continues)
+        return _submit_reason(gate, session, text, speaker, continues, delivery)
     if gate.status in FINAL_STATES and intent != "block_install":
         # A hold, an unrecognised sentence, a widen, a swap or an allow once never reopens a final gate.
         why = f"gate is {gate.status}; {FINAL_REASON}"
