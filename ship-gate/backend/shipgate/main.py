@@ -669,9 +669,35 @@ async def setup_ci_ping(request: Request) -> dict:
     return {"ok": True}
 
 
+def _trial_teams(request: Request, raw: bytes = b"") -> set[str]:
+    """The trial teams this caller proves: a phone token scoped to one, or the body signed with that trial's key."""
+    from shipgate import device_auth
+
+    teams: set[str] = set()
+    token = device_auth.token_from(request.headers)
+    if token:
+        result = device_auth.verify(token)
+        if result["ok"] and result.get("scope"):
+            teams.add(result["scope"])
+    team = str(request.headers.get("x-shipgate-team") or "").strip()
+    if team.startswith("trial-"):
+        try:
+            if _require_hmac(raw, request.headers.get("x-shipgate-signature"), None, team) == team:
+                teams.add(team)
+        except HTTPException:
+            pass
+    return teams
+
+
+def _is_trial(gate) -> bool:
+    return str(getattr(gate, "team", "") or "").startswith("trial-")
+
+
 @app.get("/api/v1/gates")
-def list_gates(status: str | None = None) -> dict:
-    gates = [engine.public_gate(gate) for gate in store.list_gates()]
+def list_gates(request: Request, status: str | None = None) -> dict:
+    # A trial gate names a judge's repo: only that trial's phone or key lists it.
+    mine = _trial_teams(request)
+    gates = [engine.public_gate(gate) for gate in store.list_gates() if not _is_trial(gate) or gate.team in mine]
     if status:
         gates = [gate for gate in gates if gate["status"] == status]
     return {"gates": gates, "chain": store.chain_report()}
@@ -809,17 +835,30 @@ def investigate(gate_id: str) -> dict:
     return viewed
 
 
+async def _own_trial_only(gate_id: str, request: Request) -> None:
+    """Stop and pause stay open, except on a trial gate: only its own trial's phone or key may end it."""
+    gate = store.get_gate(gate_id)
+    if gate is None or not _is_trial(gate):
+        return
+    raw = await request.body()
+    if len(raw) > 1024 or gate.team not in _trial_teams(request, raw):
+        # 403, and no "pair" or "token" in the words: the phone page forgets its pairing on those.
+        raise HTTPException(status_code=403, detail="fail closed: only this trial's phone or key can stop or pause its gate")
+
+
 @app.post("/api/v1/gates/{gate_id}/stop")
-def stop_gate(gate_id: str) -> dict:
-    result = engine.stop(gate_id)
+async def stop_gate(gate_id: str, request: Request) -> dict:
+    await _own_trial_only(gate_id, request)
+    result = await asyncio.to_thread(engine.stop, gate_id)  # takes the gate lock; keep it off the event loop
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")
     return result
 
 
 @app.post("/api/v1/gates/{gate_id}/pause")
-def pause_gate(gate_id: str) -> dict:
-    result = engine.pause(gate_id)
+async def pause_gate(gate_id: str, request: Request) -> dict:
+    await _own_trial_only(gate_id, request)
+    result = await asyncio.to_thread(engine.pause, gate_id)  # takes the gate lock; keep it off the event loop
     if not result.get("ok"):
         raise HTTPException(status_code=404, detail="unknown gate")
     return result

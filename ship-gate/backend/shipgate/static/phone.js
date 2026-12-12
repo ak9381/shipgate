@@ -3407,8 +3407,9 @@ function pickGate(gates) {
   // An unpinned page never takes a built-in demo gate: that is another visitor's laptop demo (review 6 Dec 2026).
   // The console's panel and QR code pin ?gate=, so a demo is still answered there.
   // A trial phone (deviceScope) rings only for its own team's gates; the server refuses the rest anyway.
+  // Any other phone never takes a trial gate (the server leaves them out of its list too).
   if (PINNED_GATE) gates = gates.filter((g) => g.id === PINNED_GATE);
-  else gates = gates.filter((g) => !g.demo && (!deviceScope || g.team === deviceScope));
+  else gates = gates.filter((g) => !g.demo && (deviceScope ? g.team === deviceScope : !String(g.team || "").startsWith("trial-")));
   const open = gates.filter((g) => {
     if (!g.session_id || !g.session || g.session.state === "closed") return false;
     if (urgent(g)) return true;

@@ -644,3 +644,10 @@ def test_non_trial_gate_stop_is_open_as_before(client, live):
     opened = client.post("/api/v1/preinstall", json={"package_name": "left-pad", "version": "1.3.0", "ecosystem": "npm", "phase": "install"}).json()
     assert client.post(f"/api/v1/gates/{opened['gate_id']}/stop").status_code == 200
     assert opened["gate_id"] in {gate["id"] for gate in client.get("/api/v1/gates").json()["gates"]}
+
+
+def test_unscoped_phone_does_not_pick_a_trial_gate():
+    from pathlib import Path
+
+    phone = (Path(__file__).resolve().parents[1] / "shipgate" / "static" / "phone.js").read_text(encoding="utf-8")
+    assert '(deviceScope ? g.team === deviceScope : !String(g.team || "").startsWith("trial-"))' in phone
