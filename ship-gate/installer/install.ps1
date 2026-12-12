@@ -11,6 +11,11 @@ $Gate = "__SHIPGATE_API_URL__"
 $Dest = Join-Path $HOME ".shipgate"
 $Files = @("shipgate.py", "shipgate_connect.py", "guard/package.json", "guard/bin/npm.js", "guard/bin/npx.js", "guard/lib/guard.js")
 
+# Only https, or plain http to this machine. Checked before anything is downloaded.
+if ($Gate -notmatch '^(https://[A-Za-z0-9.:_~%\[\]-]+(/[A-Za-z0-9./_~%-]*)?|http://(127\.0\.0\.1|localhost)(:[0-9]+)?)$') {
+    throw "Ship Gate install stopped: the gate address $Gate is not https, so nothing was downloaded"
+}
+
 $Py = $null
 foreach ($candidate in @("py", "python", "python3")) {
     if (-not (Get-Command $candidate -ErrorAction SilentlyContinue)) { continue }

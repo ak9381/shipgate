@@ -16,6 +16,17 @@ stop() {
   exit 1
 }
 
+# Only https, or plain http to this machine. Checked before anything is downloaded.
+case "$GATE" in
+  *[!A-Za-z0-9.:/_~%-]*) stop "the gate address $GATE is not https, so nothing was downloaded" ;;
+  https://*) ;;
+  http://127.0.0.1 | http://127.0.0.1:[0-9]* | http://localhost | http://localhost:[0-9]*) ;;
+  *) stop "the gate address $GATE is not https, so nothing was downloaded" ;;
+esac
+case "$GATE" in
+  http://127.0.0.1:*[!0-9]* | http://localhost:*[!0-9]*) stop "the gate address $GATE is not https, so nothing was downloaded" ;;
+esac
+
 command -v curl >/dev/null 2>&1 || stop "curl is needed"
 PY=""
 for candidate in python3 python; do

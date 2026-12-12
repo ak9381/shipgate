@@ -1533,7 +1533,7 @@ def install_file(name: str):
 
 def _revalidate(path: str) -> bool:
     """Pages and unversioned files: the browser must check the ETag each load."""
-    return path in ("/", "/phone") or path.endswith(".html") or path.startswith("/static/")
+    return path in ("/", "/phone") or path.endswith(".html") or path.startswith(("/static/", "/install"))
 
 
 def add_cache_headers(target: FastAPI) -> None:

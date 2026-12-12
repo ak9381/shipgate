@@ -143,3 +143,43 @@ def test_uninstall_removes_only_shipgate_and_its_lines(cli, home):
     assert not (home / ".shipgate").exists()
     assert profile.read_bytes() == b"export A=1\n"
     assert sorted(p.name for p in home.iterdir()) == [".zshrc", "keep.txt"]
+
+
+# ---------------------------------------------------------------- fix round 1: scheme, unsafe address, caching
+
+
+def test_install_routes_are_never_cached(client):
+    for path in ("/install.sh", "/install.ps1", "/install/manifest.json", "/install/shipgate.py"):
+        assert client.get(path).headers.get("cache-control") == "no-cache", path
+
+
+@pytest.mark.parametrize("bad", ['https://gate.example.test/"; id; "', "https://gate.example.test/$(id)", "https://gate.example.test/`id`"])
+def test_an_unsafe_address_serves_a_script_that_only_stops(client, monkeypatch, bad):
+    monkeypatch.setenv("SHIPGATE_PUBLIC_URL", bad)
+    sh = client.get("/install.sh").text
+    ps1 = client.get("/install.ps1").text
+    for text in (sh, ps1):
+        assert "manifest" not in text and bad not in text and "(id)" not in text and "`id`" not in text
+    assert "curl" not in sh and "Invoke-WebRequest" not in ps1
+    assert "exit 1" in sh and "throw" in ps1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the POSIX installer")
+@pytest.mark.parametrize("gate", ["http://gate.example.test", "ftp://gate.example.test", "http://127.0.0.1:8741/x", "http://127.0.0.1:87a1", "http://localhost.evil.test"])
+def test_installer_refuses_a_gate_that_is_not_https_before_any_download(tmp_path, gate):
+    import subprocess
+    from shipgate import installer
+
+    script = tmp_path / "install.sh"
+    script.write_text(installer.script("install.sh", gate))
+    out = subprocess.run(["sh", str(script)], env={"HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+                         capture_output=True, text=True, timeout=30)
+    assert out.returncode == 1 and "not https" in out.stderr
+    assert not (tmp_path / ".shipgate").exists()
+
+
+def test_ps1_checks_the_scheme_before_any_download():
+    from shipgate import installer
+
+    text = installer.script("install.ps1", "http://gate.example.test")
+    assert text.index("not https") < text.index("Invoke-RestMethod")
