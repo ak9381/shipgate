@@ -69,7 +69,12 @@ def package_advisories(dependencies: list[dict], direct_name: str | None = None,
                     "withdrawn": dep.get("withdrawn"),
                 }
             pairs.append((str(name), str(version), record or None))
-    pairs = [item for item in pairs if item[0] != JDK_CVE]
+    # The requested package also arrives in the dependency list; one lookup per (name, version).
+    unique: dict[tuple[str, str], dict | None] = {}
+    for name, version, record in pairs:
+        if name != JDK_CVE:
+            unique[(name, version)] = unique.get((name, version)) or record
+    pairs = [(name, version, record) for (name, version), record in unique.items()]
     if advisory_mode() == "live":
         return _live_batch([(name, version) for name, version, _record in pairs])
     for name, version, record in pairs:
@@ -219,7 +224,8 @@ def _unknown(name: str, version: str, reason: str) -> list[Finding]:
 
 
 def _live_batch(pairs: list[tuple[str, str]]) -> list[Finding]:
-    """OSV querybatch. GHSA ids are the aliases in that response. A failed call fails closed."""
+    """OSV querybatch. Its rows carry only id and modified, so a MAL- or GHSA id is seen as the id
+    itself; aliases, when a row has them, are merged into one finding. A failed call fails closed."""
     missing = [pair for pair in pairs if pair not in _LIVE_CACHE]
     if missing:
         try:

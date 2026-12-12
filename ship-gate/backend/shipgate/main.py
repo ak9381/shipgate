@@ -203,6 +203,7 @@ class InstallIn(BaseModel):
     version: str | None = None
     description: str = ""
     scripts: dict[str, str] = Field(default_factory=dict)
+    scripts_inspected: bool = True
     file_names: list[str] = Field(default_factory=list)
     dependencies: list[dict] = Field(default_factory=list)
     previous_dependencies: list[dict] | None = None

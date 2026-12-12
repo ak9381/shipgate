@@ -35,17 +35,17 @@ def _body(deps):
     }
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the fake npm is a POSIX shell script")
-def test_shim_reports_the_requested_package_not_the_project(tmp_path):
+def _run_shim(tmp_path, dry_lines, spec="left-pad@^1.3.0"):
+    """Run the npm shim with a fake npm that prints dry_lines; return (process, captured POST bodies)."""
     (tmp_path / "package.json").write_text(
         json.dumps({"name": "my-project", "version": "9.9.9", "scripts": {"postinstall": "echo project"}})
     )
     stub = tmp_path / "npm-stub"
-    # npm 10 prints the add list as text before a JSON summary of counts.
+    quoted = " ".join("'" + line + "'" for line in dry_lines)
     stub.write_text(
         "#!/bin/sh\n"
         "case \" $* \" in\n"
-        "  *' --dry-run '*) printf '%s\\n' 'add lodahs 0.0.1' 'add left-pad 1.3.0' '{\"added\":2}'; exit 0 ;;\n"
+        f"  *' --dry-run '*) printf '%s\\n' {quoted}; exit 0 ;;\n"
         "esac\n"
         "exit 0\n"
     )
@@ -72,19 +72,67 @@ def test_shim_reports_the_requested_package_not_the_project(tmp_path):
         env["SHIPGATE_API_URL"] = f"http://127.0.0.1:{server.server_address[1]}"
         env["SHIPGATE_REAL_NPM"] = str(stub)
         proc = subprocess.run(
-            ["node", GUARD, "install", "left-pad@^1.3.0"],
+            ["node", GUARD, "install", spec],
             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=20,
         )
     finally:
         server.shutdown()
+    return proc, seen
+
+
+posix_only = pytest.mark.skipif(sys.platform == "win32", reason="the fake npm is a POSIX shell script")
+
+
+@posix_only
+def test_shim_reports_the_requested_package_not_the_project(tmp_path):
+    # npm 10 prints the add list as text before a JSON summary of counts.
+    proc, seen = _run_shim(tmp_path, ["add lodahs 0.0.1", "add left-pad 1.3.0", '{"added":2}'])
     assert proc.returncode != 0
     body = seen[0]
     assert body["package_name"] == "left-pad"
     assert body["version"] == "1.3.0"
-    assert body["scripts"] == {}
+    # nobody read the package's scripts, so the shim must not claim there are none
+    assert "scripts" not in body and body["scripts_inspected"] is False
     names = {dep["name"] for dep in body["dependencies"]}
     assert names == {"left-pad", "lodahs"}
     assert "my-project" not in json.dumps({k: v for k, v in body.items() if k != "command"})
+
+
+@posix_only
+def test_shim_fails_closed_when_the_dry_run_lists_nothing(tmp_path):
+    proc, seen = _run_shim(tmp_path, ['{"added":1}'])
+    assert proc.returncode != 0 and "fail closed" in proc.stderr.lower()
+    assert seen == []
+
+
+@posix_only
+def test_shim_reads_the_version_of_an_already_installed_package(tmp_path):
+    installed = tmp_path / "node_modules" / "left-pad"
+    installed.mkdir(parents=True)
+    (installed / "package.json").write_text(json.dumps({"name": "left-pad", "version": "1.3.0"}))
+    proc, seen = _run_shim(tmp_path, ['{"added":0}'])
+    assert seen[0]["package_name"] == "left-pad" and seen[0]["version"] == "1.3.0"
+
+
+def test_uninspected_scripts_are_spoken_as_not_inspected(client):
+    body = {**_body([]), "scripts_inspected": False}
+    body.pop("scripts")
+    result = client.post("/api/v1/install/check", json=body).json()
+    hits = [item for item in result["findings"] if item["rule_id"] == "scripts-not-inspected"]
+    assert len(hits) == 1 and hits[0]["summary"] == "install scripts were not inspected"
+
+
+def test_mal_on_the_requested_package_is_one_finding(client, monkeypatch):
+    from shipgate.advisories import clear_cache
+
+    clear_cache()
+    monkeypatch.setenv("SHIPGATE_ADVISORY_MODE", "live")
+    monkeypatch.setattr("shipgate.advisories.httpx.post", _osv_reply({"left-pad": [{"id": "MAL-2025-9999"}]}))
+    result = client.post("/api/v1/install/check", json=_body([{"name": "left-pad", "version": "1.3.0"}])).json()
+    clear_cache()
+    assert result["decision"] == "block"
+    hits = [item for item in result["findings"] if item["rule_id"] == "MAL-2025-9999"]
+    assert len(hits) == 1 and hits[0]["severity"] == "block"
 
 
 def test_mal_dependency_blocks_and_is_named(client, monkeypatch):

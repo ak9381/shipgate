@@ -158,13 +158,21 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
   const added = addedPackages(dry.stdout || "");
   const specs = tool === "npx" ? [commandName(argv)] : argv.slice(argv.indexOf(commandName(argv)) + 1).filter((arg) => !arg.startsWith("-"));
   const target = requestedTarget(specs, added);
+  // Already installed at that version: npm prints no add line, so read the installed copy.
+  if (target && !target.version && /^(@[\w.-]+\/)?[\w][\w.-]*$/.test(target.name)) {
+    target.version = readPackage(path.join(tool === "npx" ? dryCwd : cwd, "node_modules", target.name)).version || null;
+  }
+  if (target && !target.version) return fail(`could not resolve the version of ${target.name}`);
+  const dependencies = [...added, ...extractDeps(parsed)];
+  if (Number(parsed.added) > 0 && !dependencies.length) return fail("npm dry run listed no packages to check");
   const pkg = target ? { name: target.name, version: target.version } : readPackage(cwd);
   const api = (env.SHIPGATE_API_URL || "http://127.0.0.1:8741").replace(/\/$/, "");
   const body = {
     package_name: pkg.name || commandName(argv.slice(1)) || "unknown",
     version: pkg.version || null,
-    scripts: pkg.scripts || {},
-    dependencies: [...added, ...extractDeps(parsed)],
+    // The requested package's scripts are not in the dry run; say so instead of sending "none".
+    ...(target ? { scripts_inspected: false } : { scripts: pkg.scripts || {} }),
+    dependencies,
     dry_run: parsed,
     description: pkg.description || "",
     requested_by: "install-guard",

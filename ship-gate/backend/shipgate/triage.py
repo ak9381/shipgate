@@ -307,6 +307,8 @@ def triage_metadata(body: dict, dependencies: list[dict]) -> list[Finding]:
         findings.append(pub)
     scripts = script_findings(body.get("scripts") or {})
     findings.extend(scripts)
+    if body.get("scripts_inspected") is False:
+        findings.append(Finding("scripts-not-inspected", "medium", "install scripts were not inspected"))
     binding = binding_finding(body.get("file_names") or [])
     if binding:
         findings.append(binding)
