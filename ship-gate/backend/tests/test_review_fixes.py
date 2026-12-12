@@ -533,3 +533,18 @@ def test_e2e_m3_non_ascii_signature_is_401_not_500(client, monkeypatch):
         headers={"content-type": "application/json", "x-shipgate-signature": "sha256=é".encode("utf-8")},
     )
     assert response.status_code == 401
+
+
+def test_trial_phone_rings_only_for_its_own_team():
+    js = _phone_js()
+    pick = _js_function(js, "pickGate")
+    # Unpinned and scoped: only gates of this phone's trial team. Pinned pages are unchanged.
+    assert "deviceScope" in pick and "g.team === deviceScope" in pick
+    pair = _js_function(js, "showPairing")
+    assert "r.body.scope" in pair and "SCOPE_KEY" in pair
+
+
+def test_phone_labels_trial_gates():
+    js = _phone_js()
+    assert 'startsWith("trial-")' in _js_function(js, "renderHeader")
+    assert "Trial · repo not verified" in js

@@ -3,7 +3,7 @@
    The live canvas link opens only when all three are green; "Skip to canvas" is always one press away. The demo view is the same page, prefilled with chai-shop, read only, and
    leads with a release you can try without a phone. */
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { apiUrl } from "./api";
 import { Icon } from "./icons";
 import { PairQr } from "./PairPanel";
@@ -16,6 +16,10 @@ import {
   handleOk,
   readSetupStatus,
   repoOk,
+  requestTrial,
+  TEMPLATE_URL,
+  trialSteps,
+  type TrialResult,
   serviceOf,
   shortWhen,
   stateWord,
@@ -259,11 +263,167 @@ function CiTabs({ shown }: { shown: string }) {
   );
 }
 
+/* ---------------------------------------------------------------- quick start and the 24 h trial */
+
+function QuickStart({ onTry, onTrial }: { onTry: () => void; onTrial: (() => void) | null }) {
+  return (
+    <section className="su-quick" aria-labelledby="su-quick-title">
+      <h2 id="su-quick-title">Google Cloud judge? Try it yourself</h2>
+      <ol>
+        <li>
+          <span className="su-n" aria-hidden="true">1</span>
+          <button type="button" className="su-qlink" onClick={onTry}>
+            Try a release on this laptop. Gemini Live answers.
+          </button>
+        </li>
+        <li>
+          <span className="su-n" aria-hidden="true">2</span>
+          {onTrial ? (
+            <button type="button" className="su-qlink" onClick={onTrial}>
+              Run it on your own copy of Chai Shop (24 hours).
+            </button>
+          ) : (
+            <span>
+              Run it on your own copy of Chai Shop (24 hours). <span className="su-off">Trials are off on this server.</span>
+            </span>
+          )}
+        </li>
+        <li>
+          <span className="su-n" aria-hidden="true">3</span>
+          <a className="su-qlink" href="#/node/judges">
+            See the proof.
+          </a>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
+function localWhen(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+/* The key lives only in this component's state: shown once, never stored, logged or put in a URL. */
+function Trial({ first }: { first: RefObject<HTMLInputElement | null> }) {
+  const [handle, setHandle] = useState("");
+  const [repo, setRepo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<TrialResult | null>(null);
+  const done = useRef<HTMLHeadingElement>(null);
+  const phoneUrl = phonePageUrl();
+
+  useEffect(() => {
+    if (result) done.current?.focus();
+  }, [result]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    if (!handleOk(handle)) return setError(handle.trim() ? "That is not a GitHub handle." : "Type your GitHub handle first.");
+    if (!repoOk(repo)) return setError("The repo must look like owner/name.");
+    setBusy(true);
+    setError(null);
+    const answer = await requestTrial(handle, repo, apiUrl(""));
+    setBusy(false);
+    if ("error" in answer) setError(answer.error);
+    else setResult(answer);
+  }
+
+  return (
+    <section id="su-trial" className="su-trial" aria-labelledby="su-trial-title">
+      <h2 id="su-trial-title">Try it on your own repo (24 hours)</h2>
+      {result ? (
+        <div className="su-trial-out">
+          <h3 ref={done} tabIndex={-1}>
+            Trial ready for <span className="mono">{result.repo}</span>
+          </h3>
+          <div className="su-trial-keys">
+            <div>
+              <p className="su-trial-name mono">SHIPGATE_TEAM_KEY (secret)</p>
+              <CopyLine text={result.key} label="SHIPGATE_TEAM_KEY" />
+              <p className="su-fine">Shown once. It stops working on {localWhen(result.expires_at)}.</p>
+            </div>
+            <div>
+              <p className="su-trial-name mono">SHIPGATE_TEAM_ID (variable)</p>
+              <CopyLine text={result.team_id} label="SHIPGATE_TEAM_ID" />
+            </div>
+            <div>
+              <p className="su-trial-name mono">SHIPGATE_API_URL (variable)</p>
+              <CopyLine text={result.api_url} label="SHIPGATE_API_URL" />
+            </div>
+          </div>
+          <ol className="su-trial-steps">
+            {trialSteps(result).map((step, index) => (
+              <li key={index}>
+                {index === 0 ? (
+                  <a className="link" href={TEMPLATE_URL} target="_blank" rel="noreferrer">
+                    {step}
+                  </a>
+                ) : (
+                  step
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className="su-phone">
+            <PairQr text={phoneUrl} />
+            <p>
+              Scan to open{" "}
+              <a className="link mono" href={phoneUrl} target="_blank" rel="noreferrer">
+                {phoneUrl.replace(/^https?:\/\//, "")}
+              </a>
+            </p>
+          </div>
+        </div>
+      ) : (
+        <form className="su-trial-form" onSubmit={(event) => void submit(event)} noValidate>
+          <p>A key and a phone code for one repo. Both stop working after 24 hours.</p>
+          <div className="su-field">
+            <label htmlFor="su-trial-handle">Your GitHub handle</label>
+            <input
+              id="su-trial-handle"
+              ref={first}
+              className="mono"
+              value={handle}
+              onChange={(event) => setHandle(event.target.value)}
+              placeholder="octocat"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+          </div>
+          <div className="su-field">
+            <label htmlFor="su-trial-repo">Your copy of Chai Shop</label>
+            <input
+              id="su-trial-repo"
+              className="mono"
+              value={repo}
+              onChange={(event) => setRepo(event.target.value)}
+              placeholder="octocat/chai-shop"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+            />
+          </div>
+          <button type="submit" className="solid" disabled={busy}>
+            {busy ? "Starting…" : "Start the trial"}
+          </button>
+          <p className="su-err" role="status" aria-live="polite">
+            {error ?? ""}
+          </p>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /* ---------------------------------------------------------------- the view */
 
 type Poll = { part: "phone" | "ci"; until: number; round: number };
 
-export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () => void; onTry: () => void }) {
+export function SetupView({ demo, onPair, onTry, trialEnabled }: { demo: boolean; onPair: () => void; onTry: () => void; trialEnabled: boolean }) {
   const [first] = useState(() => (demo ? { handle: DEMO_HANDLE, repo: DEMO_REPO } : readSaved()));
   const [handle, setHandle] = useState(first.handle);
   const [repo, setRepo] = useState(first.repo);
@@ -276,6 +436,7 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
   const handleInput = useRef<HTMLInputElement>(null);
   const repoInput = useRef<HTMLInputElement>(null);
   const auto = useRef(false);
+  const trialInput = useRef<HTMLInputElement>(null);
 
   const cleanRepo = repo.trim();
   const handleValid = handleOk(handle);
@@ -476,6 +637,18 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
         </form>
       </header>
 
+      <QuickStart
+        onTry={onTry}
+        onTrial={
+          trialEnabled
+            ? () => {
+                document.getElementById("su-trial")?.scrollIntoView({ block: "start" });
+                trialInput.current?.focus({ preventScroll: true });
+              }
+            : null
+        }
+      />
+
       {demo ? (
         <>
           <p className="su-truth">Repo and CI go green from real data. The phone goes green only when Akash's paired phone is online.</p>
@@ -625,6 +798,8 @@ export function SetupView({ demo, onPair, onTry }: { demo: boolean; onPair: () =
           </div>
         )}
       </div>
+
+      {trialEnabled ? <Trial first={trialInput} /> : null}
 
       {demo ? (
         <nav className="su-gh" aria-labelledby="su-gh-title">

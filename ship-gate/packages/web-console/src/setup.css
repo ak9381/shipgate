@@ -116,6 +116,139 @@
   height: 44px;
 }
 
+/* ---------------------------------------------------------------- quick start and the 24 h trial */
+
+.su-quick,
+.su-trial {
+  margin-top: 28px;
+  padding: 20px;
+  border-radius: var(--r-strip);
+  background: #ffffff;
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.su-quick h2,
+.su-trial h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.su-quick ol {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.su-quick li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 22px;
+}
+.su-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--well);
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.su-qlink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--hair);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.su-qlink:hover {
+  text-decoration-color: currentColor;
+}
+.su-off {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.su-trial-form {
+  display: grid;
+  gap: 14px;
+  max-width: 420px;
+  margin-top: 10px;
+}
+.su-trial-form p,
+.su-trial-steps {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.su-trial-form .solid {
+  height: 44px;
+}
+.su-trial-form .su-err {
+  color: var(--clay);
+}
+.su-trial-form .su-err:empty {
+  display: none;
+}
+.su-trial-out {
+  display: grid;
+  gap: 16px;
+  margin-top: 10px;
+  min-width: 0;
+}
+.su-trial-out h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.su-trial-keys {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+.su-trial-keys > div {
+  min-width: 0;
+}
+/* One-line values: wrap instead of hiding the end of the key behind a scroll. */
+.su-trial-keys .su-code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.su-trial-name {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.su-trial-steps {
+  display: grid;
+  gap: 8px;
+  list-style: decimal;
+  padding-left: 22px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .su-quick ol,
+  .su-trial-keys {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------------------------------------------------------------- demo note and walk-through */
 
 .su-truth {

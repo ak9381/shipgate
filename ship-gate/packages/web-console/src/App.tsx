@@ -28,6 +28,7 @@ import { PhonePanel, type BeforeRelease, type PanelHandle } from "./PhonePanel";
 import { Digest, Hash } from "./Receipt";
 import { SandboxPanel } from "./Sandbox";
 import { SetupView } from "./Setup";
+import { isTrialTeam, TRIAL_LABEL } from "./setupApi";
 import { ApproversView } from "./Signals";
 import { cohortLabel, heldSummary } from "./cohorts";
 import type { AuditExport, Economics, Meter, ReleaseLine, Timeline, Verify } from "./types";
@@ -141,10 +142,12 @@ function Honesty({ gate, health, anyRun }: { gate: Gate | null; health: Health |
       text = /^fake-LLM · fake reviewer · not Gemini$/.test(truth) ? "fake model, not Gemini" : truth;
     }
   }
+  const trial = isTrialTeam(gate?.team);
   return (
     <span className="honesty-wrap">
-      <span className="honesty glass sm" aria-label={`What is real on this screen: ${mode}, ${text}`}>
+      <span className="honesty glass sm" aria-label={`What is real on this screen: ${mode}, ${text}${trial ? `, ${TRIAL_LABEL}` : ""}`}>
         <span className="tag dash">{mode}</span>
+        {trial ? <span className="tag warn">{TRIAL_LABEL}</span> : null}
         <span className="lb-model mono">{text}</span>
       </span>
       <HonestyInfo text={text} />
@@ -1401,7 +1404,7 @@ export default function App() {
 
       {onSetup ? (
         <div className="pg-scroll">
-          <SetupView key={route.view} demo={route.view === "demo"} onPair={() => setPairOpen(true)} onTry={tryRelease} />
+          <SetupView key={route.view} demo={route.view === "demo"} onPair={() => setPairOpen(true)} onTry={tryRelease} trialEnabled={health?.trial_enabled === true} />
         </div>
       ) : null}
 

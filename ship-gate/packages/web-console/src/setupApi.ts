@@ -118,3 +118,77 @@ export function shortWhen(iso: string | null): string {
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
+
+/* ---------------------------------------------------------------- 24 h trial on your own repo */
+
+/* The 200 answer of POST /api/v1/trial. The key is shown once on the page and never stored or logged. */
+export type TrialResult = {
+  team_id: string;
+  key: string;
+  code: string;
+  principal: string;
+  repo: string;
+  expires_at: string;
+  code_expires_in_s: number;
+  api_url: string;
+};
+
+export const TEMPLATE_URL = "https://github.com/ak9381/chai-shop";
+
+/* The numbered steps under a trial. Built from the server's answer, never from the key. */
+export function trialSteps(r: TrialResult): string[] {
+  return [
+    "Use the Chai Shop template: github.com/ak9381/chai-shop → Use this template.",
+    "In your copy, add the secret SHIPGATE_TEAM_KEY and the variables SHIPGATE_TEAM_ID and SHIPGATE_API_URL.",
+    `In your copy, replace the line in .github/CODEOWNERS with: * @${r.principal}, and commit it to main.`,
+    `Open the phone page on your phone or laptop and enter the code ${r.code} (10 minutes).`,
+    "Run the Release workflow. Your phone rings.",
+  ];
+}
+
+export function isTrialTeam(team: unknown): boolean {
+  return typeof team === "string" && team.startsWith("trial-");
+}
+
+export const TRIAL_LABEL = "Trial · repo not verified";
+
+function waitWords(seconds: unknown): string {
+  const s = typeof seconds === "number" && seconds > 0 ? seconds : 0;
+  if (!s) return "later";
+  if (s >= 3600) return `in about ${Math.ceil(s / 3600)} h`;
+  return `in about ${Math.max(1, Math.ceil(s / 60))} min`;
+}
+
+export function trialError(status: number, body: Record<string, unknown>): string {
+  if (status === 404) return "Trials are off on this server.";
+  if (status === 400) return `Check the input: ${typeof body.reason === "string" ? body.reason : "handle and repo"}.`;
+  if (status === 429) return `No more trials from here for now. Try again ${waitWords(body.retry_after_seconds)}.`;
+  if (status === 503) return "This server cannot sign trials right now. Try the laptop demo instead.";
+  return "The gate did not answer. Try again.";
+}
+
+function isTrial(raw: unknown): raw is TrialResult {
+  const b = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return ["team_id", "key", "code", "principal", "repo", "expires_at", "api_url"].every((k) => typeof b[k] === "string" && b[k] !== "");
+}
+
+/* Fail closed: a bad or partial answer is an error, never a half-shown trial. */
+export async function requestTrial(handle: string, repo: string, base = "", doFetch: typeof fetch = fetch): Promise<TrialResult | { error: string }> {
+  try {
+    const response = await doFetch(`${base}/api/v1/trial`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ handle: cleanHandle(handle), repo: repo.trim() }),
+    });
+    let body: unknown = null;
+    try {
+      body = await response.json();
+    } catch {
+      body = null;
+    }
+    if (!response.ok) return { error: trialError(response.status, (body && typeof body === "object" ? body : {}) as Record<string, unknown>) };
+    return isTrial(body) ? body : { error: "The gate gave an answer this page cannot read. Try again." };
+  } catch {
+    return { error: "Could not reach the gate. Try again." };
+  }
+}

@@ -52,14 +52,19 @@ const PINNED_GATE = (params.get("gate") || "").trim();
 // names the approver; the page keeps it on this device and sends it on every voice call. The hash never
 // reaches the server and is cleared from the address bar straight away.
 const DEVICE_KEY = "shipgate.phone.device";
+// A trial phone's team ("trial-..."), from the pair answer. Empty for an owner-paired phone.
+const SCOPE_KEY = "shipgate.phone.scope";
 let deviceToken = "";
+let deviceScope = "";
 try {
   const pair = new URLSearchParams(location.hash.slice(1)).get("pair");
   if (pair) {
     localStorage.setItem(DEVICE_KEY, pair);
+    localStorage.removeItem(SCOPE_KEY); // an owner link names no trial team
     history.replaceState(null, "", location.pathname + location.search);
   }
   deviceToken = localStorage.getItem(DEVICE_KEY) || "";
+  deviceScope = deviceToken ? localStorage.getItem(SCOPE_KEY) || "" : "";
 } catch { /* storage blocked: unpaired */ }
 const deviceHeaders = () => (deviceToken ? { "x-shipgate-device": deviceToken } : {});
 // Sockets carry the token as a subprotocol, never in the URL (URLs land in request logs).
@@ -252,8 +257,9 @@ async function api(path, opts = {}) {
   let body = null;
   try { body = await res.json(); } catch { body = null; }
   if (res.status === 401 && body && /pair|token/i.test(body.reason || "")) {
-    try { localStorage.removeItem(DEVICE_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(DEVICE_KEY); localStorage.removeItem(SCOPE_KEY); } catch { /* ignore */ }
     deviceToken = "";
+    deviceScope = "";
     showPairing(body.reason || "");
   }
   return { ok: res.ok, status: res.status, body };
@@ -1483,7 +1489,8 @@ function packageFacts(g) {
 function renderHeader() {
   const g = state.gate;
   const { name, version } = packageFacts(g);
-  el.service.textContent = g ? (g.repo || name || g.kind || "Release") : state.notFound ? "Release not found" : "No release waiting";
+  const label = g ? (g.repo || name || g.kind || "Release") : "";
+  el.service.textContent = g ? (String(g.team || "").startsWith("trial-") ? `${label} · Trial · repo not verified` : label) : state.notFound ? "Release not found" : "No release waiting";
   el.change.hidden = !g;
   if (g) {
     const parts = [];
@@ -3374,8 +3381,9 @@ function personHeld(g) {
 function pickGate(gates) {
   // An unpinned page never takes a built-in demo gate: that is another visitor's laptop demo (review 6 Dec 2026).
   // The console's panel and QR code pin ?gate=, so a demo is still answered there.
+  // A trial phone (deviceScope) rings only for its own team's gates; the server refuses the rest anyway.
   if (PINNED_GATE) gates = gates.filter((g) => g.id === PINNED_GATE);
-  else gates = gates.filter((g) => !g.demo);
+  else gates = gates.filter((g) => !g.demo && (!deviceScope || g.team === deviceScope));
   const open = gates.filter((g) => {
     if (!g.session_id || !g.session || g.session.state === "closed") return false;
     if (urgent(g)) return true;
@@ -3711,7 +3719,8 @@ function showPairing(why) {
     try { r = await api("/api/v1/devices/pair", { method: "POST", body: JSON.stringify({ code }) }); } catch { r = { ok: false, body: null }; }
     if (!r.ok || !r.body || !r.body.token) { err.textContent = (r.body && r.body.reason) || "Pairing failed. Still held."; return; }
     deviceToken = r.body.token;
-    try { localStorage.setItem(DEVICE_KEY, deviceToken); } catch { /* storage blocked: paired for this visit only */ }
+    deviceScope = typeof r.body.scope === "string" ? r.body.scope : "";
+    try { localStorage.setItem(DEVICE_KEY, deviceToken); localStorage.setItem(SCOPE_KEY, deviceScope); } catch { /* storage blocked: paired for this visit only */ }
     card.remove();
     toast(`Paired as ${r.body.principal}.`);
     sendHello();
@@ -3762,8 +3771,9 @@ async function sendHello() {
 }
 
 function forgetPhone() {
-  try { localStorage.removeItem(DEVICE_KEY); } catch { /* storage blocked: nothing kept */ }
+  try { localStorage.removeItem(DEVICE_KEY); localStorage.removeItem(SCOPE_KEY); } catch { /* storage blocked: nothing kept */ }
   deviceToken = "";
+  deviceScope = "";
   renderConnection();
   showPairing("");
 }

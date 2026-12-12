@@ -17,6 +17,8 @@ export type Gate = {
   id: string;
   kind?: string;
   repo: string;
+  /* The verified team that signed the CI call; "trial-..." for a 24 h trial. */
+  team?: string;
   ref?: string;
   package?: string;
   status: string;
