@@ -157,8 +157,8 @@ def test_unsigned_install_updates_but_never_creates_a_laptop(client):
     assert row["last_decision"]["gate_id"] == gate_id
     assert row["last_decision"]["package"] == "demo-payments@0.1.0"
     assert row["last_decision"]["decision"] in {"held", "blocked", "allowed"}
-    # An install through the guard shows the guard is on.
-    assert row["guard"] == "on"
+    # An unsigned install never sets guard state: only a signed heartbeat or a registry token does.
+    assert row["guard"] == "off"
 
 
 def test_proxy_token_creates_a_proxy_laptop_with_its_last_decision(client, live, auth):
@@ -170,6 +170,52 @@ def test_proxy_token_creates_a_proxy_laptop_with_its_last_decision(client, live,
     assert row["last_decision"]["package"] == "demo-young@1.0.0"
     assert row["last_decision"]["decision"] == "held"
     assert row["last_decision"]["gate_id"] == gate.id
+
+
+def test_anonymous_guard_install_cannot_flip_an_owner_laptop_on(client, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_TEAM_KEYS", '{"acme": "acme-key"}')
+    assert _heartbeat(client, guard="off", team="acme", key="acme-key").status_code == 200
+    store.note_laptop("", "dev-mac", guard="off", create=True)
+    _guard_install(client)
+    assert {(r["team"], r["guard"]) for r in store.laptops_for(None)} == {("acme", "off"), ("", "off")}
+    acme = next(r for r in store.laptops_for(None) if r["team"] == "acme")
+    assert acme["last_decision"] == {}
+
+
+def test_trial_signed_heartbeat_lands_only_in_that_trials_rows(client, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_DEVICE_KEY", "k" * 48)
+    monkeypatch.setenv("SHIPGATE_TRIAL", "1")
+    tid = trial.new_team_id("ak9381/chai-shop", time.time())
+    assert _heartbeat(client, laptop="judge-mac", team=tid, key=trial.key_for(tid)).status_code == 200
+    assert store.laptops_for(None) == []
+    assert [(r["team"], r["laptop"]) for r in store.laptops_for({tid})] == [(tid, "judge-mac")]
+    assert store.laptops_for({"trial-other"}) == []
+
+
+def test_a_trial_filling_its_cap_never_evicts_owner_rows(client):
+    from shipgate.store import TRIAL_LAPTOPS_MAX
+
+    for i in range(5):
+        store.note_laptop("", f"owner-{i}", guard="on", create=True)
+        store.note_laptop("acme", f"acme-{i}", guard="proxy", create=True)
+    for i in range(TRIAL_LAPTOPS_MAX + 20):
+        store.note_laptop("trial-x", f"junk-{i}", guard="proxy", create=True)
+    assert len(store.laptops_for(None)) == 10
+    rows = store.laptops_for({"trial-x"})
+    assert len(rows) == TRIAL_LAPTOPS_MAX
+    assert f"junk-{TRIAL_LAPTOPS_MAX + 19}" in {r["laptop"] for r in rows}  # its own oldest row left, not anyone else's
+
+
+def test_burst_gate_names_its_packages_not_the_laptop(client, live, auth):
+    from shipgate import bursts
+
+    registry_fakes.install([young])
+    assert client.get(TARBALL, headers=auth).status_code == 403
+    (gate,) = [g for g in store.list_gates() if g.burst]
+    assert gate.package == "npm install of demo-young@1.0.0"
+    assert gate.package_source["package"] == "npm install of demo-young@1.0.0"
+    members = [{"name": f"demo-{i}", "version": "1.0.0"} for i in range(5)]
+    assert bursts.label(members) == "npm install of demo-0@1.0.0, demo-1@1.0.0, demo-2@1.0.0 +2 more"
 
 
 def test_laptop_table_holds_at_most_500_rows(client):

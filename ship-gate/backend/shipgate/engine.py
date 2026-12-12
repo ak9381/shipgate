@@ -695,7 +695,7 @@ def laptop_decision(gate: Gate) -> str:
 
 def _tag_install(gate_id: object, body: dict) -> None:
     """Record the door and the laptop label on an install gate. The label only updates a laptop row that a signed
-    heartbeat or a registry token created: an unsigned install never creates one."""
+    heartbeat or a registry token created: an unsigned install never creates one and never sets its guard state."""
     gate = store.get_gate(str(gate_id or ""))
     if gate is None:
         return
@@ -704,8 +704,7 @@ def _tag_install(gate_id: object, body: dict) -> None:
     store.persist_gate(gate.id)
     if gate.laptop:
         package = f"{gate.package or gate.repo}@{gate.ref}" if gate.ref else (gate.package or gate.repo)
-        store.note_laptop(gate.team, gate.laptop, guard="on" if gate.source == INSTALL_SOURCES["install-guard"] else None,
-                          decision={"package": package, "decision": laptop_decision(gate), "gate_id": gate.id})
+        store.note_laptop(gate.team, gate.laptop, decision={"package": package, "decision": laptop_decision(gate), "gate_id": gate.id})
 
 
 def run_preinstall(body: dict) -> dict:

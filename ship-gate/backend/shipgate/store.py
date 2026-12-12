@@ -25,7 +25,11 @@ log = logging.getLogger("shipgate.store")
 
 # The same rule as registry_proxy.LAPTOP: a hostname's first label. Only a label, never used for auth.
 LAPTOP_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
-LAPTOPS_MAX = 500  # policy: the Laptops panel keeps at most this many rows
+# Policy: rows per team. A trial team mints registry tokens for any label, so it gets a small cap of its own, and all
+# trials together share one more cap. A full team only ever evicts its own oldest row, never another team's.
+LAPTOPS_MAX = 500
+TRIAL_LAPTOPS_MAX = 50
+TRIALS_LAPTOPS_MAX = 500
 GUARD_STATES = ("on", "off", "proxy")
 
 
@@ -371,9 +375,13 @@ class Store:
             if row is None:
                 if not create:
                     return
-                if len(self.laptops) >= LAPTOPS_MAX:
-                    # shortcut: the oldest row leaves memory but its Firestore copy stays; load_state trims to the cap again.
-                    del self.laptops[min(self.laptops, key=lambda k: self.laptops[k]["last_seen"])]
+                trial = team.startswith("trial-")
+                mine = [k for k, r in self.laptops.items() if r["team"] == team]
+                if len(mine) >= (TRIAL_LAPTOPS_MAX if trial else LAPTOPS_MAX):
+                    # shortcut: the evicted row's Firestore copy stays; load_state trims to the caps again.
+                    del self.laptops[min(mine, key=lambda k: self.laptops[k]["last_seen"])]
+                elif trial and sum(1 for r in self.laptops.values() if r["team"].startswith("trial-")) >= TRIALS_LAPTOPS_MAX:
+                    return  # every trial together is full: no new trial row, and no other team's row is touched
                 row = self.laptops[key] = {"team": team, "laptop": laptop, "guard": "off", "last_seen": now, "last_decision": {}}
             if guard in GUARD_STATES:
                 row["guard"] = guard
@@ -623,9 +631,7 @@ class Store:
             self.one_shots = table(saved["one_shots"])
             self.file_fingerprints = table(saved["fingerprints"])
             self.approvals = table(saved.get("approvals", []))
-            laptops = table(saved.get("laptops", []))
-            newest = sorted(laptops, key=lambda k: str(laptops[k].get("last_seen") or ""), reverse=True)[:LAPTOPS_MAX]
-            self.laptops = {k: laptops[k] for k in newest}
+            self.laptops = _trim_laptops(table(saved.get("laptops", [])))
             # A saved chain that does not verify shows "Chain needs a look", as a broken local file does.
             self.chain_needs_look = not report["ok"]
         report.update({"gates": len(gates), "sessions": len(sessions), "backfill_from": len(saved_events)})
@@ -654,6 +660,22 @@ class Store:
                     queue.put_nowait(message)
                 except Exception:  # noqa: BLE001 - a full or closed subscriber queue must not break the gate
                     pass
+
+
+def _trim_laptops(rows: dict[str, dict]) -> dict[str, dict]:
+    """The newest rows within the caps note_laptop keeps (per team, and all trials together)."""
+    kept: dict[str, dict] = {}
+    count: dict[str, int] = defaultdict(int)
+    trials = 0
+    for key in sorted(rows, key=lambda k: str(rows[k].get("last_seen") or ""), reverse=True):
+        team = str(rows[key].get("team") or "")
+        trial = team.startswith("trial-")
+        if count[team] >= (TRIAL_LAPTOPS_MAX if trial else LAPTOPS_MAX) or (trial and trials >= TRIALS_LAPTOPS_MAX):
+            continue
+        count[team] += 1
+        trials += trial
+        kept[key] = rows[key]
+    return kept
 
 
 def audit_path() -> Path:
