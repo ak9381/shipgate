@@ -2,7 +2,7 @@
 
 SHIPGATE_STATE=memory (the default) keeps everything in memory, as before. Nothing from
 google.cloud is imported. SHIPGATE_STATE=firestore writes gates, sessions, audit events,
-replays, campaigns, allow-once grants, file fingerprints and approvals to Firestore, and reads them
+replays, campaigns, allow-once grants, file fingerprints, approvals and laptops to Firestore, and reads them
 back when the process starts, so open gates survive a Cloud Run restart or redeploy.
 
 Rules:
@@ -357,7 +357,7 @@ class FirestoreState:
     def read_all(self) -> dict:
         """Read every saved collection. Raises on any read error so the caller can stay memory-only."""
         out: dict = {}
-        for name in ("gates", "artefacts", "sessions", "events", "replays", "campaigns", "one_shots", "fingerprints", "approvals"):
+        for name in ("gates", "artefacts", "sessions", "events", "replays", "campaigns", "one_shots", "fingerprints", "approvals", "laptops"):
             out[name] = [(doc.id, doc.to_dict() or {}) for doc in self.col(name).stream()]
         return out
 

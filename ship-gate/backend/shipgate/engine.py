@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from shipgate import advisories, analyse, decision_signals, evidence, llm, scan, triage
 from shipgate.chain import canonical, flip_one_bit, sha256_hex
 from shipgate.models import Finding, JDK_CVE
-from shipgate.store import Gate, Session, store
+from shipgate.store import Gate, Session, clean_laptop, store
 from shipgate.tools import hash_ok
 
 log = logging.getLogger("shipgate.engine")
@@ -211,6 +211,9 @@ def public_gate(gate: Gate) -> dict:
         "ci": dict(getattr(gate, "ci", None) or {}),
         # The team whose per-team key signed the CI webhook (SHIPGATE_TEAM_KEYS). "" for the single shared key.
         "team": getattr(gate, "team", "") or "",
+        # Which door asked for an install (install_source). The laptop label is never here: main adds it only for
+        # the owner or the gate's own trial, so anonymous lists, sockets and replies never carry it.
+        "source": getattr(gate, "source", "") or "",
         # A laptop install after npm ran: lockfile and snapshot hashes, for the CLI's re-check and restore.
         # Only what the CLI's restore needs. The package list and the advisory baseline stay on the server.
         "installed": {k: v for k, v in (getattr(gate, "installed", None) or {}).items() if k in ("snapshot", "lockfile_sha256")},
@@ -675,6 +678,36 @@ def _bare_install(body: dict) -> tuple[str, str] | None:
     return (name, version) if name and version else None
 
 
+INSTALL_SOURCES = {"install-guard": "laptop npm guard", "shipgate-cli": "shipgate install", "registry-proxy": "registry proxy"}
+
+
+def install_source(requested_by: object) -> str:
+    """Which door asked for an install, in words. Anything unknown is "" (shown as "source not recorded")."""
+    return INSTALL_SOURCES.get(requested_by, "") if isinstance(requested_by, str) else ""
+
+
+def laptop_decision(gate: Gate) -> str:
+    """The Laptops panel word for where an install gate stands."""
+    if gate.status in ("clear", "allow_once_granted", "installed"):
+        return "allowed"
+    return "blocked" if gate.status in ("blocked", "rejected") else "held"
+
+
+def _tag_install(gate_id: object, body: dict) -> None:
+    """Record the door and the laptop label on an install gate. The label only updates a laptop row that a signed
+    heartbeat or a registry token created: an unsigned install never creates one."""
+    gate = store.get_gate(str(gate_id or ""))
+    if gate is None:
+        return
+    gate.source = install_source(body.get("requested_by"))
+    gate.laptop = clean_laptop(body.get("laptop"))
+    store.persist_gate(gate.id)
+    if gate.laptop:
+        package = f"{gate.package or gate.repo}@{gate.ref}" if gate.ref else (gate.package or gate.repo)
+        store.note_laptop(gate.team, gate.laptop, guard="on" if gate.source == INSTALL_SOURCES["install-guard"] else None,
+                          decision={"package": package, "decision": laptop_decision(gate), "gate_id": gate.id})
+
+
 def run_preinstall(body: dict) -> dict:
     from shipgate import registry_live
     from shipgate.preinstall import _check, evaluate
@@ -699,6 +732,7 @@ def run_preinstall(body: dict) -> dict:
             "live_lookup": True,
             "live_gemini": False,
         }
+        _tag_install(report["gate_id"], body)
         return report
     started = time.perf_counter()
     report = evaluate(body)
@@ -775,6 +809,7 @@ def run_preinstall(body: dict) -> dict:
     report["status"] = gate.status
     for event in report.get("waivers") or []:
         store.append_event(gate.id, event["kind"], event, _now())
+    _tag_install(gate.id, body)
     _publish_gate(gate)
     return report
 
@@ -816,6 +851,7 @@ def check_install(body: dict) -> dict:
             marks=marks,
         )
         gate.fail_closed = True
+        _tag_install(gate.id, body)
         return _install_body(gate)
     tarball, terror = _decode_tarball(body)
     dependencies = triage.extract_deps(body.get("dry_run"), body.get("dependencies"))
@@ -871,6 +907,7 @@ def check_install(body: dict) -> dict:
             store.remember_fingerprint(digest, gate.id, rule_id, path)
     for event in advisories.waiver_events(body, datetime.now(timezone.utc)):
         store.append_event(gate.id, event["kind"], event, _now())
+    _tag_install(gate.id, body)
     return _install_body(gate)
 
 

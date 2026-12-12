@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import threading
+import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -21,6 +22,16 @@ from shipgate.chain import GENESIS, event_hash, verify_events
 from shipgate.config import silence_seconds
 
 log = logging.getLogger("shipgate.store")
+
+# The same rule as registry_proxy.LAPTOP: a hostname's first label. Only a label, never used for auth.
+LAPTOP_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,39}$")
+LAPTOPS_MAX = 500  # policy: the Laptops panel keeps at most this many rows
+GUARD_STATES = ("on", "off", "proxy")
+
+
+def clean_laptop(value: object) -> str:
+    """The laptop label when it is a short plain label, else "" (dropped, never repaired)."""
+    return value if isinstance(value, str) and LAPTOP_LABEL.fullmatch(value) else ""
 
 
 @dataclass
@@ -76,6 +87,9 @@ class Gate:
     installed: dict = field(default_factory=dict)
     # A laptop install burst through the registry proxy (bursts.py): {"team", "laptop", "members", "frozen", "blocked"}.
     burst: dict = field(default_factory=dict)
+    # Which door asked for an install (engine.install_source) and the laptop label it sent. "" when not recorded.
+    source: str = ""
+    laptop: str = ""
 
 
 @dataclass
@@ -124,6 +138,8 @@ class Store:
         self.file_fingerprints: dict[str, dict] = {}
         # Approvals ledger rows (ledger.py), keyed by ledger.key.
         self.approvals: dict[str, dict] = {}
+        # Team laptops for the Laptops panel, keyed "team|laptop" (note_laptop).
+        self.laptops: dict[str, dict] = {}
         self.console_subs: dict[str, list] = defaultdict(list)
         self.voice_subs: dict[str, list] = defaultdict(list)
         self.chain_needs_look = False
@@ -146,6 +162,7 @@ class Store:
             self.one_shots = {}
             self.file_fingerprints = {}
             self.approvals = {}
+            self.laptops = {}
             self.console_subs = defaultdict(list)
             self.voice_subs = defaultdict(list)
             self.chain_needs_look = False
@@ -340,6 +357,41 @@ class Store:
                 if (row.get("team"), row.get("ecosystem"), row.get("name"), row.get("version")) == want
             ]
 
+    def note_laptop(self, team: str, laptop: str, *, guard: str | None = None, decision: dict | None = None, create: bool = False) -> None:
+        """Mark a laptop seen. Only a signed heartbeat or a valid registry token may create its row (create=True)."""
+        from datetime import datetime, timezone
+
+        laptop = clean_laptop(laptop)
+        if not laptop:
+            return
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        key = f"{team}|{laptop}"
+        with self._lock:
+            row = self.laptops.get(key)
+            if row is None:
+                if not create:
+                    return
+                if len(self.laptops) >= LAPTOPS_MAX:
+                    # shortcut: the oldest row leaves memory but its Firestore copy stays; load_state trims to the cap again.
+                    del self.laptops[min(self.laptops, key=lambda k: self.laptops[k]["last_seen"])]
+                row = self.laptops[key] = {"team": team, "laptop": laptop, "guard": "off", "last_seen": now, "last_decision": {}}
+            if guard in GUARD_STATES:
+                row["guard"] = guard
+            if decision:
+                row["last_decision"] = {k: str(decision.get(k) or "") for k in ("package", "decision", "gate_id")} | {"at": now}
+            row["last_seen"] = now
+            self._persist_key("laptop", key)
+
+    def laptops_for(self, teams: set[str] | None) -> list[dict]:
+        """None is the owner: every row outside a trial. A set of trial teams sees only those teams' rows."""
+        with self._lock:
+            rows = [
+                copy.deepcopy(row)
+                for row in self.laptops.values()
+                if (not str(row.get("team") or "").startswith("trial-") if teams is None else row.get("team") in teams)
+            ]
+        return sorted(rows, key=lambda row: row.get("last_seen") or "", reverse=True)
+
     def add_replay(self, replay: dict) -> None:
         with self._lock:
             self.replays.append(replay)
@@ -473,6 +525,7 @@ class Store:
                 "one_shot": self.one_shots,
                 "fingerprint": self.file_fingerprints,
                 "approval": self.approvals,
+                "laptop": self.laptops,
             }.get(kind)
             if table is None or key not in table:
                 return None
@@ -570,6 +623,9 @@ class Store:
             self.one_shots = table(saved["one_shots"])
             self.file_fingerprints = table(saved["fingerprints"])
             self.approvals = table(saved.get("approvals", []))
+            laptops = table(saved.get("laptops", []))
+            newest = sorted(laptops, key=lambda k: str(laptops[k].get("last_seen") or ""), reverse=True)[:LAPTOPS_MAX]
+            self.laptops = {k: laptops[k] for k in newest}
             # A saved chain that does not verify shows "Chain needs a look", as a broken local file does.
             self.chain_needs_look = not report["ok"]
         report.update({"gates": len(gates), "sessions": len(sessions), "backfill_from": len(saved_events)})
