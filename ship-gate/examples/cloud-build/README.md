@@ -45,7 +45,7 @@ with main's packer and check the digest, build and push the image, deploy a new 
 10 percent, then follow the gate (widen, freeze, roll back) and report canary health each round.
 `cloud-run-canary.sh` holds the deploy and follow logic, moved from that workflow.
 
-Status: untested on a real Cloud Build run.
+Status: first real run on Cloud Build, 12 Dec 2026 (build d0106678, project ship-gate): checkout, runner image, plan and pack, gate open and the sandbox passed; the gate held the release, nobody answered, and the build failed closed after the 180 s wait with nothing deployed. The deploy, canary and follow steps have not run on Cloud Build yet.
 <!-- REAL RUN STATUS (chai-shop-release.yaml): the maintainer updates the line above after the first real run. -->
 
 ```bash
