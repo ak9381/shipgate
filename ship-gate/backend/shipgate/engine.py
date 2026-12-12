@@ -347,7 +347,11 @@ def _with_reason(gate: Gate, words: str) -> str:
     line = gate.hold_words
     if not line or gate.verdict_pending or gate.status not in _OPEN_STATUSES:
         return words
-    return f"{words} {line}" if line not in words else words
+    # A re-run replaces the earlier investigator line (always last, always our fixed opening) instead of adding one.
+    return _EARLIER_WORDS.sub("", words) + " " + line
+
+
+_EARLIER_WORDS = re.compile(r" (?:Gemini|fake-LLM) checked (?:OSV|the registry|install scripts|the file list)\b.*\Z", re.S)
 
 
 def _note_tools(gate: Gate, tools, tool_calls: list) -> None:

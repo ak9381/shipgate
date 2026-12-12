@@ -22,9 +22,9 @@ LINE_CHARS = 200
 SCRIPT_LINES = 20
 # Policy: held members of one install the tools read in one investigator run.
 MAX_PACKAGES = 5
-# Only these shapes of tool facts reach the phone's words; anything else is left out.
+# Only these shapes of tool facts reach the phone's words (fullmatch); anything else is left out. File names are
+# the package author's text, so they are never spoken.
 SAFE_ID = re.compile(r"^(GHSA|CVE|MAL|PYSEC)-[A-Za-z0-9-]+$")
-SAFE_PATH = re.compile(r"^[A-Za-z0-9._/-]{1,100}$")
 TOOL_WORDS = {"osv_lookup": "OSV", "registry_facts": "the registry", "install_scripts": "install scripts", "file_list_diff": "the file list"}
 
 DECLARATIONS = [
@@ -74,7 +74,7 @@ class ToolBox:
         if "age_hours" in f:
             bits.append(f"published {f['age_hours']} hours ago")
         if "hooks" in f:
-            runs = f" runs {f['script']}" if f.get("script") else ""
+            runs = ", runs a script file at install" if f.get("script") else ""
             bits.append(f"install scripts: {', '.join(f['hooks'])}{runs}" if f["hooks"] else "no install scripts")
         if "added" in f:
             bits.append(f"{f['added']} files added, {f['removed']} removed")
@@ -140,7 +140,7 @@ class ToolBox:
             from shipgate.advisories import osv_query
 
             rows = osv_query(self.ecosystem, self.name, self.version)
-            self.facts["osv_ids"] = [str(r.get("id")) for r in rows if SAFE_ID.match(str(r.get("id") or ""))]
+            self.facts["osv_ids"] = [str(r.get("id")) for r in rows if SAFE_ID.fullmatch(str(r.get("id") or ""))]
             if not rows:
                 return [f"OSV lists no advisories for {self.name}@{self.version}"]
             return [
@@ -190,8 +190,7 @@ class ToolBox:
             if problem:
                 return lines + [f"tarball could not be read safely: {problem}"]
             path = next((f for f in files if f in texts), "")
-            if SAFE_PATH.match(path) and ".." not in path:
-                self.facts["script"] = path
+            self.facts["script"] = bool(path)
             if not path:
                 return lines + [f"{files[0]} is not in the tarball"]
             return lines + [f"{path}, first {SCRIPT_LINES} lines:", *texts[path].splitlines()[:SCRIPT_LINES]]
