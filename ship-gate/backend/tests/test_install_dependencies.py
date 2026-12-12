@@ -133,6 +133,7 @@ def test_dependency_check_fails_closed():
 
 def test_dependency_ages_read_at_most_fifty(monkeypatch):
     monkeypatch.setenv("SHIPGATE_REGISTRY", "live")
+    monkeypatch.setattr(advisories.httpx, "post", _OSVBatch())  # no real OSV: a CI timeout turned hold into block
     calls: list[str] = []
 
     def fetch(url, max_bytes):
@@ -172,6 +173,7 @@ def test_dependencies_field_of_the_wrong_type_blocks():
 
 def test_over_cap_packument_holds_as_not_read(monkeypatch):
     monkeypatch.setenv("SHIPGATE_REGISTRY", "live")
+    monkeypatch.setattr(advisories.httpx, "post", _OSVBatch())  # no real OSV: a CI timeout turned hold into block
     caps: list[int] = []
 
     def fetch(url, max_bytes):
