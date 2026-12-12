@@ -91,6 +91,8 @@ class Gate:
     # Fixed words about the investigation, built only from tool facts (install_tools.hold_words). Spoken and given
     # to Live. Never model text.
     hold_words: str = ""
+    # A release dependency approved on a laptop (ci_deps.ledger_line): fixed words and a handle, never the reason.
+    ledger_line: str = ""
     # A laptop install the person allowed, after npm ran: {"package", "lockfile_sha256", "packages": [[name, version]],
     # "snapshot": {file: sha256}, "known": [advisory ids at install time]}. Empty until the CLI reports it.
     installed: dict = field(default_factory=dict)

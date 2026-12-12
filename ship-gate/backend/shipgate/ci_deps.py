@@ -35,6 +35,12 @@ class DependencyResult:
     sources: dict[str, str] = field(default_factory=dict)
     source: dict = field(default_factory=dict)
     fenced: list[dict] = field(default_factory=list)
+    # Team ledger: (name, version, file hash) of each registry dependency, the versions a check marks malicious
+    # (name, version, file hash, reason, who), and the ledger rows' untrusted text for the evidence fence.
+    pairs: list[tuple[str, str, str]] = field(default_factory=list)
+    malicious: list[tuple[str, str, str, str, str]] = field(default_factory=list)
+    ledger_line: str = ""
+    ledger_facts: list[dict] = field(default_factory=list)
 
     @property
     def label(self) -> str:
@@ -301,11 +307,12 @@ def _bounded_reader(read: LocalReader | None) -> LocalReader | None:
     return capped
 
 
-def check_artefact(package: dict, lock_text: str | None, read_local: LocalReader | None = None) -> DependencyResult:
+def check_artefact(package: dict, lock_text: str | None, read_local: LocalReader | None = None, team: str = "") -> DependencyResult:
     """Run the install checks on every dependency the artefact's package.json lists.
 
     A dependency from a file in the repo is never looked up on npm. It gets the local checks instead,
     on the vendored tarball's own bytes (read_local), and always holds for a person.
+    team "" is the shared CI team: a shared registry token's laptops use the same "" (registry_proxy.caller).
     """
     from shipgate import registry_live, services
     from shipgate.preinstall import evaluate_local
@@ -350,7 +357,55 @@ def check_artefact(package: dict, lock_text: str | None, read_local: LocalReader
         _add_checks(result, spec, report, label)
         if live and body and not body.get("registry_failed"):
             result.fenced.append(registry_live.fenced_facts(body))
+        _note_pair(result, name, version, lock_text, body, report)
+    _add_ledger(result, team)
     return result
+
+
+def _note_pair(result: DependencyResult, name: str, version: str, lock_text: str | None, body: dict, report: dict) -> None:
+    """The lockfile's file hash, kept only when the live registry names the same file. Else "" (no exact match)."""
+    try:
+        lock = json.loads(lock_text) if lock_text else {}
+    except json.JSONDecodeError:
+        lock = {}
+    integrity = str(_lock_entry(lock, name).get("integrity") or "")
+    served = str((body.get("lock_integrity") or {}).get(f"{name}@{version}") or "")
+    file_hash = integrity if integrity and integrity == served else ""
+    result.pairs.append((name, version, file_hash))
+    # preinstall marks a malicious hit explicitly; a failed lookup never carries the mark. Check 7 is a file hash.
+    hit = next((item for item in report["checks"] if item.get("malicious") is True and item["decision"] == "block"), None)
+    if hit is not None:
+        result.malicious.append((name, version, file_hash, str(hit.get("reason") or ""), "OSV" if hit.get("id") == "5" else "release check"))
+
+
+def _add_ledger(result: DependencyResult, team: str) -> None:
+    """The team ledger changes the words only. An approval adds an info line and never clears the route: the release
+    still makes its call. A blocked row adds a blocking finding. The person's reason goes only into the fence (and
+    the console row); finding summaries are spoken, so they never carry it."""
+    from shipgate import ledger
+
+    approved = []
+    for (name, version), words in ledger.release_words(team, "npm", result.pairs).items():
+        spec = f"{name}@{version}"
+        blocked = words["kind"] == "blocked"
+        result.findings.append(Finding("ledger-blocked" if blocked else "ledger-approved", "block" if blocked else "info",
+                                       f"{spec}: {words['spoken']}", "team ledger"))
+        result.sources["ledger-blocked" if blocked else "ledger-approved"] = LEDGER_SOURCE
+        result.checks.append({"id": "ledger", "name": "team ledger", "decision": "block" if blocked else "allow",
+                              "reason": words["line"], "package": spec, "source": LEDGER_SOURCE})
+        result.ledger_facts.append({"package": spec, "ledger": words["kind"], "reason_spoken_by_a_person": words["reason"]})
+        if not blocked:
+            approved.append(words)
+    if approved:
+        # The phone's line, from fixed words and validated handles only (never the reason).
+        first = approved[0]
+        if len(approved) == 1:
+            result.ledger_line = f"One dependency was approved on a laptop by {first['who']} on {first['day']}."
+        else:
+            result.ledger_line = f"{len(approved)} dependencies were approved on a laptop, the first by {first['who']} on {first['day']}."
+
+
+LEDGER_SOURCE = "team approvals ledger"
 
 
 PROCESS_NOTES = {"route", "saved reason", "undecided"}
