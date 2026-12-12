@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -44,6 +45,19 @@ function envWithoutShim(env) {
    never auth; the gate drops anything that is not a short plain label. */
 export function laptopLabel(hostname = os.hostname()) {
   return String(hostname || "").split(".")[0].replace(/[^A-Za-z0-9-]/g, "-").slice(0, 40);
+}
+
+// A team (or trial) key signs the body like the CLI does, so the gate is scoped to that team's phone.
+// No key: unsigned, as before (the gate then has no team).
+export function signedHeaders(raw, env = process.env) {
+  const headers = { "content-type": "application/json" };
+  const team = (env.SHIPGATE_TEAM_ID || "").trim();
+  const key = (env.SHIPGATE_TEAM_KEY || "").trim();
+  if (team && key) {
+    headers["x-shipgate-team"] = team;
+    headers["x-shipgate-signature"] = "sha256=" + crypto.createHmac("sha256", key).update(raw).digest("hex");
+  }
+  return headers;
 }
 
 export function configuredApi(home = os.homedir()) {
@@ -233,12 +247,13 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
     laptop: laptopLabel(),
     command: `${tool} ${argv.join(" ")}`.trim(),
   };
+  const raw = JSON.stringify(body);
   let response;
   try {
     response = await fetch(`${api}/api/v1/install/check`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      headers: signedHeaders(raw, env),
+      body: raw,
       signal: AbortSignal.timeout(4000),
     });
   } catch (error) {

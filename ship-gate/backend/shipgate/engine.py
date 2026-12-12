@@ -693,12 +693,17 @@ def laptop_decision(gate: Gate) -> str:
     return "blocked" if gate.status in ("blocked", "rejected") else "held"
 
 
-def _tag_install(gate_id: object, body: dict) -> None:
-    """Record the door and the laptop label on an install gate. The label only updates a laptop row that a signed
-    heartbeat or a registry token created: an unsigned install never creates one and never sets its guard state."""
+def _tag_install(gate_id: object, body: dict, team: str = "") -> None:
+    """Record the door, the signing team and the laptop label on an install gate. The team comes only from a
+    verified signature (main._install_team); it decides which trial phone answers and which trial lists the gate.
+    The label only updates a laptop row that a signed heartbeat or a registry token created: an unsigned install
+    never creates one and never sets its guard state."""
     gate = store.get_gate(str(gate_id or ""))
     if gate is None:
         return
+    if team:
+        gate.team = team
+        store.append_event(gate.id, "install.signed", {"team": team}, _now())
     gate.source = install_source(body.get("requested_by"))
     gate.laptop = clean_laptop(body.get("laptop"))
     store.persist_gate(gate.id)
@@ -707,7 +712,7 @@ def _tag_install(gate_id: object, body: dict) -> None:
         store.note_laptop(gate.team, gate.laptop, decision={"package": package, "decision": laptop_decision(gate), "gate_id": gate.id})
 
 
-def run_preinstall(body: dict) -> dict:
+def run_preinstall(body: dict, team: str = "") -> dict:
     from shipgate import registry_live
     from shipgate.preinstall import _check, evaluate
 
@@ -731,7 +736,7 @@ def run_preinstall(body: dict) -> dict:
             "live_lookup": True,
             "live_gemini": False,
         }
-        _tag_install(report["gate_id"], body)
+        _tag_install(report["gate_id"], body, team)
         return report
     started = time.perf_counter()
     report = evaluate(body)
@@ -808,7 +813,7 @@ def run_preinstall(body: dict) -> dict:
     report["status"] = gate.status
     for event in report.get("waivers") or []:
         store.append_event(gate.id, event["kind"], event, _now())
-    _tag_install(gate.id, body)
+    _tag_install(gate.id, body, team)
     _publish_gate(gate)
     return report
 
@@ -829,7 +834,7 @@ def _decode_tarball(body: dict) -> tuple[bytes, Finding | None]:
         return b"", Finding("resolution-failed", "block", "tarball encoding failed; fail closed")
 
 
-def check_install(body: dict) -> dict:
+def check_install(body: dict, team: str = "") -> dict:
     started = time.perf_counter()
     t0_server = time.time_ns()
     marks = {"t0": started, "t1": started}
@@ -850,7 +855,7 @@ def check_install(body: dict) -> dict:
             marks=marks,
         )
         gate.fail_closed = True
-        _tag_install(gate.id, body)
+        _tag_install(gate.id, body, team)
         return _install_body(gate)
     tarball, terror = _decode_tarball(body)
     dependencies = triage.extract_deps(body.get("dry_run"), body.get("dependencies"))
@@ -906,7 +911,7 @@ def check_install(body: dict) -> dict:
             store.remember_fingerprint(digest, gate.id, rule_id, path)
     for event in advisories.waiver_events(body, datetime.now(timezone.utc)):
         store.append_event(gate.id, event["kind"], event, _now())
-    _tag_install(gate.id, body)
+    _tag_install(gate.id, body, team)
     return _install_body(gate)
 
 

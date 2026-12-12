@@ -13,7 +13,7 @@ import os
 import re
 import time
 
-from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -371,9 +371,18 @@ def warm():
     return _llm.warm_now()
 
 
+async def _install_team(request: Request) -> str:
+    """Decision 10: an optional x-shipgate-team signs the raw body. Valid scopes the install gate to that team,
+    bad is 401, and no team header stays allowed with team "" (as before)."""
+    team = (request.headers.get("x-shipgate-team") or "").strip()
+    if not team:
+        return ""
+    return _require_hmac(await request.body(), request.headers.get("x-shipgate-signature"), None, team) or ""
+
+
 @app.post("/api/v1/preinstall")
-def preinstall(body: dict = Body(...)) -> dict:
-    return engine.run_preinstall(body)
+def preinstall(body: dict = Body(...), team: str = Depends(_install_team)) -> dict:
+    return engine.run_preinstall(body, team)
 
 
 SHA256_HEX = r"^[0-9a-f]{64}$"
@@ -435,7 +444,7 @@ async def install_recheck(gate_id: str, request: Request) -> dict:
 
 
 @app.post("/api/v1/install/check")
-def install_check(body: InstallIn) -> JSONResponse:
+def install_check(body: InstallIn, team: str = Depends(_install_team)) -> JSONResponse:
     from shipgate.preinstall import MAX_DEPENDENCIES
 
     if len(body.dependencies) > MAX_DEPENDENCIES:
@@ -450,7 +459,7 @@ def install_check(body: InstallIn) -> JSONResponse:
             },
         )
     try:
-        payload = engine.check_install(body.model_dump())
+        payload = engine.check_install(body.model_dump(), team)
     except Exception:
         log.exception("install check failed")
         return JSONResponse(
