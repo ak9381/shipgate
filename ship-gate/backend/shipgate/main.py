@@ -180,6 +180,9 @@ async def device_auth_guard(request: Request, call_next):
             return await call_next(request)
         if not result["ok"]:
             return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": result["reason"] + ". Gate stays held."})
+        if result.get("scope") and not result["principal"]:
+            # A trial phone on a demo gate (_paired) answers with no principal: audit it like the unpaired laptop.
+            request.state.unpaired_demo_sid = sid
         if widen and result.get("scope") and getattr(store.get_session(sid), "gate_id", None) != parts[3]:
             # The scope was checked on the session's gate; a trial phone may not widen a different one.
             return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": "this phone is paired for a trial repo only. Gate stays held."})
@@ -1174,6 +1177,8 @@ async def live_phone(websocket: WebSocket, session_id: str) -> None:
     await websocket.accept(subprotocol=offered_subprotocol(websocket.headers))
     paired = _paired(session_id, websocket.headers, websocket.query_params)
     unpaired_demo = not paired["ok"] and _unpaired_demo(session_id, [], True)
+    # A trial phone on a demo gate is let through with no principal (_paired): audit it like the unpaired laptop.
+    unpaired_demo = unpaired_demo or bool(paired["ok"] and paired.get("scope") and not paired["principal"])
     if not paired["ok"] and not unpaired_demo:
         await websocket.send_json({"type": "error", "code": "unpaired", "text": paired["reason"] + ". Gate stays held."})
         await websocket.close()

@@ -453,3 +453,29 @@ def test_trial_token_hello_does_not_mark_the_owner_online(client, paired):
     response = client.post("/api/v1/setup/phone-hello", headers={"x-shipgate-device": _scoped(_other_team()[0])})
     assert response.json()["ok"] is False
     assert setup_checks.phone_status("ak9381")["state"] != "ok"
+
+
+def _demo_marks(client, gate_id: str) -> list[dict]:
+    events = client.get(f"/api/v1/gates/{gate_id}").json()["audit_events"]
+    return [e["payload"] for e in events if e["kind"] == "voice.unpaired_demo"]
+
+
+def test_scoped_token_demo_answer_is_audited_as_unpaired(client, paired):
+    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    response = _answer(client, opened["gate"]["session_id"], _scoped(_other_team()[0]))
+    assert response.status_code == 200, response.text
+    marks = _demo_marks(client, opened["gate_id"])
+    assert marks and marks[-1]["route"] == "utterance" and marks[-1]["principal"] == ""
+
+
+def test_scoped_token_demo_live_socket_is_audited_as_unpaired(client, paired, monkeypatch):
+    from shipgate import live_relay
+
+    live_relay.reset_live_state()
+    monkeypatch.delenv("SHIPGATE_LIVE", raising=False)
+    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    token = _scoped(_other_team()[0])
+    with client.websocket_connect(f"/ws/live/{opened['gate']['session_id']}", subprotocols=["shipgate", "sgt." + token]) as ws:
+        assert ws.receive_json()["type"] == "relay_off"
+    marks = _demo_marks(client, opened["gate_id"])
+    assert marks and marks[-1]["route"] == "live" and marks[-1]["principal"] == ""

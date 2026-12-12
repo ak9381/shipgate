@@ -1075,7 +1075,8 @@ def _attach_change_checks(gate: Gate, changed: dict) -> None:
 def _note_run_url(gate: Gate, body: dict) -> None:
     """Keep the CI run link the route already validated, and the team whose key signed the webhook.
 
-    Both are labels, never evidence: they decide nothing.
+    The run link is a label. The team is not: it is set only from the verified x-shipgate-team header, and it
+    decides which trial phone may answer this gate (main._paired) and which trial key may act on it.
     """
     url = str(body.get("run_url") or "")
     team = str(body.get("team") or "")
