@@ -27,6 +27,22 @@ Risky releases often ship on a click, with no reason given and no proof that the
 
 Commands that differ are given twice, labelled **bash** (macOS, Linux) and **PowerShell** (Windows). Paths with `/` work in both.
 
+**Fastest way: the `shipgate` command on your laptop.** Any Ship Gate server hands out a one-line installer: the public site, or your own from step 2 at `http://127.0.0.1:8741`. It needs Python 3.10 or newer. It checks every file against the server's SHA-256 manifest, writes only to `~/.shipgate`, and asks before it adds itself to your PATH. `connect` uses your own `gh`, signed in.
+
+bash:
+```bash
+curl -fsSL https://ship-gate-387831123481.us-central1.run.app/install.sh | sh
+# then, in a new terminal, so the shipgate command is on your PATH:
+shipgate connect https://github.com/OWNER/REPO --dry-run     # prints every change, makes none
+```
+PowerShell:
+```powershell
+irm https://ship-gate-387831123481.us-central1.run.app/install.ps1 | iex
+# then, in a new terminal, so the shipgate command is on your PATH:
+shipgate connect https://github.com/OWNER/REPO --dry-run
+```
+Without `--dry-run` it opens a pull request with the workflow and, unless a rule already covers it, a CODEOWNERS line, and sets the Actions variable and secret (the key goes to `gh` on stdin, never on the command line). `shipgate guard on` makes npm and npx ask the gate first; `shipgate uninstall` removes it all. The CI check runs the installer on all three systems against a local server.
+
 **1. Install.** Get uv first if you do not have it.
 
 bash:
@@ -159,7 +175,7 @@ Open `http://127.0.0.1:8742` for the console (it proxies `/api` to 8741) and `ht
 | `POST /api/v1/ci/webhook` | The signed CI call that opens a gate from a pipeline |
 | `GET /api/v1/latency/decisions`, `/api/v1/cost`, `/api/v1/economics`, `/api/v1/evidence/snapshot` | The judges' numbers, each with its n |
 
-There is no MCP server. Pipelines call the API through the GitHub Action or the `shipgate` CLI (`ship-gate/cli/shipgate.py`: release, install, status, warm, ping, connect).
+There is no MCP server. Pipelines call the API through the GitHub Action or the `shipgate` CLI (`ship-gate/cli/shipgate.py`: release, install, status, warm, ping, connect, setup, guard, uninstall).
 
 **7. Rerun the tests.**
 ```bash
@@ -271,7 +287,7 @@ Tested on Chai Shop, public runs of 4 to 6 Dec 2026. You need your own Ship Gate
    <td width="62%"><img src="docs/images/setup-pair-panel.jpg" alt="The Pair a phone panel: a one-use code for a test handle and a QR code for the phone page"></td>
    <td width="38%"><img src="docs/images/setup-phone-paired.jpg" alt="The phone page after pairing: Paired as the test handle"></td>
    </tr></table>
-2. **Connect the repo.** From a clone of this repo, with `gh` signed in: `python ship-gate/scripts/shipgate_connect.py --repo owner/name` (add `--dry-run` to check first). It opens a pull request that adds the workflow and sets the Actions variable `SHIPGATE_API_URL` and secret `SHIPGATE_CI_HMAC_SECRET`. Or add the step by hand:
+2. **Connect the repo.** With `gh` signed in: `shipgate connect https://github.com/owner/name` after the installer above, or `python ship-gate/scripts/shipgate_connect.py --repo owner/name` from a clone (add `--dry-run` to check first). It opens a pull request that adds the workflow and sets the Actions variable `SHIPGATE_API_URL` and secret `SHIPGATE_CI_HMAC_SECRET`. Or add the step by hand:
    ```yaml
    - uses: ak9381/shipgate/ship-gate/gate-action@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853
      with:

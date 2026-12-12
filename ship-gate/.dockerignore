@@ -1,9 +1,10 @@
-packages/install-guard/
+packages/install-guard/test/
 packages/mobile-expo/
 packages/web-console/dist/
 demo-service/
 docs/
-scripts/
+scripts/*
+!scripts/shipgate_connect.py
 **/node_modules/
 **/.venv/
 **/__pycache__/
