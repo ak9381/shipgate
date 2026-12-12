@@ -211,9 +211,10 @@ def note_blocked(team: str, laptop: str, name: str, version: str, reason: str, m
             return
 
 
-def approve(gate: Gate, speaker: str = "") -> None:
+def approve(gate: Gate, speaker: str = "") -> bool:
     """After a voiced allow the reviewer accepted: every member is approved in the team ledger. A spoken block
-    writes blocked rows. Anything else writes nothing. `speaker` is the principal who said allow or block."""
+    writes blocked rows. Anything else writes nothing. `speaker` is the principal who said allow or block.
+    False only when the ledger write is refused (the reviewed hash is not the allowed member set)."""
     from shipgate.engine import _now
 
     burst = gate.burst or {}
@@ -222,13 +223,13 @@ def approve(gate: Gate, speaker: str = "") -> None:
     if gate.status == "clear" and not (record.get("exact_hash") == gate.identity_sha256 == bound):
         # The reason was given for another member set than the one allowed: fail closed, nothing is served.
         store.append_event(gate.id, "burst.ledger_refused", {"reason": "the reviewed hash is not the allowed member set"}, _now())
-        return
+        return False
     if gate.status == "clear" and gate.decision == "allow" and (record.get("reviewer") or {}).get("verdict") == "pass":
         state, reason = "approved", str(record.get("why_needed") or "")[:200]
     elif gate.status == "blocked" and gate.decision == "block":
         state, reason = "blocked", "blocked on the phone"
     else:
-        return
+        return True
     who = str(record.get("approver_principal") or "") or "unpaired"
     team = str(burst.get("team") or "")
     gate.burst = {**burst, "frozen": True}
@@ -240,3 +241,4 @@ def approve(gate: Gate, speaker: str = "") -> None:
     _facts.pop(gate.id, None)
     store.note_laptop(team, str(burst.get("laptop") or ""), decision={"package": f"{len(burst.get('members') or [])} packages",
                       "decision": "allowed" if state == "approved" else "blocked", "gate_id": gate.id})
+    return True

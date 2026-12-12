@@ -2724,6 +2724,7 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
             "status": gate.status,
         }
     apply(gate)
+    refused = False
     if intent == "widen":
         decision["used"] = True
     if intent == "go":
@@ -2732,11 +2733,12 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
             # A shipped go clears an install burst like a spoken allow: approve writes the ledger rows the proxy serves.
             from shipgate import bursts
 
-            bursts.approve(gate, decision.get("speaker") or "")
+            refused = not bursts.approve(gate, decision.get("speaker") or "")
     moved = {"percent": int(gate.rollout.get("percent") or 0)} if gate.status in {"rolling_out", "paused"} else {}
     store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True, **moved}, _now())
     _publish_gate(gate)
-    return {"accepted": True, "status_code": 200, "status": gate.status, "rollout": gate.rollout, "artefact_sha256": recomputed}
+    return {"accepted": True, "status_code": 200, "status": gate.status, "rollout": gate.rollout, "artefact_sha256": recomputed,
+            **({"ledger_refused": True} if refused else {})}
 
 
 def _enter_rollout(gate: Gate) -> None:
