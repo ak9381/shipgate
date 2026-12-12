@@ -32,3 +32,19 @@ def _no_live_osv():
     advisories.set_osv_fetcher(lambda payload: {"vulns": []})
     yield
     advisories.set_osv_fetcher(None)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_osv():
+    """Tests never reach the real OSV API: a timeout there turned a hold into a block on CI (12 Dec 2026).
+    A test that needs OSV answers sets its own fake on advisories.httpx.post, which replaces this one.
+    No shared monkeypatch here, so fixture teardown order (the app's shutdown) stays as it was."""
+    from shipgate import advisories
+
+    def refuse(*_args, **_kwargs):
+        raise advisories.httpx.ConnectError("tests do not reach the real OSV API")
+
+    real = advisories.httpx.post
+    advisories.httpx.post = refuse
+    yield
+    advisories.httpx.post = real
