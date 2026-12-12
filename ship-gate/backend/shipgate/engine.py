@@ -201,6 +201,7 @@ def public_gate(gate: Gate) -> dict:
         "change_kind": getattr(gate, "change_kind", "") or "",
         "incident_class": getattr(gate, "incident_class", "") or "",
         "headline": getattr(gate, "headline", "") or "",
+        "ledger_line": getattr(gate, "ledger_line", "") or "",
         "fleet": _fleet_public(gate),
         "reviewer": _public_reviewer(store.get_session(gate.session_id) if gate.session_id else None),
         "live": dict(getattr(gate, "live", None) or {}),
@@ -1195,6 +1196,17 @@ def open_ci(body: dict) -> dict:
     return public_gate(gate)
 
 
+def _note_ledger(gate: Gate, deps) -> None:
+    """Release to laptop: a malicious dependency blocks that version on every laptop of the team. Then each
+    dependency's ledger row lists this release. A spoken block of the whole release is not copied to its packages."""
+    from shipgate import ledger
+
+    for name, version, file_hash, reason, who in deps.malicious:
+        ledger.block(gate.team, "npm", name, version, file_hash, gate_id=gate.id, who=who, reason=reason)
+    for name, version, file_hash in deps.pairs:
+        ledger.note_release(gate.team, "npm", name, version, file_hash, gate.id)
+
+
 class ArtefactRejected(Exception):
     pass
 
@@ -1283,7 +1295,8 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
     # Each dependency the artefact's package.json lists gets the same checks as 'install <name>@<version>'.
     from shipgate import ci_deps
 
-    deps = ci_deps.check_artefact(package, _tar_text(scanned.texts, "package-lock.json"), _vendored_reader(raw, scanned.texts, body))
+    team = str(body.get("team") or "")  # verified signer; "" is the shared CI team
+    deps = ci_deps.check_artefact(package, _tar_text(scanned.texts, "package-lock.json"), _vendored_reader(raw, scanned.texts, body), team)
     findings.extend(deps.findings)
     from shipgate.change_checks import ci_change_checks
 
@@ -1327,6 +1340,9 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
     if deps.fenced:
         # Registry text is untrusted. build_bundle puts meta inside the nonce fence.
         meta["registry"] = deps.fenced
+    if deps.ledger_facts:
+        # A person's spoken reason from the team ledger. Untrusted: inside the nonce fence only.
+        meta["ledger"] = deps.ledger_facts
     gate = _finish(
         kind="ci",
         repo=str(body.get("repo") or meta_body["package_name"]),
@@ -1352,6 +1368,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         from shipgate.change_kinds import incident_class
         from shipgate.services import _repoint_excerpts
 
+        gate.ledger_line = deps.ledger_line
         gate.checks = deps.checks
         gate.package_source = deps.source
         gate.change_kind = "dependency"
@@ -1369,6 +1386,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         if headline:
             gate.headline = headline
         _publish_gate(gate)
+    _note_ledger(gate, deps)
     _note_run_url(gate, body)
     if body.get("sandbox_expected"):
         sandbox_expect(gate, body.get("sandbox_timeout_s"))

@@ -1562,7 +1562,10 @@ function plainLine(g = state.gate) {
   const s = capFirst(shortenHashes(text || sandbox));
   const line = /[.!?]$/.test(s) ? s : `${s}.`;
   // The sandbox headline joins the caption when the reason does not already carry it.
-  return sandbox && text && !text.includes(sandbox) ? `${line} ${sandbox}` : line;
+  const held = sandbox && text && !text.includes(sandbox) ? `${line} ${sandbox}` : line;
+  // A release dependency approved on a laptop: the server's fixed words, after the hold reason. Context only.
+  const ledger = String((g && g.ledger_line) || "").trim();
+  return ledger ? `${held} ${ledger}` : held;
 }
 
 // A sandbox run is still going for this gate: the phone waits and says so. Nothing is asked yet.

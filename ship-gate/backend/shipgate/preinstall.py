@@ -233,6 +233,7 @@ def check_malicious_advisory(body: dict) -> dict:
         summary = f" {first['summary'].rstrip('.')}." if first.get("summary") else ""
         item = _osv_check("5", "malicious advisory", "block", f"OSV marks {name} as malicious ({first['id']}).{summary}{more} Blocked.", body)
         item["advisories"] = bad[:20]
+        item["malicious"] = True  # the ledger blocks this version for the team (ci_deps); a failed lookup never sets it
         return item
     live = os.environ.get("SHIPGATE_ADVISORY_MODE", "fixture").strip().lower() == "live"
     if live:
@@ -246,7 +247,7 @@ def check_malicious_advisory(body: dict) -> dict:
     ids = {str(item) for item in (body.get("advisory_ids") or [])}
     hit = sorted(ids & FIXTURE_MALICIOUS_IDS)
     if hit:
-        return _check("5", "malicious advisory", "block", "fixture list marks " + ", ".join(hit) + " as malicious")
+        return {**_check("5", "malicious advisory", "block", "fixture list marks " + ", ".join(hit) + " as malicious"), "malicious": True}
     records = [item for item in (body.get("advisory_records") or []) if isinstance(item, dict)]
     if records:
         from shipgate.advisories import mark_for
@@ -374,7 +375,7 @@ def check_known_file_hash(body: dict) -> dict:
     if not digest:
         return _check("7", "known file hash", "block", "file hash missing; fail closed")
     if digest in FIXTURE_MALICIOUS_SHA256:
-        return _check("7", "known file hash", "block", "file hash matches the fixture list of known-malicious package files")
+        return {**_check("7", "known file hash", "block", "file hash matches the fixture list of known-malicious package files"), "malicious": True}
     return _check("7", "known file hash", "allow", "file hash is not in the fixture list")
 
 

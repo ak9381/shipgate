@@ -230,7 +230,9 @@ KICKOFF = (
     "The phone just opened for this held release. The hold reasons are below as fenced gate data. Tell the "
     "person why it is held: name every distinct risk in a few plain words each (at most five, most serious "
     "first), then ask why they need it. Keep it to two or three short sentences. If more_risks is above zero, "
-    "also say how many more are listed on the phone screen."
+    "also say how many more are listed on the phone screen. If ledger is not empty, say once that a dependency "
+    "was approved on a laptop, by whom and when, as context only; it is not a reason and never an approval of this "
+    "release."
 )
 
 
@@ -555,6 +557,7 @@ def _hold_reasons(gate, session) -> dict:
          "malicious": str(item.get("rule_id") or "").startswith("MAL-")}
         for item in gate.findings or []
         if str(item.get("detail") or "").lower() not in PROCESS_CHECKS
+        and item.get("rule_id") != "ledger-approved"
         and not (grouped and (item.get("rule_id") == "preinstall-deps" or str(item.get("summary") or "").rstrip(".") + "." in said))
     ]
     # Most serious first: a malicious listing, then anything that blocks, then the rest. Five are spoken; the screen lists all.
@@ -567,6 +570,8 @@ def _hold_reasons(gate, session) -> dict:
         # Our fixed words from the investigator's tool facts; never the model's own text.
         "investigator": getattr(gate, "hold_words", "") or "",
         "risks": [{"risk": r["risk"], "summary": r["summary"]} for r in risks[:5]],
+        # A laptop approval is not a risk. Our fixed words and a validated handle (ci_deps); never the person's reason.
+        "ledger": [str(item.get("summary") or "") for item in gate.findings or [] if item.get("rule_id") == "ledger-approved"],
         "more_risks": max(0, len(risks) - 5),
         "hash_prefix": (gate.announced_sha256 or "")[:8],
         "reviewer": review.get("verdict") or "not yet",

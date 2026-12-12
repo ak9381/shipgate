@@ -111,6 +111,7 @@ function NodeCard({
       {lens ? null : (
         <>
           <span className="nd-line">{view.line}</span>
+          {view.note ? <span className="nd-fact">{view.note}</span> : null}
           {view.fact && place.size === "main" ? <span className="nd-fact mono">{view.fact}</span> : null}
           {view.active && view.rows?.length ? (
             <span className="nd-rows">
