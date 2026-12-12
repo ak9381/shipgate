@@ -199,10 +199,7 @@ def _decide(team: str, laptop: str, ecosystem: str, name: str, version: str, fil
         facts = version_facts(ecosystem, name, version, file_hash, packument)
         if isinstance(facts, Decision):
             if facts.ledger_block:
-                row_key = ledger.key(team, ecosystem, name, version, file_hash)
-                ledger.put(row_key, {"team": team, "ecosystem": ecosystem, "name": name, "version": version,
-                                     "file_hash": file_hash, "state": "blocked", "gate_id": "", "who": "OSV",
-                                     "reason": facts.reason, "at": _stamp(), "releases": []})
+                ledger.block(team, ecosystem, name, version, file_hash, gate_id="", who="OSV", reason=facts.reason)
             bursts.note_blocked(team, laptop, name, version, facts.reason, malicious=facts.ledger_block)
             return facts
         blocked = next((row for row in ledger.by_version(team, ecosystem, name, version) if row.get("state") == "blocked"), None)
