@@ -163,7 +163,7 @@ def _open(team: str, laptop: str, facts: Facts) -> Decision:
     body = {**DEV_INSTALL_CONTEXT, "phase": "merge", "package_name": label([member]), "version": "",
             "vuln_ids": [], "added_packages": [facts.body], "registry_live": True, "line": "install burst",
             "registry_source": facts.body.get("registry_source") or "", "registry_read_at": facts.body.get("registry_read_at") or ""}
-    opened = open_dev_install(body, artefact([member]))
+    opened = open_dev_install(body, artefact([member]), team)
     gate = store.get_gate(str(opened.get("gate_id") or ""))
     if gate is None:
         return Decision("block", "the install gate did not open; fail closed")

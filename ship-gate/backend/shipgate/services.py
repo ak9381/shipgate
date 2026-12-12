@@ -209,7 +209,7 @@ def begin_release(text: str) -> dict:
     return _release_from_body(str(body.get("service") or service), body)
 
 
-def begin_dev_install(name: str, version: str, dependencies: list | None = None) -> dict:
+def begin_dev_install(name: str, version: str, dependencies: list | None = None, team: str = "") -> dict:
     """`shipgate install <name>@<version>` with no package facts sent. The server reads them itself.
 
     Same lookup and checks as the spoken "install <name>@<version>" line (live npm registry, OSV.dev, the
@@ -224,15 +224,15 @@ def begin_dev_install(name: str, version: str, dependencies: list | None = None)
     if dependencies is not None:
         # What npm would add with it (the CLI's dry run). The dependency check reads OSV and publish times.
         body["dependencies"] = dependencies
-    return open_dev_install(body, identity_bytes(body))
+    return open_dev_install(body, identity_bytes(body), team)
 
 
-def open_dev_install(body: dict, artefact: bytes) -> dict:
+def open_dev_install(body: dict, artefact: bytes, team: str = "") -> dict:
     """The install gate for a body already read: one package, or a laptop's install burst (bursts.py)."""
     from shipgate.chain import sha256_hex
 
     body["image_digest"] = "sha256:" + sha256_hex(artefact)
-    return _release_from_body(DEV_INSTALL_SERVICE, body, gate_kind="preinstall", artefact=artefact)
+    return _release_from_body(DEV_INSTALL_SERVICE, body, gate_kind="preinstall", artefact=artefact, team=team)
 
 
 def _spec(body: dict) -> str:
@@ -241,7 +241,7 @@ def _spec(body: dict) -> str:
     return f"{name}@{version}" if version else str(name)
 
 
-def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", artefact: bytes | None = None) -> dict:
+def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", artefact: bytes | None = None, team: str = "") -> dict:
     """Checks and gate for a pipeline body (fixture or live registry). Shared by releases and installs."""
     from shipgate import change_kinds, registry_live
     from shipgate.preinstall import evaluate
@@ -299,6 +299,7 @@ def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", 
         change_kind=kind,
         fleet=body.get("fleet"),
         gate_kind=gate_kind,
+        team=team,
     )
 
 
@@ -407,6 +408,7 @@ def _open_gate(
     change_kind: str,
     fleet: dict | None = None,
     gate_kind: str = "release",
+    team: str = "",
 ) -> dict:
     """Shared tail: findings from checks, the voice gate, change kind and the fleet record."""
     from shipgate import change_kinds
@@ -428,6 +430,7 @@ def _open_gate(
         marks={"t0": 0.0, "t1": 0.0},
         codeowners="" if gate_kind == "preinstall" else "* @payments-reviewers @security-reviewers",
         signals={"headline": headline} if headline else None,
+        team=team,
     )
     gate.checks = report["checks"]
     gate.image_digest = digest

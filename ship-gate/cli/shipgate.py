@@ -968,7 +968,8 @@ def cmd_install(args) -> int:
         }
     )
     # The gate reads npm, OSV.dev and the tarball when no facts are sent, and may cold start: allow 120 s.
-    status, report = call("POST", f"{api}/api/v1/preinstall", json.dumps(body).encode(), timeout=120)
+    # Signed when a key is set, so a team (or trial) key scopes the gate to that team's phone.
+    status, report = signed_post(api, "/api/v1/preinstall", body, timeout=120)
     gate_id = report.get("gate_id") if status == 200 else ""
     if not gate_id:
         say(f"fail closed: the gate did not open (HTTP {status})")

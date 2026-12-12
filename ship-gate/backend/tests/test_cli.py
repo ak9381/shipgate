@@ -520,3 +520,22 @@ def test_install_same_tree_says_scripts_run_then_installs(cli, monkeypatch, caps
     assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 0
     assert len(seen) == 2 and ran == [["npm", "install", "left-pad@1.3.0"]]
     assert "Install scripts will now run." in capsys.readouterr().out
+
+
+def test_install_signs_the_preinstall_with_the_team_key(cli, monkeypatch):
+    """Decision 10: with SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY set, the gate scopes the install to that team."""
+    monkeypatch.setenv("SHIPGATE_TEAM_ID", "team-a")
+    monkeypatch.setenv("SHIPGATE_TEAM_KEY", SECRET + "\n")
+    fake = FakeGate([{"status": "rejected", "session": {"state": "closed"}}])
+    monkeypatch.setattr(cli, "call", fake)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 2
+    raw, headers = fake.posts[0]
+    assert headers["x-shipgate-team"] == "team-a"
+    assert headers["x-shipgate-signature"] == "sha256=" + hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
+
+
+def test_install_without_a_key_stays_unsigned(cli, monkeypatch):
+    fake = FakeGate([{"status": "rejected", "session": {"state": "closed"}}])
+    monkeypatch.setattr(cli, "call", fake)
+    assert cli.main(["install", "left-pad@1.3.0", "--wait", "5"]) == 2
+    assert "x-shipgate-signature" not in fake.posts[0][1]
