@@ -103,6 +103,41 @@ def test_ledger_refuses_a_held_state():
     assert ledger.get(k) is None
 
 
+def _row(**changes):
+    row = {"team": "acme", "ecosystem": "npm", "name": "left-pad", "version": "1.3.0", "file_hash": "sha512-a",
+           "state": "approved", "gate_id": "g1", "who": "akash", "reason": "needed", "at": "2026-12-12T00:00:00Z",
+           "releases": []}
+    return row | changes
+
+
+def test_ledger_refuses_an_approved_row_without_gate_who_or_hash():
+    from shipgate import ledger
+
+    store.reset()
+    for field in ("gate_id", "who", "file_hash"):
+        row = _row(**{field: ""})
+        with pytest.raises(ValueError):
+            ledger.put(ledger.key("acme", "npm", "left-pad", "1.3.0", row["file_hash"]), row)
+    assert store.approvals_for("acme", "npm", "left-pad", "1.3.0") == []
+
+
+def test_ledger_refuses_a_row_that_does_not_rebuild_its_key():
+    from shipgate import ledger
+
+    store.reset()
+    k = ledger.key("acme", "npm", "left-pad", "1.3.0", "sha512-a")
+    for field, value in (("team", "beta"), ("ecosystem", "pypi"), ("name", "right-pad"), ("version", "1.3.1"),
+                         ("file_hash", "sha512-b")):
+        with pytest.raises(ValueError):
+            ledger.put(k, _row(**{field: value}))
+    with pytest.raises(ValueError):
+        ledger.put(k, _row(state="blocked", team="beta"))
+    assert ledger.get(k) is None
+    ledger.put(k, _row())
+    assert ledger.get(k)["state"] == "approved"
+    store.reset()
+
+
 def test_ledger_by_version_lists_rows_for_that_team_only():
     from shipgate import ledger
 
@@ -131,7 +166,7 @@ def test_ledger_rows_persist_through_firestore(monkeypatch):
         store.load_state()
         k = ledger.key("acme", "npm", "left-pad", "1.3.0", "sha512-abc")
         ledger.put(k, {"team": "acme", "ecosystem": "npm", "name": "left-pad", "version": "1.3.0",
-                       "file_hash": "sha512-abc", "state": "approved", "gate_id": "g1", "releases": []})
+                       "file_hash": "sha512-abc", "state": "approved", "gate_id": "g1", "who": "akash", "releases": []})
         assert store.persist.flush(timeout=5.0)
         assert "test_approvals" in fake.data
         reloaded = Store()
