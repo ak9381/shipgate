@@ -380,3 +380,88 @@ def test_dist_cache_under_threads(live, monkeypatch):
     for t in threads:
         t.join()
     assert errors == []
+
+
+TGZ = "/registry/npm/demo-clean-{i}/-/demo-clean-{i}-1.0.0.tgz"
+
+
+def _held_gate(client, auth, i=0):
+    r = client.get(TGZ.format(i=i), headers=auth)
+    assert r.status_code == 403 and r.json()["error"] == HELD
+    return store.list_gates()[-1]
+
+
+def _say(client, gate, text, sha=None):
+    body = {"text": text, **({"artefact_sha256": sha} if sha else {})}
+    return client.post(f"/api/v1/voice/{gate.session_id}/utterance", json=body).json()
+
+
+def _go_and_ship(client, gate):
+    _say(client, gate, "go", gate.announced_sha256)
+    return client.post(f"/api/v1/gates/{gate.id}/tools/ship", headers={"X-Shipgate-Voice-Session": gate.session_id})
+
+
+def test_spoken_go_after_reviewer_pass_serves_the_retry(client, live, auth):
+    from tests.test_registry_live import NATURAL
+
+    registry_fakes.install(five[:2])
+    gate = _held_gate(client, auth)
+    assert _say(client, gate, NATURAL)["reviewer"]["verdict"] == "pass"
+    assert _go_and_ship(client, gate).status_code == 200
+    assert store.get_gate(gate.id).status == "clear"
+    r = client.get(TGZ.format(i=0), headers=auth)
+    assert r.status_code == 200 and r.content == five[0]["tarball"]
+    assert len(store.list_gates()) == 1  # served without a new call
+    # Another version was never voiced: still held.
+    assert client.get(TGZ.format(i=1), headers=auth).status_code == 403
+
+
+def test_no_go_keeps_the_retry_held(client, live, auth):
+    from tests.test_registry_live import NATURAL
+
+    registry_fakes.install(five[:1])
+    gate = _held_gate(client, auth)
+    assert _say(client, gate, NATURAL)["reviewer"]["verdict"] == "pass"
+    assert client.get(TGZ.format(i=0), headers=auth).status_code == 403
+
+
+def test_go_without_reviewer_pass_keeps_the_retry_held(client, live, auth):
+    registry_fakes.install(five[:1])
+    gate = _held_gate(client, auth)
+    assert _go_and_ship(client, gate).status_code != 200
+    assert client.get(TGZ.format(i=0), headers=auth).status_code == 403
+
+
+def test_shared_token_go_serves_the_shared_team_only(client, live, auth, monkeypatch):
+    from shipgate import ledger
+    from tests.test_registry_live import NATURAL
+
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", "ci-secret-for-the-runners")
+    shared = {"Authorization": f"Bearer {token_for('shared', 'dev-mac', 'ci-secret-for-the-runners')}"}
+    registry_fakes.install(five[:1])
+    gate = _held_gate(client, shared)
+    assert gate.team == ""
+    assert _say(client, gate, NATURAL)["reviewer"]["verdict"] == "pass"
+    assert _go_and_ship(client, gate).status_code == 200
+    r = client.get(TGZ.format(i=0), headers=shared)
+    assert r.status_code == 200 and r.content == five[0]["tarball"]
+    row = ledger.get(ledger.key("", "npm", "demo-clean-0", "1.0.0", five[0]["integrity"]))
+    assert row["state"] == "approved" and row["team"] == ""
+    # Another team's ledger has no row for it: still held.
+    assert client.get(TGZ.format(i=0), headers=auth).status_code == 403
+
+
+def test_go_whose_ledger_write_is_refused_says_so(client, live, auth):
+    from tests.test_registry_live import NATURAL
+
+    registry_fakes.install(five[:1])
+    gate = _held_gate(client, auth)
+    assert _say(client, gate, NATURAL)["reviewer"]["verdict"] == "pass"
+    _say(client, gate, "go", gate.announced_sha256)
+    live_gate = store.get_gate(gate.id)
+    # The member set no longer matches the hash the person bound: approve must refuse the ledger write.
+    live_gate.burst = {**live_gate.burst, "members": [{**live_gate.burst["members"][0], "version": "9.9.9"}]}
+    r = client.post(f"/api/v1/gates/{gate.id}/tools/ship", headers={"X-Shipgate-Voice-Session": gate.session_id})
+    assert r.json().get("ledger_refused") is True
+    assert any(e.get("kind") == "burst.ledger_refused" for e in store.events_for(gate.id))
+    assert client.get(TGZ.format(i=0), headers=auth).status_code == 403
