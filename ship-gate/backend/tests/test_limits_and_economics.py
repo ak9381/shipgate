@@ -139,6 +139,8 @@ def test_health_shows_limits_but_never_the_key(client, monkeypatch):
     assert caps["live_seconds_per_day"] == 1800
     assert caps["paid_text_calls_per_day"] == 8
     assert caps["paid_text_calls_today"] == 0, "paid calls are off by default, so none remain"
+    assert caps["paid_text_calls_remaining"] == 0 and caps["live_seconds_remaining"] == 0
+    assert caps["paid_text_calls_used"] == 0 and caps["live_seconds_used"] == 0
     assert body["last_real_gemini_text_call_at"] is None
 
 
@@ -166,7 +168,9 @@ def test_text_cap_hit_fails_closed_and_health_shows_zero(client, monkeypatch):
     monkeypatch.delenv("SHIPGATE_GCP_PROJECT", raising=False)
     monkeypatch.setenv("SHIPGATE_MAX_CALLS", "1")
     llm.reserve_call()
-    assert client.get("/api/v1/health").json()["caps_remaining"]["paid_text_calls_today"] == 0
+    caps = client.get("/api/v1/health").json()["caps_remaining"]
+    assert caps["paid_text_calls_today"] == caps["paid_text_calls_remaining"] == 0
+    assert caps["paid_text_calls_used"] == 1
     opened = _talk(client).json()
     gate = client.get(f"/api/v1/gates/{opened['gate_id']}").json()
     assert gate["decision"] != "allow"
@@ -183,7 +187,9 @@ def test_live_daily_seconds_cap_refuses_and_phone_gets_the_cap_code(client, monk
     monkeypatch.setattr(live_relay, "_client_factory", lambda: FakeClient(FakeSession([])))
     opened = _talk(client).json()
     assert live_relay.reserve_seconds() == 60
-    assert client.get("/api/v1/health").json()["caps_remaining"]["live_seconds_today"] == 0
+    caps = client.get("/api/v1/health").json()["caps_remaining"]
+    assert caps["live_seconds_today"] == caps["live_seconds_remaining"] == 0
+    assert caps["live_seconds_used"] == 60
     with client.websocket_connect(f"/ws/live/{opened['session_id']}") as ws:
         refused = ws.receive_json()
     assert refused["type"] == "error" and refused["code"] == "cap"

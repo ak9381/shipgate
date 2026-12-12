@@ -3401,6 +3401,8 @@ function alertLive(g, sess) {
 // A stop, pause or rollout alert is newer news than an older held gate, so it goes first.
 const urgent = (g) => (g.session && (g.session.state === "asking_why" || alertLive(g)) ? 1 : 0);
 const SETTLED_STATUS = new Set(["rejected", "rolling_out", "clear", "installed", "blocked", "rolled_back", "stopped", "paused"]);
+// An open gate older than this only rings if urgent. A gate stuck open on 12 Dec 2026 kept taking the idle phone.
+const STALE_GATE_MS = 30 * 60 * 1000;
 
 // Held because the person said hold, not because a check or the model held it. The engine keeps that session
 // open so a later go continues, but it must not ring again. A fresh gate held because the model failed has no
@@ -3429,6 +3431,7 @@ function pickGate(gates) {
   const open = gates.filter((g) => {
     if (!g.session_id || !g.session || g.session.state === "closed") return false;
     if (urgent(g)) return true;
+    if (!PINNED_GATE && Date.now() - Date.parse(g.created_at || "") > STALE_GATE_MS) return false;
     return g.session.state !== "bound" && !SETTLED_STATUS.has(g.status);
   });
   // A gate that rings beats one the person already put on hold.

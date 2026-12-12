@@ -86,6 +86,8 @@ class Gate:
     team: str = ""
     # True while the Gemini investigator runs after the gate opened (engine.verdict_in_background).
     verdict_pending: bool = False
+    # Wall-clock time (time.time()) the pending verdict was asked. Persisted, so any instance can see a lost one.
+    verdict_pending_at: float = 0.0
     # The investigator tools run for this verdict (install_tools.TOOL_NAMES), in the order they ran.
     tool_calls: list = field(default_factory=list)
     # Fixed words about the investigation, built only from tool facts (install_tools.hold_words). Spoken and given

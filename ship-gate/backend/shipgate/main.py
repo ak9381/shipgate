@@ -300,8 +300,13 @@ def healthz() -> dict:
         "live_sessions_started": live.sessions_started(),
         "last_real_gemini_text_call_at": llm_module.last_real_text_call_at(),
         "caps_remaining": {
-            "paid_text_calls_today": llm_module.calls_remaining_today() if paid_calls_allowed() else 0,
+            "paid_text_calls_remaining": llm_module.calls_remaining_today() if paid_calls_allowed() else 0,
+            "paid_text_calls_used": llm_module.max_calls() - llm_module.calls_remaining_today(),
             "paid_text_calls_per_day": llm_module.max_calls(),
+            "live_seconds_remaining": live.seconds_remaining_today() if live.live_enabled() else 0,
+            "live_seconds_used": round(live.max_seconds_day() - live.seconds_remaining_today(), 3),
+            # Deprecated aliases kept for old clients: both hold the REMAINING value, not the amount used today.
+            "paid_text_calls_today": llm_module.calls_remaining_today() if paid_calls_allowed() else 0,
             "live_seconds_today": live.seconds_remaining_today() if live.live_enabled() else 0,
             "live_seconds_per_day": live.max_seconds_day(),
             "live_seconds_per_session": live.max_seconds(),
@@ -812,6 +817,7 @@ def _laptop_viewer(request: Request) -> set[str] | None | bool:
 
 def _shown_gate(gate, viewer: set[str] | None | bool) -> dict:
     """public_gate plus the laptop label, only for the owner (non-trial gates) or the gate's own trial."""
+    engine.recover_lost_verdict(gate)  # every poll (phone, console, CI gate-wait) heals a verdict lost with its instance
     body = engine.public_gate(gate)
     if (viewer is None and not _is_trial(gate)) or (isinstance(viewer, set) and gate.team in viewer):
         body["laptop"] = getattr(gate, "laptop", "") or ""
