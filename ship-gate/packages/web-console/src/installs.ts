@@ -56,6 +56,25 @@ export function statusWord(gate: Gate): string {
   return "Awaiting the phone";
 }
 
+/* Which door asked: "laptop npm guard", "shipgate install" or "registry proxy" (engine.install_source). */
+export function sourceLabel(gate: Gate): string {
+  return gate.source || "source not recorded";
+}
+
+/* One row of the Laptops panel (GET /api/v1/laptops). The label is text only, never markup. */
+export type Laptop = {
+  team?: string;
+  laptop: string;
+  guard: string;
+  last_seen: string;
+  last_decision?: { package?: string; decision?: string; gate_id?: string; at?: string };
+};
+
+export function laptopLine(row: Laptop): string {
+  const last = row.last_decision?.decision ? `${row.last_decision.decision} ${row.last_decision.package ?? ""}`.trim() : "no install yet";
+  return `${row.laptop} · ${row.guard} · ${last}`;
+}
+
 export function packageLabel(gate: Gate): string {
   const name = gate.package || gate.repo || "unknown package";
   return gate.ref ? `${name}@${gate.ref}` : name;

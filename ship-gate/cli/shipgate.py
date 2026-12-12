@@ -11,7 +11,7 @@
   shipgate connect https://github.com/owner/name [--dry-run] [--trial] [--pair <handle>]
   shipgate setup --api-url <gate> [--path]   (saves the gate address in ~/.shipgate/config.json, never a key)
   shipgate guard on|off|status              (npm and npx ask the gate before an install)
-  shipgate registry on|off|status           (npm downloads every package through the gate)
+  shipgate registry on|off|status|token     (npm downloads every package through the gate)
   shipgate uninstall                        (removes ~/.shipgate and the PATH lines it added)
 
 Environment:
@@ -962,6 +962,7 @@ def cmd_install(args) -> int:
             "package_name": name,
             "version": version,
             "requested_by": "shipgate-cli",
+            "laptop": laptop_label(),
             "command": f"npm install {name}@{version}",
             "dependencies": dependencies,
         }
@@ -1348,10 +1349,12 @@ def cmd_guard(args) -> int:
             say(line)
         if not installed:
             say("guard files are not installed; run the installer from your gate")
+        send_heartbeat(_api(args)[0], "on" if on else "off")
         return OK
     if args.action == "status":
         npm = shutil.which("npm") or ""
         on = bool(npm) and _same_folder(Path(npm).parent, guard_bin)
+        send_heartbeat(_api(args)[0], "on" if on else "off")
         say(f"guard {'on' if on else 'off'}: npm is {npm or 'not found'}")
         say(f"PATH line {'present' if path_has(GUARD_LINE, guard_bin) else 'not set'} ({path_where()})")
         if not installed:
@@ -1372,6 +1375,7 @@ def cmd_guard(args) -> int:
         return ERROR
     if not IS_WINDOWS:
         say("guard on: in a new terminal, npm install and npx ask the gate first.")
+        send_heartbeat(_api(args)[0], "on")
         return OK
     for note in ps_profile_lines(True):
         say(note)
@@ -1380,6 +1384,7 @@ def cmd_guard(args) -> int:
         say(line)
     if on:
         say(windows_headline(_found, guard_bin))
+        send_heartbeat(_api(args)[0], "on")
         return OK
     say("fail closed: a new PowerShell window does not run the guard yet (see above). shipgate guard off undoes this.")
     return ERROR
@@ -1395,6 +1400,17 @@ LAPTOP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,39}")  # the server's registr
 def laptop_label() -> str:
     """The hostname's first label, other characters made '-', at most 40. Only a label, never auth."""
     return re.sub(r"[^A-Za-z0-9-]", "-", socket.gethostname().split(".")[0])[:40]
+
+
+def send_heartbeat(api: str, guard: str) -> None:
+    """Tell the gate this laptop's guard state for its Laptops panel. Best effort and silent: it never changes an
+    install. Registry mode wins: npm then downloads through the gate whatever the guard says."""
+    if not api or check_api(api):
+        return
+    try:
+        signed_post(api, "/api/v1/laptops/heartbeat", {"laptop": laptop_label(), "guard": "proxy" if registry_mode(api) else guard}, timeout=5)
+    except Exception:
+        pass
 
 
 def registry_token(team: str, key: str, laptop: str) -> str:
@@ -1448,6 +1464,7 @@ def cmd_registry(args) -> int:
         url = url or _npmrc_value("registry=")
         if api and url.rstrip("/") == f"{api}/registry/npm":
             say_line("ok", f"registry on: npm uses {api}/registry/npm/")
+            send_heartbeat(api, "proxy")
         elif not api and _npmrc_block(_profile_text(path)):
             ours = _npmrc_block(_profile_text(path)).split("\n")[1][len("registry=") :]
             say_line("warn", f"registry on: npm uses {ours}, but the gate address is not set (SHIPGATE_API_URL or shipgate setup)")
@@ -1466,12 +1483,18 @@ def cmd_registry(args) -> int:
         line_edit(path, block, False)
         say_line("ok", f"registry off: npm uses its own registry again ({path} is back as it was)")
         return OK
-    if problem:
-        say_line("FAIL", f"fail closed: {problem}")
-        return ERROR
     team, key = credentials()
     if not key:
         say_line("FAIL", "fail closed: set SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY, or SHIPGATE_CI_HMAC_SECRET")
+        return ERROR
+    if args.action == "token":
+        if sys.stdout.isatty():
+            say_line("FAIL", "not printed to a terminal. Pipe it into a secret store: shipgate registry token | gh secret set SHIPGATE_REGISTRY_TOKEN")
+            return ERROR
+        print(registry_token(team, key, "ci"))  # for a CI secret: npm on a runner sends it as laptop "ci"
+        return OK
+    if problem:
+        say_line("FAIL", f"fail closed: {problem}")
         return ERROR
     laptop = laptop_label()
     if "." in team or not LAPTOP_RE.fullmatch(laptop):
@@ -1494,6 +1517,7 @@ def cmd_registry(args) -> int:
     finally:
         os.umask(old)
     say_line("ok", f"registry on: npm uses {api}/registry/npm/ (laptop {laptop})")
+    send_heartbeat(api, "proxy")
     say_line("warn", "a project .npmrc or npm --registry skips the gate. shipgate registry off undoes this.")
     return OK
 
@@ -1648,8 +1672,8 @@ def build_parser() -> argparse.ArgumentParser:
     guard.add_argument("--yes", action="store_true", help="do not ask before changing your PATH")
     guard.set_defaults(func=cmd_guard)
 
-    registry = sub.add_parser("registry", help="on, off or status: npm downloads every package through the gate")
-    registry.add_argument("action", choices=("on", "off", "status"))
+    registry = sub.add_parser("registry", help="on, off or status: npm downloads every package through the gate; token prints a CI runner token")
+    registry.add_argument("action", choices=("on", "off", "status", "token"))
     registry.add_argument("--yes", action="store_true", help="do not ask before changing ~/.npmrc")
     registry.set_defaults(func=cmd_registry)
 

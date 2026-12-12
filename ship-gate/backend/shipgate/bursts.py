@@ -88,12 +88,20 @@ def _bursts(team: str) -> list[Gate]:
     return [g for g in store.list_gates() if g.kind == "preinstall" and g.burst and g.burst.get("team") == team]
 
 
-def _merge(laptop: str, members: list[Facts], blocked: list[dict]) -> tuple[dict, str]:
+def label(members: list[dict]) -> str:
+    """The burst gate's package text: "npm install of a@1, b@2, c@3 +N more". Names were checked by the registry spec
+    parser and are already spoken in the prompt. Never the laptop name: anonymous lists show this text."""
+    specs = [f"{m['name']}@{m['version']}" for m in members]
+    more = f" +{len(specs) - 3} more" if len(specs) > 3 else ""
+    return f"npm install of {', '.join(specs[:3])}{more}"
+
+
+def _merge(members: list[Facts], blocked: list[dict]) -> tuple[dict, str]:
     from shipgate import registry_live
     from shipgate.preinstall import evaluate
     from shipgate.services import DEV_INSTALL_CONTEXT
 
-    report = evaluate({**DEV_INSTALL_CONTEXT, "phase": "merge", "package_name": f"npm install on {laptop}", "version": "",
+    report = evaluate({**DEV_INSTALL_CONTEXT, "phase": "merge", "package_name": label([_member(f) for f in members]), "version": "",
                        "vuln_ids": [], "added_packages": [f.body for f in members]}, registry_live.now())
     why = " ".join(dict.fromkeys(str(c.get("why") or c.get("reason") or "") for c in report["checks"] if c["decision"] != "allow"))
     held = [f"{f.name}@{f.version}" for f in members if f.report.get("decision") != "allow"]
@@ -130,16 +138,18 @@ def _refresh(gate: Gate, members: list[Facts], blocked: list[dict]) -> bool:
     with engine.gate_lock(gate.id):
         if frozen(gate):
             return False
-        report, words = _merge(gate.burst["laptop"], members, blocked)
+        report, words = _merge(members, blocked)
         if len(members) == len(gate.burst.get("members") or []):
             # Only the blocked list changed: new words, same members, evidence and verdict.
             gate.burst = {**gate.burst, "blocked": blocked}
             _say_words(gate, words)
             return True
-        before = dict(gate.burst)
+        before = dict(gate.burst), gate.package, dict(gate.package_source or {})
         gate.burst = {**gate.burst, "members": [_member(f) for f in members], "blocked": blocked}
+        gate.package = label(gate.burst["members"])
+        gate.package_source = {**before[2], "package": gate.package}
         if not engine.refresh_burst(gate.id, report, artefact(gate.burst["members"]), words, _meta(members)):
-            gate.burst = before
+            gate.burst, gate.package, gate.package_source = before
             return False
         _facts[gate.id] = members
         return True
@@ -150,8 +160,8 @@ def _open(team: str, laptop: str, facts: Facts) -> Decision:
     from shipgate.services import DEV_INSTALL_CONTEXT, open_dev_install
 
     member = _member(facts)
-    body = {**DEV_INSTALL_CONTEXT, "phase": "merge", "package_name": f"npm install on {laptop}", "version": "",
-            "vuln_ids": [], "added_packages": [facts.body], "registry_live": True, "line": f"install burst on {laptop}",
+    body = {**DEV_INSTALL_CONTEXT, "phase": "merge", "package_name": label([member]), "version": "",
+            "vuln_ids": [], "added_packages": [facts.body], "registry_live": True, "line": "install burst",
             "registry_source": facts.body.get("registry_source") or "", "registry_read_at": facts.body.get("registry_read_at") or ""}
     opened = open_dev_install(body, artefact([member]))
     gate = store.get_gate(str(opened.get("gate_id") or ""))
@@ -159,9 +169,10 @@ def _open(team: str, laptop: str, facts: Facts) -> Decision:
         return Decision("block", "the install gate did not open; fail closed")
     with engine.gate_lock(gate.id):
         gate.team = team
+        gate.source, gate.laptop = engine.install_source("registry-proxy"), laptop
         gate.burst = {"team": team, "laptop": laptop, "members": [member], "frozen": False, "blocked": []}
         gate.identity_sha256 = identity([member])
-        _report, words = _merge(laptop, [facts], [])
+        _report, words = _merge([facts], [])
         _say_words(gate, words)  # the evidence and verdict from opening already cover this one member
         _facts[gate.id] = [facts]
     return Decision("held", HELD, gate.id)
@@ -222,3 +233,5 @@ def approve(gate: Gate, speaker: str = "") -> None:
         row = {"team": team, **m, "state": state, "gate_id": gate.id, "who": who, "allowed_by": speaker or "unpaired", "reason": reason, "at": _now(), "releases": []}
         ledger.put(ledger.key(team, m["ecosystem"], m["name"], m["version"], m["file_hash"]), row)
     _facts.pop(gate.id, None)
+    store.note_laptop(team, str(burst.get("laptop") or ""), decision={"package": f"{len(burst.get('members') or [])} packages",
+                      "decision": "allowed" if state == "approved" else "blocked", "gate_id": gate.id})

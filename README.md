@@ -43,6 +43,8 @@ shipgate connect https://github.com/OWNER/REPO --dry-run
 ```
 Without `--dry-run` it opens a pull request with the workflow and, unless a rule already covers it, a CODEOWNERS line, and sets the Actions variable and secret (the key goes to `gh` on stdin, never on the command line). `shipgate guard on` makes npm and npx ask the gate first; `shipgate uninstall` removes it all. The CI check runs the installer on all three systems against a local server.
 
+**Point npm at the gate.** On a laptop, `shipgate registry on` writes two lines to `~/.npmrc` (the gate as npm's registry, and a token for this laptop), so every npm download goes through the gate; `shipgate registry off` puts the file back. A CI runner sets the same two settings in its workflow, and a company can push them through device management. A project `.npmrc` or `npm --registry` skips the gate. Details: [SETUP.md](SETUP.md#point-npm-at-the-gate).
+
 **1. Install.** Get uv first if you do not have it.
 
 bash:

@@ -8,7 +8,7 @@ import pytest
 
 from shipgate import limits, registry_proxy
 from shipgate.registry_live import RegistryError
-from shipgate.registry_proxy import HELD, parse_npm_path, stream_verified, token_for
+from shipgate.registry_proxy import HELD, fetch_verified, parse_npm_path, token_for
 from shipgate.store import store
 from tests import registry_fakes
 from tests.registry_fakes import live  # noqa: F401 (fixture)
@@ -100,31 +100,34 @@ def test_busy_is_503_and_never_serves(client, live, auth, monkeypatch):
     assert log.streamed == []
 
 
-def test_tampered_tarball_via_the_route_is_not_served_whole(client, live, auth):
-    registry_fakes.install([tamper])
+def test_tampered_tarball_is_502_with_no_body_bytes(client, live, auth):
+    # Verify then send: npm on Windows left a cut tampered stream half extracted (ENOTEMPTY), so nothing goes out.
+    log = registry_fakes.install([tamper])
     registry_fakes.approve("acme", tamper)
-    try:
-        r = client.get("/registry/npm/demo-tamper/-/demo-tamper-1.0.0.tgz", headers=auth)
-        assert r.status_code != 200 or r.content != tamper["served_bytes"]
-    except RegistryError:
-        pass  # the test client re-raises the stream error; a real client sees a cut body
+    r = client.get("/registry/npm/demo-tamper/-/demo-tamper-1.0.0.tgz", headers=auth)
+    assert r.status_code == 502 and r.json() == {"error": "the file failed its check; fail closed"}
+    assert tamper["served_bytes"][:64] not in r.content
+    assert log.streamed == [tamper["version_doc"]["dist"]["tarball"]]
 
 
-def test_tampered_tarball_never_sends_its_last_chunk(live):
-    sent = _chunks(tamper["served_bytes"])
-    registry_proxy.set_streamer(lambda url, cap: iter(sent))
-    got: list[bytes] = []
+def test_good_tarball_has_content_length_equal_to_its_size(client, live, auth):
+    registry_fakes.install([clean])
+    registry_fakes.approve("acme", clean)
+    r = client.get("/registry/npm/demo-clean/-/demo-clean-1.0.0.tgz", headers=auth)
+    assert r.status_code == 200 and r.content == clean["tarball"]
+    assert r.headers["content-length"] == str(len(clean["tarball"]))
+    assert r.headers["content-type"] == "application/octet-stream"
+
+
+def test_tampered_file_returns_nothing(live):
+    registry_proxy.set_streamer(lambda url, cap: iter(_chunks(tamper["served_bytes"])))
     with pytest.raises(RegistryError):
-        for chunk in stream_verified(tamper["version_doc"]["dist"]["tarball"], tamper["integrity"], 10_000_000):
-            got.append(chunk)
-    assert b"".join(got) != tamper["served_bytes"]
-    assert len(got) == len(sent) - 1
+        fetch_verified(tamper["version_doc"]["dist"]["tarball"], tamper["integrity"], 10_000_000)
 
 
-def test_good_stream_sends_every_chunk(live):
-    sent = _chunks(clean["tarball"])
-    registry_proxy.set_streamer(lambda url, cap: iter(sent))
-    assert b"".join(stream_verified(clean["version_doc"]["dist"]["tarball"], clean["integrity"], 10_000_000)) == clean["tarball"]
+def test_good_file_is_returned_whole(live):
+    registry_proxy.set_streamer(lambda url, cap: iter(_chunks(clean["tarball"])))
+    assert bytes(fetch_verified(clean["version_doc"]["dist"]["tarball"], clean["integrity"], 10_000_000)) == clean["tarball"]
 
 
 def test_sha256_hex_expected_works(live):
@@ -132,17 +135,21 @@ def test_sha256_hex_expected_works(live):
 
     registry_proxy.set_streamer(lambda url, cap: iter(_chunks(clean["tarball"])))
     want = "sha256=" + hashlib.sha256(clean["tarball"]).hexdigest()
-    assert b"".join(stream_verified("https://files.pythonhosted.org/packages/x.tar.gz", want, 10_000_000)) == clean["tarball"]
+    assert bytes(fetch_verified("https://files.pythonhosted.org/packages/x.tar.gz", want, 10_000_000)) == clean["tarball"]
 
 
-def test_file_over_cap_is_cut(live):
-    sent = _chunks(clean["tarball"])
-    registry_proxy.set_streamer(lambda url, cap: iter(sent))
-    got: list[bytes] = []
+def test_file_over_cap_is_refused_while_reading(live):
+    read: list[int] = []
+
+    def counted(url, cap):
+        for chunk in _chunks(clean["tarball"]):
+            read.append(len(chunk))
+            yield chunk
+
+    registry_proxy.set_streamer(counted)
     with pytest.raises(RegistryError):
-        for chunk in stream_verified(clean["version_doc"]["dist"]["tarball"], clean["integrity"], 100):
-            got.append(chunk)
-    assert sum(map(len, got)) <= 100
+        fetch_verified(clean["version_doc"]["dist"]["tarball"], clean["integrity"], 100)
+    assert sum(read) <= 100 + 64  # it stopped at the first chunk past the cap
 
 
 def test_stream_refuses_a_host_outside_the_fixed_list():
@@ -151,7 +158,7 @@ def test_stream_refuses_a_host_outside_the_fixed_list():
     try:
         for url in ("https://evil.example/x.tgz", "https://registry.npmjs.org.evil.example/x.tgz", "http://registry.npmjs.org/x.tgz"):
             with pytest.raises(RegistryError):
-                list(stream_verified(url, clean["integrity"], 1000))
+                fetch_verified(url, clean["integrity"], 1000)
     finally:
         registry_proxy.set_streamer(None)
     assert called == []
@@ -159,7 +166,7 @@ def test_stream_refuses_a_host_outside_the_fixed_list():
 
 def test_default_streamer_is_refused_in_tests():
     with pytest.raises(RegistryError):
-        list(stream_verified(clean["version_doc"]["dist"]["tarball"], clean["integrity"], 1000))
+        fetch_verified(clean["version_doc"]["dist"]["tarball"], clean["integrity"], 1000)
 
 
 def test_parse_npm_path():

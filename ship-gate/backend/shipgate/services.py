@@ -235,6 +235,12 @@ def open_dev_install(body: dict, artefact: bytes) -> dict:
     return _release_from_body(DEV_INSTALL_SERVICE, body, gate_kind="preinstall", artefact=artefact)
 
 
+def _spec(body: dict) -> str:
+    """name@version, or the name alone when there is no version (an install burst names its members)."""
+    name, version = body.get("package_name"), body.get("version")
+    return f"{name}@{version}" if version else str(name)
+
+
 def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", artefact: bytes | None = None) -> dict:
     """Checks and gate for a pipeline body (fixture or live registry). Shared by releases and installs."""
     from shipgate import change_kinds, registry_live
@@ -259,12 +265,12 @@ def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", 
                 "label": label,
                 "chip": "live npm",
                 "read_at": str(body.get("registry_read_at") or ""),
-                "package": f"{body.get('package_name')}@{body.get('version')}",
+                "package": _spec(body),
                 "file_sha256": str(body.get("file_sha256") or ""),
                 "previous_version": str(body.get("previous_version") or ""),
             }
         else:
-            source = {"kind": "fixture", "label": FIXTURE_SOURCE, "chip": "fixture", "read_at": "", "package": f"{body.get('package_name')}@{body.get('version')}"}
+            source = {"kind": "fixture", "label": FIXTURE_SOURCE, "chip": "fixture", "read_at": "", "package": _spec(body)}
     for item in report["checks"]:
         live_check = live_registry and (item.get("id") in registry_live.LIVE_CHECK_IDS or item.get("id") == "registry")
         if str(item.get("source") or "").startswith("OSV"):

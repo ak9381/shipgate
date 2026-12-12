@@ -4,7 +4,7 @@
 import { clock, type Gate } from "./derive";
 import { Hash } from "./Receipt";
 import { CopyLine } from "./Setup";
-import { allFindings, findingGroups, packageLabel, spokenRisks, statusWord, timeline, TONE_WORD, toneOf, verdictLine, type Tone } from "./installs";
+import { allFindings, findingGroups, laptopLine, packageLabel, sourceLabel, spokenRisks, statusWord, timeline, TONE_WORD, toneOf, verdictLine, type Laptop, type Tone } from "./installs";
 
 function Chip({ tone, children }: { tone: Tone; children: string }) {
   return <span className={`sev sev-${tone}`}>{children}</span>;
@@ -19,6 +19,34 @@ function Empty() {
       <p className="ins-fine">
         Or put the install guard first on your PATH. Then a plain <span className="mono">npm install</span> asks the gate first and installs only on an allow.
       </p>
+    </section>
+  );
+}
+
+/* Each team laptop the viewer may see: the owner's, or only this trial's. Labels are text nodes only. */
+function Laptops({ rows }: { rows: Laptop[] }) {
+  return (
+    <section className="ins-laptops glass" aria-labelledby="ins-laptops-h">
+      <h2 id="ins-laptops-h">Laptops</h2>
+      {rows.length ? (
+        <ul>
+          {rows.map((row) => (
+            <li key={`${row.team ?? ""}|${row.laptop}`}>
+              <span className="mono">{laptopLine(row)}</span>
+              <span className="ins-fine">{`last seen ${clock(row.last_seen)}`}</span>
+              {row.last_decision?.gate_id ? (
+                <a className="link" href={`#/installs/${encodeURIComponent(row.last_decision.gate_id)}`}>
+                  See the install
+                </a>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="ins-fine">
+          No laptop has checked in yet. Run <span className="mono">shipgate guard status</span> or <span className="mono">shipgate registry on</span> on a laptop.
+        </p>
+      )}
     </section>
   );
 }
@@ -43,6 +71,8 @@ function Detail({ gate }: { gate: Gate }) {
           <Chip tone={tone}>{TONE_WORD[tone]}</Chip>
           <span>{statusWord(gate)}</span>
           <span className="mono">{gate.kind === "preinstall" ? "pre-install check" : "install check"}</span>
+          <span className="ins-src">{sourceLabel(gate)}</span>
+          {gate.laptop ? <span className="mono">{gate.laptop}</span> : null}
           <span className="mono">{clock(gate.created_at)}</span>
           <a className="link" href={`?gate=${encodeURIComponent(gate.id)}#/`}>
             See it on the Gate canvas
@@ -149,7 +179,7 @@ function Detail({ gate }: { gate: Gate }) {
   );
 }
 
-export function InstallsView({ gates, selected }: { gates: Gate[]; selected: string | null }) {
+export function InstallsView({ gates, selected, laptops }: { gates: Gate[]; selected: string | null; laptops: { laptops: Laptop[]; scoped: boolean } }) {
   const shown = gates.find((gate) => gate.id === selected) ?? null;
   return (
     <div className="ins">
@@ -159,6 +189,7 @@ export function InstallsView({ gates, selected }: { gates: Gate[]; selected: str
           Every package install the gate checked. A malicious dependency blocks the install and the phone is told why. Known advisories and new packages hold it until you answer on the phone.
         </p>
       </header>
+      {laptops.scoped ? <Laptops rows={laptops.laptops} /> : null}
       {gates.length ? (
         <div className="ins-cols">
           <nav className="ins-list glass" aria-label="Installs, newest first">
@@ -174,6 +205,13 @@ export function InstallsView({ gates, selected }: { gates: Gate[]; selected: str
                         <span>{statusWord(gate)}</span>
                         <span className="mono">{clock(gate.created_at)}</span>
                       </span>
+                      <span className="ins-row-meta">
+                        <span className="ins-src">{sourceLabel(gate)}</span>
+                        {gate.laptop ? <span className="mono">{gate.laptop}</span> : null}
+                      </span>
+                    </a>
+                    <a className="link ins-row-canvas" href={`?page=releases&gate=${encodeURIComponent(gate.id)}`}>
+                      Open on the Gate canvas
                     </a>
                   </li>
                 );

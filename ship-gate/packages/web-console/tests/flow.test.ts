@@ -60,6 +60,8 @@ test("package card names its source", () => {
   const v = installNodes(g({ source: "registry proxy", package: "demo-young", ref: "1.0.0" }));
   assert.equal(v.package.fact, "registry proxy");
   assert.equal(v.package.line, "demo-young@1.0.0");
+  assert.equal(installNodes(g({ source: "registry proxy", laptop: "dev-mac", package: "demo-young" })).package.fact, "registry proxy · dev-mac");
+  assert.equal(installNodes(g({ package: "demo-young" })).package.fact, "source not recorded");
 });
 
 test("untrusted check text stays plain text on the card", () => {
