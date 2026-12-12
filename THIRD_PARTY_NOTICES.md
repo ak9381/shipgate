@@ -45,6 +45,9 @@ subject to the following conditions:
 | Backend | FastAPI, Pydantic, PyYAML, pytest | MIT |
 | Backend | Uvicorn, websockets, HTTPX | BSD 3-Clause |
 | Backend, optional extras | google-genai, google-cloud-logging, google-cloud-firestore, google-adk | Apache 2.0 |
+| Backend, pulled in by google-adk (in the image) | opentelemetry-sdk, opentelemetry-semantic-conventions, python-multipart, watchdog | Apache 2.0 |
+| Backend, pulled in by google-adk (in the image) | aiosqlite, attrs, graphviz (the Python wrapper only), jsonschema, jsonschema-specifications, referencing, rpds-py | MIT |
+| Backend, pulled in by google-adk (in the image) | Authlib, joserfc, python-dotenv | BSD 3-Clause |
 | Console | React, React DOM | MIT |
 | Android shell | Expo and its modules (`expo-keep-awake`, `expo-linking`, `expo-status-bar`, `expo-splash-screen`, `expo-system-ui`), React Native, react-native-webview, react-native-safe-area-context | MIT |
 

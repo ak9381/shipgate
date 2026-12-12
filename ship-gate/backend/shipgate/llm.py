@@ -463,6 +463,18 @@ def investigate(evidence_text: str, draft: str) -> dict:
     raise PaidCallsDisabled(f"unknown provider {mode}; fail closed")
 
 
+def adk_tool_step(toolbox):
+    """Gemini mode with google-adk importable: the ADK Agent and Runner that run the investigator's tool step.
+
+    None otherwise, and then the local tool loop runs. Fake mode returns before anything imports ADK.
+    """
+    if llm_mode() != "gemini":
+        return None
+    from shipgate.tools import adk_runner
+
+    return adk_runner(toolbox)
+
+
 def startup_banner() -> str:
     mode = llm_mode()
     if mode == "fake":
