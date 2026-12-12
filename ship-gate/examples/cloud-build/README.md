@@ -37,6 +37,28 @@ gcloud builds triggers create github --repo-owner=<owner> --repo-name=<repo> --b
   --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_SERVICE=<service>
 ```
 
+## The full Chai Shop release
+
+`chai-shop-release.yaml` is the Chai Shop GitHub release workflow as Cloud Build steps: checkout, sandbox plan
+and pack, open the gate (config shape check), sandbox, wait for the spoken go, npm ci with test and build, re-pack
+with main's packer and check the digest, build and push the image, deploy a new revision with no traffic and give it
+10 percent, then follow the gate (widen, freeze, roll back) and report canary health each round.
+`cloud-run-canary.sh` holds the deploy and follow logic, moved from that workflow.
+
+Status: untested on a real Cloud Build run.
+<!-- REAL RUN STATUS (chai-shop-release.yaml): the maintainer updates the line above after the first real run. -->
+
+```bash
+gcloud builds submit --no-source --config ship-gate/examples/cloud-build/chai-shop-release.yaml \
+  --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_RELEASE_REF=<branch or commit>,_SHIPGATE_REF=<shipgate commit>
+```
+
+It needs the same secret `shipgate-ci-key`, and the Cloud Build service account also needs `roles/run.developer` on
+the service, `roles/iam.serviceAccountUser` on its runtime account and `roles/artifactregistry.writer` on the image
+repository. The build timeout is 2 hours because a held gate waits for a person and the follow step watches for
+up to 40 minutes. Code from the released branch runs in its own container with no key and, per the Cloud Build
+docs, no access to the build's credentials.
+
 ## Limits
 
 - `gcloud builds submit` uploads the source without `.git`, so the CLI sends no commit and no CODEOWNERS.

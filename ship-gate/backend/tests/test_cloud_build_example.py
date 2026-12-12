@@ -52,3 +52,65 @@ def test_gate_runs_before_deploy_and_its_failure_stops_the_build():
     assert doc["substitutions"]["_SHIPGATE_API_URL"] == "", "the gate URL is a substitution, not baked in"
     assert "SHIPGATE_API_URL=${_SHIPGATE_API_URL}" in gate["env"]
     assert "SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}" in gate["env"]
+
+
+FULL = CONFIG.parent / "chai-shop-release.yaml"
+TRUSTED = {"gate-open", "sandbox", "gate-wait", "deploy-canary", "follow"}  # only Ship Gate's own code
+BRANCH_CODE = {"plan-and-pack", "install-test-build"}  # the released branch's code
+
+
+def full() -> dict:
+    return yaml.safe_load(FULL.read_text(encoding="utf-8"))
+
+
+def test_full_release_mirrors_every_stage_in_order():
+    ids = step_ids(full())
+    assert ids == ["checkout", "runner-image", "plan-and-pack", "gate-open", "sandbox", "gate-wait",
+                   "install-test-build", "repack-and-check", "image", "deploy-canary", "follow"]
+
+
+def test_full_release_key_only_in_ship_gate_steps():
+    doc = full()
+    secrets = doc["availableSecrets"]["secretManager"]
+    assert [s["env"] for s in secrets] == ["SHIPGATE_CI_HMAC_SECRET"]
+    assert secrets[0]["versionName"] == "projects/$PROJECT_ID/secrets/shipgate-ci-key/versions/latest"
+    for step in doc["steps"]:
+        has_key = step.get("secretEnv") == ["SHIPGATE_CI_HMAC_SECRET"]
+        assert has_key == (step["id"] in TRUSTED), step["id"]
+        for e in step.get("env", []):
+            assert not e.startswith("SHIPGATE_CI_HMAC_SECRET="), step["id"]
+    text = FULL.read_text(encoding="utf-8")
+    assert not re.search(r"[0-9a-fA-F]{32,}", text) and "set -x" not in text
+
+
+def test_full_release_branch_code_is_isolated():
+    doc = full()
+    for step in doc["steps"]:
+        if step["id"] in BRANCH_CODE:
+            script = step["args"][-1]
+            assert "docker run" in script and "--network" not in script, step["id"]
+            assert "-v /workspace:" not in script and "/workspace/shipgate" not in script, step["id"]
+            assert "/workspace/sg" not in script.split("docker run", 1)[1], step["id"]
+
+
+def test_full_release_fails_closed_and_waits_long_enough():
+    doc = full()
+    by_id = {s["id"]: s for s in doc["steps"]}
+    for step in doc["steps"]:
+        assert "allowFailure" not in step and "allowExitCodes" not in step and "waitFor" not in step
+    wait = by_id["gate-wait"]["args"][-1]
+    assert "set -euo pipefail" in wait and "--wait-gate" in wait and "test -s /workspace/sg/bound" in wait
+    assert "test -s /workspace/sg/bound" in by_id["install-test-build"]["args"][-1]
+    repack = by_id["repack-and-check"]["args"][-1]
+    assert "pack-artefact.main.js" in repack and "fail closed" in repack
+    assert "cloud-run-canary.sh deploy" in by_id["deploy-canary"]["args"][-1]
+    assert "cloud-run-canary.sh follow" in by_id["follow"]["args"][-1]
+    assert int(doc["timeout"].rstrip("s")) >= 3600
+    assert int(by_id["gate-wait"]["timeout"].rstrip("s")) > int(doc["substitutions"]["_WAIT_SECONDS"])
+
+
+def test_canary_script_keeps_the_fail_safe():
+    script = (CONFIG.parent / "cloud-run-canary.sh").read_text(encoding="utf-8")
+    for s in ("--no-traffic", '"${NEW}=10,${PREV}=90"', "fleet/report", "rollout/health", "/rollout",
+              "back_to_previous", "roll_back) want=0", 'unset SHIPGATE_CI_HMAC_SECRET'):
+        assert s in script, s

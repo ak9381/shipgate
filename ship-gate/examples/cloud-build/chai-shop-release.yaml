@@ -1,0 +1,306 @@
+# Chai Shop release with Ship Gate, on Google Cloud Build, to Cloud Run with a real canary.
+# UNTESTED on a real Cloud Build run so far.
+#
+# The same release as the Chai Shop GitHub workflow (.github/workflows/release.yml in
+# github.com/ak9381/chai-shop), step for step:
+#   release  plan the sandbox, pack the artefact, open the gate (config shape check), sandbox the new
+#            package, wait for a spoken go bound to the digest, then npm ci, test and build with the
+#            fake receiver watching for a leak.
+#   deploy   re-pack the gated commit with main's packer, check the bytes match the bound digest, build
+#            the image from those bytes, deploy a new revision with no traffic, check /version, give it
+#            10 percent, send a signed fleet report.
+#   follow   follow the gate's rollout (widen, freeze, roll back) with Cloud Run traffic, and send a
+#            signed health report each round so an error spike pages the phone. Silence rolls back.
+#
+# Steps run one after another. A step that exits non-zero fails the build and no later step runs, so
+# nothing deploys unless the gate bound a spoken go to this exact digest. Fail closed.
+#
+# Run it with no local source (the first step clones the repo, as actions/checkout does):
+#   gcloud builds submit --no-source --config ship-gate/examples/cloud-build/chai-shop-release.yaml \
+#     --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_RELEASE_REF=<branch or commit>
+#
+# Timeouts: a held gate waits for a person. The gate step waits up to _WAIT_SECONDS (900) and the
+# follow step up to _FOLLOW_MINUTES (20, capped at 40), so the build timeout is 2 hours.
+#
+# Secret: the Secret Manager secret shipgate-ci-key holds the signing key (the shared
+# SHIPGATE_CI_HMAC_SECRET, or your team's key with _SHIPGATE_TEAM_ID). Read only through
+# availableSecrets and secretEnv, only in the steps that run Ship Gate's own code. Never printed.
+#
+# IAM for the Cloud Build service account:
+#   roles/secretmanager.secretAccessor on the secret shipgate-ci-key (and nothing else in Secret Manager)
+#   roles/run.developer on the Cloud Run service, roles/iam.serviceAccountUser on its runtime account
+#   roles/artifactregistry.writer on the image repository
+#
+# Code from the released branch (the plan and pack tools, npm install scripts, the tests) never runs in
+# a step that holds the key or the build's Google credentials. It runs in its own container on Docker's
+# default network, which per the Cloud Build docs cannot reach the build's credentials, and it sees
+# only the app checkout and an output folder. Ship Gate's scripts, main's packer and the pristine
+# deploy checkout are never mounted into those containers.
+
+steps:
+  # 1. Check out. Ship Gate's scripts at _SHIPGATE_REF, the release ref of the app, and a second
+  #    pristine checkout of the same commit for the deploy steps. Keep main's packer aside.
+  - id: checkout
+    name: gcr.io/cloud-builders/git
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        mkdir -p /workspace/sg /workspace/out
+        git init -q /workspace/shipgate
+        git -C /workspace/shipgate fetch -q --depth 1 https://github.com/ak9381/shipgate "${_SHIPGATE_REF}"
+        git -C /workspace/shipgate checkout -q FETCH_HEAD
+        git clone -q "https://github.com/${_REPO}" /workspace/app
+        git -C /workspace/app checkout -q "${_RELEASE_REF}"
+        git -C /workspace/app rev-parse HEAD > /workspace/sg/commit
+        git clone -q /workspace/app /workspace/deploy
+        git -C /workspace/deploy checkout -q "$$(cat /workspace/sg/commit)"
+        git -C /workspace/deploy fetch -q https://github.com/${_REPO} +refs/heads/main:refs/remotes/origin/main
+        git -C /workspace/deploy show origin/main:tools/pack-artefact.js > /workspace/sg/pack-artefact.main.js
+        echo "release ${_RELEASE_REF} at $$(cat /workspace/sg/commit)"
+
+  # 2. A runner image for the branch's code: Node 22, with strace for the sandbox. No secrets in it.
+  - id: runner-image
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - printf 'FROM node:22-bookworm\nRUN apt-get update -qq && apt-get install -y -qq strace >/dev/null\n' | docker build -q -t sg-runner -
+
+  # 3. Work out what the sandbox should try, and pack the release artefact (branch code, isolated).
+  - id: plan-and-pack
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        docker run --rm -v /workspace/app:/workspace/app -v /workspace/out:/workspace/out -w /workspace/app \
+          -e GITHUB_OUTPUT=/workspace/out/plan.out sg-runner bash -c '
+            set -euo pipefail
+            git config --global --add safe.directory /workspace/app
+            node tools/sandbox-plan.js --base origin/main --out /workspace/out/base
+            node tools/pack-artefact.js release/chai-shop.tgz'
+        test -s /workspace/app/release/chai-shop.tgz
+
+  # 4. Ship Gate: prewarm, then open the gate through the signed webhook. It holds. The changed config
+  #    file goes with its last good version from main and is shape checked before anyone is asked.
+  - id: gate-open
+    name: python:3.12-bookworm
+    entrypoint: bash
+    dir: deploy
+    secretEnv: [SHIPGATE_CI_HMAC_SECRET]
+    env:
+      - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
+      - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
+      - GITHUB_OUTPUT=/workspace/sg/open.out
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        python3 -c 'import os, urllib.request as u; u.urlopen(u.Request(os.environ["SHIPGATE_API_URL"].rstrip("/") + "/api/v1/warm", method="POST"), timeout=60)' || true
+        packages="$$(sed -n 's/^packages=//p' /workspace/out/plan.out | tail -1)"
+        args=(--open-only --service "${_SERVICE}" --commit-sha "$$(cat /workspace/sg/commit)" --base-ref origin/main
+              --ref "${_RELEASE_REF}" --artefact /workspace/app/release/chai-shop.tgz --vendor-root .)
+        if [ -n "${_CONFIG_FILES}" ]; then args+=(--config-files "${_CONFIG_FILES}"); fi
+        if [ -n "$$packages" ]; then args+=(--sandbox); fi
+        python3 /workspace/shipgate/ship-gate/scripts/ci_release_gate.py "$${args[@]}"
+        sed -n 's/^gate_id=//p' /workspace/sg/open.out | tail -1 > /workspace/sg/gate_id
+        test -s /workspace/sg/gate_id
+
+  # 5. Sandbox the new or changed package. The sender holds the key (on stdin, never in argv or a
+  #    container's env) and posts events and the report. The sandbox container gets no secret; seccomp
+  #    is relaxed only so the sandbox can make its own network namespace (unshare -rn) and run strace.
+  - id: sandbox
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    secretEnv: [SHIPGATE_CI_HMAC_SECRET]
+    env:
+      - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
+      - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
+    args:
+      - -c
+      - |
+        set -uo pipefail
+        packages="$$(sed -n 's/^packages=//p' /workspace/out/plan.out | tail -1)"
+        project="$$(sed -n 's/^project_dir=//p' /workspace/out/plan.out | tail -1)"
+        if [ -z "$$packages" ]; then echo "no new or changed package: no sandbox run"; exit 0; fi
+        out=/workspace/out/sandbox
+        mkdir -p "$$out"
+        : > "$$out/events.jsonl"
+        printf '%s\n' "$$SHIPGATE_CI_HMAC_SECRET" | env -u SHIPGATE_CI_HMAC_SECRET docker run -i --rm \
+          -v /workspace/shipgate:/workspace/shipgate:ro -v /workspace/out:/workspace/out python:3.12-slim \
+          python3 /workspace/shipgate/ship-gate/sandbox/sender.py --key-stdin --api "$$SHIPGATE_API_URL" \
+          --gate-id "$$(cat /workspace/sg/gate_id)" --team "$$SHIPGATE_TEAM_ID" --events "$$out/events.jsonl" \
+          --report "$$out/sandbox_report.json" --max-seconds 1500 > /workspace/sg/sender.log 2>&1 &
+        sender=$$!
+        unset SHIPGATE_CI_HMAC_SECRET
+        add=()
+        for spec in $$packages; do add+=(--add "$$spec"); done
+        docker run --rm --security-opt seccomp=unconfined -v /workspace/shipgate:/workspace/shipgate:ro \
+          -v /workspace/app:/workspace/app -v /workspace/out:/workspace/out sg-runner \
+          python3 /workspace/shipgate/ship-gate/sandbox/sandbox.py --project "$$project" "$${add[@]}" \
+          --out "$$out" --events "$$out/events.jsonl" --run-id "sbx_${BUILD_ID}" || { echo "fail closed: the sandbox run failed"; kill "$$sender" 2>/dev/null; exit 1; }
+        for _ in $$(seq 1 120); do kill -0 "$$sender" 2>/dev/null || break; sleep 1; done
+        cat /workspace/sg/sender.log
+        if ! grep -q "report HTTP 200" /workspace/sg/sender.log; then
+          echo "fail closed: the gate did not accept the sandbox report"
+          exit 1
+        fi
+
+  # 6. Ship Gate: wait for the spoken go. Exit 0 only when the go is bound to this digest and the ship
+  #    call re-hashed the same bytes. Refused, held at the timeout or unreachable fails the build here.
+  - id: gate-wait
+    name: python:3.12-bookworm
+    entrypoint: bash
+    dir: deploy
+    timeout: 1500s # above _WAIT_SECONDS (default 900); a held gate waits for a person
+    secretEnv: [SHIPGATE_CI_HMAC_SECRET]
+    env:
+      - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
+      - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
+      - GITHUB_OUTPUT=/workspace/sg/wait.out
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        get() { sed -n "s/^$$1=//p" /workspace/sg/open.out | tail -1; }
+        args=(--wait-seconds "${_WAIT_SECONDS}" --wait-gate "$$(get gate_id)" --session "$$(get session_id)"
+              --digest "$$(get digest)" --service "${_SERVICE}" --commit-sha "$$(get commit_sha)"
+              --artefact /workspace/app/release/chai-shop.tgz)
+        if [ "${_TAMPER_TEST}" = "1" ]; then
+          echo "TEST: tamper test is on. One bit of the local artefact will change before the ship call."
+          args+=(--tamper-test-flip-bit)
+        fi
+        python3 /workspace/shipgate/ship-gate/scripts/ci_release_gate.py "$${args[@]}"
+        sed -n 's/^digest=//p' /workspace/sg/wait.out | tail -1 > /workspace/sg/bound
+        test -s /workspace/sg/bound
+
+  # 7. Only after the go: npm ci, test and build (branch code, isolated), with a dummy PAYMENT_SECRET and
+  #    a fake receiver on 127.0.0.1:8099. Anything reaching the receiver fails the build.
+  - id: install-test-build
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        test -s /workspace/sg/bound
+        docker run --rm -v /workspace/app:/workspace/app -v /workspace/out:/workspace/out -w /workspace/app \
+          -e PAYMENT_SECRET=sk_test_DUMMY_not_a_real_key sg-runner bash -c '
+            set -uo pipefail
+            log=/workspace/out/receiver.log
+            nohup node tools/fake-receiver.js "$$log" > /workspace/out/receiver.out 2>&1 &
+            for _ in $$(seq 1 20); do grep -q "fake receiver on" /workspace/out/receiver.out 2>/dev/null && break; sleep 0.5; done
+            cat /workspace/out/receiver.out
+            status=0
+            { npm ci --no-audit --no-fund && npm test && npm run build; } || status=$$?
+            if [ -s "$$log" ]; then echo "Something reached the fake receiver on 127.0.0.1:8099:"; cat "$$log"; exit 1; fi
+            echo "Nothing reached the fake receiver. The dummy PAYMENT_SECRET did not leave the build."
+            exit "$$status"'
+
+  # 8. Re-pack the gated commit from the pristine checkout with main's packer, and check the bytes are
+  #    the ones the go was bound to. A branch that changes the packer gets other bytes and fails here.
+  - id: repack-and-check
+    name: node:22-bookworm
+    entrypoint: bash
+    dir: deploy
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        bound="$$(cat /workspace/sg/bound)"
+        cp /workspace/sg/pack-artefact.main.js tools/pack-artefact.js
+        node tools/pack-artefact.js /workspace/sg/approved.tgz > /dev/null
+        now="$$(sha256sum /workspace/sg/approved.tgz | cut -d' ' -f1)"
+        if [ -z "$$bound" ] || [ "$$now" != "$${bound#sha256:}" ]; then
+          echo "fail closed: the artefact is not the one the go was bound to"
+          exit 1
+        fi
+        mkdir -p /workspace/sg/ctx
+        tar -xzf /workspace/sg/approved.tgz -C /workspace/sg/ctx
+        mkdir -p /workspace/sg/ctx/package/vendor
+        echo "$$now" > /workspace/sg/hex
+        echo "Approved bytes: sha256:$$now"
+
+  # 9. Build the image from the approved bytes and push it. The image serves the digest at /version.
+  - id: image
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        hex="$$(cat /workspace/sg/hex)"
+        tag="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_RUN_SERVICE}:sha256-$$hex"
+        docker build --build-arg "SHIPGATE_DIGEST=sha256:$$hex" -t "$$tag" /workspace/sg/ctx/package
+        docker push "$$tag"
+        docker inspect --format='{{index .RepoDigests 0}}' "$$tag" > /workspace/sg/image_ref
+        echo "Image $$(cat /workspace/sg/image_ref)"
+
+  # 10. Deploy a new revision with no traffic, check it serves the digest, give it 10 percent (the
+  #     canary), and send Ship Gate a signed fleet report.
+  - id: deploy-canary
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    secretEnv: [SHIPGATE_CI_HMAC_SECRET]
+    env:
+      - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
+      - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
+      - GCP_PROJECT=$PROJECT_ID
+      - GCP_REGION=${_REGION}
+      - RUN_SERVICE=${_RUN_SERVICE}
+      - FOLLOW_MINUTES=${_FOLLOW_MINUTES}
+      - SG_DIR=/workspace/sg
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        command -v jq >/dev/null || { apt-get update -qq && apt-get install -y -qq jq >/dev/null; }
+        bash /workspace/shipgate/ship-gate/examples/cloud-build/cloud-run-canary.sh deploy
+
+  # 11. Follow the voice decisions with Cloud Run traffic, and report canary health each round. A spoken
+  #     widen moves 10 to 50, 90, 100. An error spike pages the phone; "roll back" or silence puts all
+  #     traffic on the previous revision. No widen to 100 within _FOLLOW_MINUTES also rolls back.
+  - id: follow
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    timeout: 2700s # follow is capped at 40 minutes inside the script
+    secretEnv: [SHIPGATE_CI_HMAC_SECRET]
+    env:
+      - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
+      - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
+      - GCP_PROJECT=$PROJECT_ID
+      - GCP_REGION=${_REGION}
+      - RUN_SERVICE=${_RUN_SERVICE}
+      - FOLLOW_MINUTES=${_FOLLOW_MINUTES}
+      - SG_DIR=/workspace/sg
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        command -v jq >/dev/null || { apt-get update -qq && apt-get install -y -qq jq >/dev/null; }
+        bash /workspace/shipgate/ship-gate/examples/cloud-build/cloud-run-canary.sh follow
+
+availableSecrets:
+  secretManager:
+    - versionName: projects/$PROJECT_ID/secrets/shipgate-ci-key/versions/latest
+      env: SHIPGATE_CI_HMAC_SECRET
+
+substitutions:
+  _SHIPGATE_API_URL: "" # required: your gate, https
+  _SHIPGATE_TEAM_ID: "" # optional: set it when shipgate-ci-key holds a per-team key
+  _SHIPGATE_REF: main # Ship Gate scripts; pin a full commit SHA for real use
+  _REPO: ak9381/chai-shop
+  _RELEASE_REF: main
+  _SERVICE: chai-shop
+  _CONFIG_FILES: config/fees.json
+  _WAIT_SECONDS: "900"
+  _FOLLOW_MINUTES: "20"
+  _TAMPER_TEST: "0" # TEST only: 1 flips one bit after the go, so the gate answers 409
+  _REGION: us-central1
+  _RUN_SERVICE: chai-shop
+  _AR_REPO: chai-shop
+
+timeout: 7200s
