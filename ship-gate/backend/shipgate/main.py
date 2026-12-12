@@ -15,7 +15,7 @@ import time
 
 from fastapi import Body, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pathlib import Path
 from pydantic import BaseModel, Field, field_validator
@@ -1500,6 +1500,35 @@ def phone_page():
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR, check_dir=False), name="static")
+
+
+@app.get("/install.sh", include_in_schema=False)
+@app.get("/install.ps1", include_in_schema=False)
+def install_script(request: Request):
+    """The one-line laptop installer, with this gate's address in it. It checks every file against the manifest."""
+    from shipgate import installer
+
+    text = installer.script(request.url.path.lstrip("/"), _public_url(request))
+    if text is None:
+        raise HTTPException(status_code=404, detail="the installer is not packaged on this server")
+    return PlainTextResponse(text)
+
+
+@app.get("/install/manifest.json", include_in_schema=False)
+def install_manifest():
+    from shipgate import installer
+
+    return installer.MANIFEST
+
+
+@app.get("/install/{name:path}", include_in_schema=False)
+def install_file(name: str):
+    """Only the files named in the manifest, as the exact bytes it hashed."""
+    from shipgate import installer
+
+    if name not in installer.FILES:
+        raise HTTPException(status_code=404, detail="not an installer file")
+    return Response(installer.FILES[name], media_type="text/plain; charset=utf-8")
 
 
 def _revalidate(path: str) -> bool:

@@ -39,6 +39,16 @@ function envWithoutShim(env) {
   return next;
 }
 
+// The gate saved by `shipgate setup` (only an address, never a key), or "".
+export function configuredApi(home = os.homedir()) {
+  try {
+    const value = JSON.parse(fs.readFileSync(path.join(home, ".shipgate", "config.json"), "utf8")).api_url;
+    return typeof value === "string" ? value.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 function commandName(argv) {
   for (const arg of argv) {
     if (!arg.startsWith("-")) return arg;
@@ -187,7 +197,7 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
   if (Number(parsed.added) > 0 && !dependencies.length) return fail("npm dry run listed no packages to check");
   process.stderr.write("ship-gate install-guard: Dependency age is not checked here. Use shipgate install for the full check.\n");
   const pkg = target ? { name: target.name, version: target.version } : readPackage(cwd);
-  const api = (env.SHIPGATE_API_URL || "http://127.0.0.1:8741").replace(/\/$/, "");
+  const api = (env.SHIPGATE_API_URL || configuredApi() || "http://127.0.0.1:8741").replace(/\/$/, "");
   const body = {
     package_name: pkg.name || commandName(argv.slice(1)) || "unknown",
     version: pkg.version || null,

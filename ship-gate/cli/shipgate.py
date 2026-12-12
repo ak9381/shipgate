@@ -7,10 +7,13 @@
   shipgate status <gate-id>
   shipgate warm
   shipgate ping --repo owner/name    (the CI connection test: one signed hello; 0 heard, 1 fail closed)
-  shipgate connect --repo owner/name [--dry-run] [--pair <handle>]   (from a repo checkout)
+  shipgate connect https://github.com/owner/name [--dry-run] [--trial] [--pair <handle>]
+  shipgate setup --api-url <gate> [--path]   (saves the gate address in ~/.shipgate/config.json, never a key)
+  shipgate guard on|off|status              (npm and npx ask the gate before an install)
+  shipgate uninstall                        (removes ~/.shipgate and the PATH lines it added)
 
 Environment:
-  SHIPGATE_API_URL          the gate, https (http only for localhost)
+  SHIPGATE_API_URL          the gate, https (http only for localhost); else the one saved by setup
   SHIPGATE_CI_HMAC_SECRET   the shared signing key, or
   SHIPGATE_TEAM_ID          your team id, with
   SHIPGATE_TEAM_KEY         your team's signing key (SHIPGATE_TEAM_KEYS on the server)
@@ -35,6 +38,8 @@ import io
 import json
 import os
 import re
+import shlex
+import shutil
 import ssl
 import subprocess
 import sys
@@ -80,6 +85,28 @@ def _is_cert_error(exc: BaseException) -> bool:
     return isinstance(exc, ssl.SSLCertVerificationError) or isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError)
 
 
+def _open(req: urllib.request.Request, timeout: float):
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.URLError as exc:
+        context = _certifi_context() if _is_cert_error(exc) else None
+        if context is None:
+            raise
+        return urllib.request.urlopen(req, timeout=timeout, context=context)
+
+
+def fetch(url: str, timeout: float = 30) -> tuple[int, bytes]:
+    """GET a file as bytes. (status, body); status 0 means it never reached the server, and the body is then empty."""
+    req = urllib.request.Request(url, headers={"user-agent": f"shipgate-cli/{__version__}"})
+    try:
+        with _open(req, timeout) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, b""
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return 0, b""
+
+
 def call(method: str, url: str, raw: bytes | None = None, headers: dict | None = None, timeout: float = 20) -> tuple[int, dict]:
     """One HTTP call. Returns (status, json). Status 0 means it never reached the server.
 
@@ -90,14 +117,7 @@ def call(method: str, url: str, raw: bytes | None = None, headers: dict | None =
     head.update(headers or {})
     req = urllib.request.Request(url, data=raw, headers=head, method=method)
     try:
-        try:
-            response_cm = urllib.request.urlopen(req, timeout=timeout)
-        except urllib.error.URLError as exc:
-            context = _certifi_context() if _is_cert_error(exc) else None
-            if context is None:
-                raise
-            response_cm = urllib.request.urlopen(req, timeout=timeout, context=context)
-        with response_cm as response:
+        with _open(req, timeout) as response:
             text = response.read().decode()
             return response.status, json.loads(text) if text else {}
     except urllib.error.HTTPError as exc:
@@ -488,8 +508,17 @@ def wait_install(api: str, gate_id: str, wait_s: float, poll_s: float) -> int:
 # ---------------------------------------------------------------- commands
 
 
+def configured_api() -> str:
+    """The gate saved by `shipgate setup`, or ''."""
+    try:
+        value = json.loads((ship_home() / "config.json").read_text(encoding="utf-8")).get("api_url")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return value.strip().rstrip("/") if isinstance(value, str) else ""
+
+
 def _api(args) -> tuple[str, str]:
-    api = (args.api or os.environ.get("SHIPGATE_API_URL") or "").strip().rstrip("/")
+    api = (args.api or os.environ.get("SHIPGATE_API_URL") or configured_api()).strip().rstrip("/")
     return api, check_api(api)
 
 
@@ -1048,6 +1077,193 @@ def cmd_ping(args) -> int:
     return ERROR
 
 
+# ---------------------------------------------------------------- laptop install: setup, guard, uninstall
+
+BIN_LINE = 'export PATH="$HOME/.shipgate/bin:$PATH"  # added by shipgate'
+GUARD_LINE = 'export PATH="$HOME/.shipgate/guard/bin:$PATH"  # added by shipgate guard on'
+
+
+def ship_home() -> Path:
+    return Path.home() / ".shipgate"
+
+
+def confirm(question: str, yes: bool) -> bool:
+    """True with --yes, or when a person at a terminal says yes. Never True without a terminal to ask in."""
+    if yes:
+        return True
+    try:
+        if not sys.stdin.isatty():
+            return False
+        return input(f"{question} [y/N] ").strip().lower() in {"y", "yes"}
+    except (EOFError, OSError, ValueError):
+        return False
+
+
+def profile_path() -> Path:
+    shell = Path(os.environ.get("SHELL") or "").name
+    if shell == "zsh":
+        return Path.home() / ".zshrc"
+    if shell == "bash":
+        return Path.home() / (".bash_profile" if sys.platform == "darwin" else ".bashrc")
+    return Path.home() / ".profile"
+
+
+def path_where() -> str:
+    return "your user PATH" if os.name == "nt" else str(profile_path())
+
+
+def _profile_text(path: Path) -> str:
+    # surrogateescape keeps any byte as it was, so taking the line out restores the file exactly.
+    return path.read_bytes().decode("utf-8", "surrogateescape") if path.exists() else ""
+
+
+def _win_user_path(folder: str, add: bool | None) -> bool:
+    """add None: is folder on the user PATH. Else add it first or take it out; True when that changed it."""
+    import winreg
+
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
+        try:
+            value, kind = winreg.QueryValueEx(key, "Path")
+        except FileNotFoundError:
+            value, kind = "", winreg.REG_EXPAND_SZ
+        parts = value.split(";") if value else []
+        if add is None or add == (folder in parts):
+            return folder in parts if add is None else False
+        new = ";".join([folder, *parts]) if add else ";".join(p for p in parts if p != folder)
+        winreg.SetValueEx(key, "Path", 0, kind, new)
+    import ctypes
+
+    # Tell open programs the environment changed (WM_SETTINGCHANGE), so a new terminal sees the PATH.
+    ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "Environment", 0x0002, 5000, None)
+    return True
+
+
+def path_has(line: str, folder: Path) -> bool:
+    if os.name == "nt":
+        return _win_user_path(str(folder), None)
+    return line in _profile_text(profile_path()).splitlines()
+
+
+def path_edit(line: str, folder: Path, add: bool) -> bool:
+    """Add the line at the end of the profile (or folder first on the user PATH), or take exactly that out again."""
+    if os.name == "nt":
+        return _win_user_path(str(folder), add)
+    path = profile_path()
+    text = _profile_text(path)
+    block = "\n" + line + "\n"
+    if add:
+        if line in text.splitlines():
+            return False
+        new = text + block
+    elif block in text:
+        new = text.replace(block, "", 1)
+    elif text.startswith(line + "\n"):
+        new = text[len(line) + 1 :]
+    else:
+        return False
+    path.write_bytes(new.encode("utf-8", "surrogateescape"))
+    return True
+
+
+def path_manual(line: str, folder: Path) -> str:
+    if os.name == "nt":
+        return (
+            "run this in PowerShell: [Environment]::SetEnvironmentVariable(\"Path\", "
+            f"\"{folder};\" + [Environment]::GetEnvironmentVariable(\"Path\", \"User\"), \"User\")"
+        )
+    return f"add this line to {profile_path()}:\n  {line}"
+
+
+def path_step(line: str, folder: Path, question: str, yes: bool) -> bool:
+    if path_has(line, folder):
+        say(f"ok   {folder} is already on your PATH ({path_where()})")
+        return True
+    if confirm(f"{question}? This changes {path_where()}.", yes):
+        path_edit(line, folder, True)
+        say(f"ok   added {folder} to {path_where()}. Open a new terminal to use it.")
+        return True
+    say(f"Not changed. To do it yourself, {path_manual(line, folder)}")
+    return False
+
+
+def write_launchers(home: Path) -> None:
+    """bin/shipgate (sh) or bin/shipgate.cmd, and the guard's npm and npx next to npm.js and npx.js."""
+    me, py = Path(__file__).resolve(), sys.executable
+    guard_bin = home / "guard" / "bin"
+    tools = [tool for tool in ("npm", "npx") if (guard_bin / f"{tool}.js").is_file()]
+    if os.name == "nt":
+        (home / "bin" / "shipgate.cmd").write_text(f'@"{py}" "{me}" %*\r\n', encoding="utf-8")
+        for tool in tools:
+            (guard_bin / f"{tool}.cmd").write_text(f'@node "%~dp0{tool}.js" %*\r\n', encoding="utf-8")
+        return
+    files = [(home / "bin" / "shipgate", f"exec {shlex.quote(py)} {shlex.quote(str(me))} \"$@\"")]
+    files += [(guard_bin / tool, f"exec node {shlex.quote(str(guard_bin / (tool + '.js')))} \"$@\"") for tool in tools]
+    for path, command in files:
+        path.write_text(f"#!/bin/sh\n{command}\n", encoding="utf-8")
+        path.chmod(0o755)
+
+
+def cmd_setup(args) -> int:
+    api = args.api_url.strip().rstrip("/")
+    problem = check_api(api)
+    if problem:
+        say(f"fail closed: {problem.replace('SHIPGATE_API_URL', '--api-url')}")
+        return ERROR
+    home = ship_home()
+    (home / "bin").mkdir(parents=True, exist_ok=True)
+    # Only the address. Keys come from your environment (SHIPGATE_CI_HMAC_SECRET or SHIPGATE_TEAM_KEY), never a file.
+    (home / "config.json").write_text(json.dumps({"api_url": api}, indent=2) + "\n", encoding="utf-8")
+    write_launchers(home)
+    say(f"ok   gate {api} saved in {home / 'config.json'} (no key is saved)")
+    if args.path:
+        path_step(BIN_LINE, home / "bin", "Add the shipgate command to your PATH", args.yes)
+    return OK
+
+
+def _same_folder(a: Path, b: Path) -> bool:
+    return os.path.normcase(str(a.resolve())) == os.path.normcase(str(b.resolve()))
+
+
+def cmd_guard(args) -> int:
+    home = ship_home()
+    guard_bin = home / "guard" / "bin"
+    installed = (guard_bin / "npm.js").is_file()
+    if args.action == "status":
+        npm = shutil.which("npm") or ""
+        on = bool(npm) and _same_folder(Path(npm).parent, guard_bin)
+        say(f"guard {'on' if on else 'off'}: npm is {npm or 'not found'}")
+        say(f"PATH line {'present' if path_has(GUARD_LINE, guard_bin) else 'not set'} ({path_where()})")
+        if not installed:
+            say("guard files are not installed; run the installer from your gate")
+        return OK
+    if args.action == "off":
+        changed = path_edit(GUARD_LINE, guard_bin, False)
+        say(f"guard off: {'removed the PATH line from' if changed else 'no PATH line was in'} {path_where()}. Open a new terminal.")
+        return OK
+    if not installed:
+        say("fail closed: the guard is not installed. Run the installer from your gate first (curl -fsSL <gate>/install.sh | sh)")
+        return ERROR
+    write_launchers(home)
+    if path_step(GUARD_LINE, guard_bin, "Put the Ship Gate npm guard first on your PATH", args.yes):
+        say("guard on: in a new terminal, npm install and npx ask the gate first.")
+        return OK
+    return ERROR
+
+
+def cmd_uninstall(args) -> int:
+    home = ship_home()
+    if not confirm(f"Remove {home} and the PATH lines shipgate added?", args.yes):
+        say(f"Not removed. Run shipgate uninstall --yes to remove {home} and the PATH lines.")
+        return ERROR
+    for line, folder in ((GUARD_LINE, home / "guard" / "bin"), (BIN_LINE, home / "bin")):
+        if path_edit(line, folder, False):
+            say(f"ok   removed {folder} from {path_where()}")
+    if home.is_dir() and not home.is_symlink():
+        shutil.rmtree(home)
+    say(f"ok   removed {home}. Open a new terminal.")
+    return OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="shipgate", description="Ship Gate: a spoken, digest-bound go for releases and installs.")
     parser.add_argument("--version", action="version", version=f"shipgate {__version__}")
@@ -1101,16 +1317,34 @@ def build_parser() -> argparse.ArgumentParser:
     ping.add_argument("--repo", default="", help="owner/name (default: GITHUB_REPOSITORY)")
     ping.set_defaults(func=cmd_ping)
 
-    # Listed for --help only; main() hands `connect ...` to ship-gate/scripts/shipgate_connect.py.
-    sub.add_parser("connect", help="connect a GitHub repo: workflow PR, Actions variable and secret, phone pairing")
+    setup = sub.add_parser("setup", help="save the gate address in ~/.shipgate/config.json (never a key)")
+    setup.add_argument("--api-url", required=True, help="your gate, https (http only for localhost)")
+    setup.add_argument("--path", action="store_true", help="also add ~/.shipgate/bin to your PATH (asks first)")
+    setup.add_argument("--yes", action="store_true", help="do not ask")
+    setup.set_defaults(func=cmd_setup)
+
+    guard = sub.add_parser("guard", help="on, off or status: npm and npx ask the gate before an install")
+    guard.add_argument("action", choices=("on", "off", "status"))
+    guard.add_argument("--yes", action="store_true", help="do not ask before changing your PATH")
+    guard.set_defaults(func=cmd_guard)
+
+    uninstall = sub.add_parser("uninstall", help="remove ~/.shipgate and the PATH lines it added")
+    uninstall.add_argument("--yes", action="store_true", help="do not ask")
+    uninstall.set_defaults(func=cmd_uninstall)
+
+    # Listed for --help only; main() hands `connect ...` to shipgate_connect.py.
+    sub.add_parser("connect", help="connect a GitHub repo from its link: workflow PR, Actions variable and secret, phone pairing")
     return parser
 
 
 def cmd_connect(argv: list[str]) -> int:
-    """Run ship-gate/scripts/shipgate_connect.py. It needs a checkout of the repo (the template and pairing code live there)."""
-    script = Path(__file__).resolve().parents[1] / "scripts" / "shipgate_connect.py"
+    """Run shipgate_connect.py: next to this file when installed, else ship-gate/scripts/ in a checkout."""
+    here = Path(__file__).resolve()
+    script = here.parent / "shipgate_connect.py"
     if not script.is_file():
-        say("connect needs a checkout of github.com/ak9381/shipgate: run python3 ship-gate/scripts/shipgate_connect.py --repo owner/name there")
+        script = here.parents[1] / "scripts" / "shipgate_connect.py"
+    if not script.is_file():
+        say("connect is not installed here. Run the installer from your gate (curl -fsSL <gate>/install.sh | sh)")
         return ERROR
     import importlib.util
 

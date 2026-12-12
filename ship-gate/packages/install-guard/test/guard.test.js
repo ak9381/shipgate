@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addedPackages, aliasSpec, partialParse, requestedTarget } from "../lib/guard.js";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { addedPackages, aliasSpec, configuredApi, partialParse, requestedTarget } from "../lib/guard.js";
 
 const dryRun = "add lodahs 0.0.1\nadd left-pad 1.3.0\nchange is-odd 1.0.0 => 3.0.1\n{\"added\":2}\n";
 
@@ -30,4 +33,14 @@ test("test_shim_refuses_npm_alias_specs", () => {
   assert.equal(aliasSpec(["x@npm:evil@1.0.0"]), "x@npm:evil@1.0.0");
   assert.equal(aliasSpec(["left-pad@1.3.0", "npm:evil"]), "npm:evil");
   assert.equal(aliasSpec(["left-pad@1.3.0", "@scope/pkg@2"]), "");
+});
+
+test("test_shim_reads_the_gate_saved_by_setup", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "shipgate-home-"));
+  assert.equal(configuredApi(home), "");
+  fs.mkdirSync(path.join(home, ".shipgate"));
+  fs.writeFileSync(path.join(home, ".shipgate", "config.json"), '{"api_url": "https://gate.example.test"}');
+  assert.equal(configuredApi(home), "https://gate.example.test");
+  fs.writeFileSync(path.join(home, ".shipgate", "config.json"), "not json");
+  assert.equal(configuredApi(home), "");
 });

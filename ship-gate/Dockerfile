@@ -16,6 +16,14 @@ COPY fixtures /app/fixtures
 COPY eval/results /app/eval/results
 # Dated evidence snapshot from a recorded run (scripts/export_evidence.py). Served at /api/v1/evidence/snapshot.
 COPY evidence /app/evidence
+# The one-line laptop installer (/install.sh, /install.ps1) serves these exact bytes, with a SHA-256 manifest.
+COPY cli/shipgate.py /app/cli/shipgate.py
+COPY scripts/shipgate_connect.py /app/scripts/shipgate_connect.py
+COPY packages/install-guard/package.json /app/packages/install-guard/package.json
+COPY packages/install-guard/bin /app/packages/install-guard/bin
+COPY packages/install-guard/lib /app/packages/install-guard/lib
+COPY examples/github-actions/ship-gate-release.yml /app/examples/github-actions/ship-gate-release.yml
+COPY installer /app/installer
 COPY --from=console /console/dist /app/packages/web-console/dist
 # The gemini extra (google-genai) is needed for the Live relay. It is only used when the flags turn it on.
 # The audit extra (google-cloud-logging) is only used when SHIPGATE_AUDIT_SINK=cloud-logging.
