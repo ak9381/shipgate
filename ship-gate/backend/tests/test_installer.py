@@ -101,6 +101,7 @@ def test_guard_on_needs_the_installed_guard(cli, home, capsys):
     assert "installer" in capsys.readouterr().out
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX status; Windows asks a new PowerShell (tested with fakes below)")
 def test_guard_status_says_whether_npm_is_the_guard(cli, home, capsys, monkeypatch):
     _fake_install(home)
     shim = home / ".shipgate" / "guard" / "bin"
@@ -183,3 +184,83 @@ def test_ps1_checks_the_scheme_before_any_download():
 
     text = installer.script("install.ps1", "http://gate.example.test")
     assert text.index("not https") < text.index("Invoke-RestMethod")
+
+
+# ---------------------------------------------------------------- fix round 2: Windows guard through the PowerShell profile
+
+
+@pytest.fixture()
+def windows(cli, home, monkeypatch):
+    """Windows behaviour on any OS: no registry, no real PowerShell. The fake new shell reads the profile line."""
+    docs = home / "Documents"
+    monkeypatch.setattr(cli, "IS_WINDOWS", True)
+    monkeypatch.setattr(cli, "documents_dir", lambda: docs)
+    user_path: list[str] = []
+
+    def win_user_path(folder, add):
+        if add is None or add == (folder in user_path):
+            return folder in user_path if add is None else False
+        user_path.append(folder) if add else user_path.remove(folder)
+        return True
+
+    monkeypatch.setattr(cli, "_win_user_path", win_user_path)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: f"C:/tools/{name}.exe")
+    state = {"policy": "RemoteSigned", "first": "C:/Program Files/nodejs/npm.cmd"}
+    guard_npm = str(home / ".shipgate" / "guard" / "bin" / "npm.cmd")
+
+    def run_ps(exe, command, profile=True):
+        if "ExecutionPolicy" in command:
+            return state["policy"]
+        prof = docs / ("PowerShell" if exe == "pwsh" else "WindowsPowerShell") / "profile.ps1"
+        loaded = profile and prof.exists() and cli.PS_LINE in prof.read_text().splitlines()
+        return guard_npm if loaded and state["first"] != "machine-wins" else "C:/Program Files/nodejs/npm.cmd"
+
+    monkeypatch.setattr(cli, "_run_ps", run_ps)
+    _fake_install(home)
+    return {"docs": docs, "state": state, "user_path": user_path}
+
+
+@pytest.mark.parametrize("original", [None, b"", b"Set-Alias ll Get-ChildItem\r\n", b"no newline"])
+def test_windows_guard_on_adds_a_profile_line_and_off_restores_it(cli, windows, capsys, original):
+    profiles = [windows["docs"] / "PowerShell" / "profile.ps1", windows["docs"] / "WindowsPowerShell" / "profile.ps1"]
+    for prof in profiles:
+        if original is not None:
+            prof.parent.mkdir(parents=True, exist_ok=True)
+            prof.write_bytes(original)
+    assert cli.main(["guard", "on", "--yes"]) == 0
+    out = capsys.readouterr().out
+    assert "npm now asks the gate first in new pwsh windows" in out and "cmd.exe" in out
+    assert all(cli.PS_LINE in p.read_text().splitlines() for p in profiles)
+    assert windows["user_path"]  # cmd.exe still gets the user PATH entry
+    assert cli.main(["guard", "status"]) == 0
+    assert capsys.readouterr().out.startswith("guard on: npm is ")
+    assert cli.main(["guard", "off"]) == 0
+    for prof in profiles:
+        assert prof.read_bytes() == (original if original is not None else b"")
+
+
+def test_windows_guard_on_never_claims_on_when_a_new_shell_still_finds_the_real_npm(cli, windows, capsys):
+    windows["state"]["first"] = "machine-wins"
+    assert cli.main(["guard", "on", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert "now asks the gate" not in out and "guard on" not in out
+    assert "C:/Program Files/nodejs comes first" in out
+    assert cli.main(["guard", "status"]) == 0
+    assert capsys.readouterr().out.startswith("guard off: npm is C:/Program Files/nodejs/npm.cmd")
+
+
+def test_windows_restricted_policy_profile_is_left_alone(cli, windows, capsys):
+    windows["state"]["policy"] = "Restricted"
+    assert cli.main(["guard", "on", "--yes"]) == 1
+    out = capsys.readouterr().out
+    assert "Restricted" in out
+    assert not (windows["docs"] / "WindowsPowerShell" / "profile.ps1").exists()
+
+
+def test_windows_uninstall_removes_the_profile_lines(cli, windows):
+    prof = windows["docs"] / "PowerShell" / "profile.ps1"
+    prof.parent.mkdir(parents=True)
+    prof.write_bytes(b"mine\n")
+    assert cli.main(["guard", "on", "--yes"]) == 0
+    assert cli.main(["uninstall", "--yes"]) == 0
+    assert prof.read_bytes() == b"mine\n"

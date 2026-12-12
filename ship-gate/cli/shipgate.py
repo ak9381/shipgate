@@ -1081,6 +1081,10 @@ def cmd_ping(args) -> int:
 
 BIN_LINE = 'export PATH="$HOME/.shipgate/bin:$PATH"  # added by shipgate'
 GUARD_LINE = 'export PATH="$HOME/.shipgate/guard/bin:$PATH"  # added by shipgate guard on'
+# Windows puts the machine PATH (where Node's installer puts npm) before the user PATH, so the user PATH entry
+# alone never wins. New PowerShell windows get the guard first from this profile line.
+PS_LINE = '$env:Path = "$HOME\\.shipgate\\guard\\bin;" + $env:Path  # added by shipgate guard on'
+IS_WINDOWS = os.name == "nt"
 
 
 def ship_home() -> Path:
@@ -1109,7 +1113,7 @@ def profile_path() -> Path:
 
 
 def path_where() -> str:
-    return "your user PATH" if os.name == "nt" else str(profile_path())
+    return "your user PATH" if IS_WINDOWS else str(profile_path())
 
 
 def _profile_text(path: Path) -> str:
@@ -1139,16 +1143,20 @@ def _win_user_path(folder: str, add: bool | None) -> bool:
 
 
 def path_has(line: str, folder: Path) -> bool:
-    if os.name == "nt":
+    if IS_WINDOWS:
         return _win_user_path(str(folder), None)
     return line in _profile_text(profile_path()).splitlines()
 
 
 def path_edit(line: str, folder: Path, add: bool) -> bool:
     """Add the line at the end of the profile (or folder first on the user PATH), or take exactly that out again."""
-    if os.name == "nt":
+    if IS_WINDOWS:
         return _win_user_path(str(folder), add)
-    path = profile_path()
+    return line_edit(profile_path(), line, add)
+
+
+def line_edit(path: Path, line: str, add: bool) -> bool:
+    """Append "\\n<line>\\n", or take exactly that out again, so the file comes back byte for byte."""
     text = _profile_text(path)
     block = "\n" + line + "\n"
     if add:
@@ -1161,12 +1169,76 @@ def path_edit(line: str, folder: Path, add: bool) -> bool:
         new = text[len(line) + 1 :]
     else:
         return False
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(new.encode("utf-8", "surrogateescape"))
     return True
 
 
+def documents_dir() -> Path:
+    """The Documents folder PowerShell keeps its profiles in (it may be redirected, for example to OneDrive)."""
+    if IS_WINDOWS:
+        try:
+            import ctypes
+
+            buf = ctypes.create_unicode_buffer(1024)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:  # CSIDL_PERSONAL
+                return Path(buf.value)
+        except (AttributeError, OSError):
+            pass
+    return Path.home() / "Documents"
+
+
+def ps_profiles() -> list[tuple[str, Path]]:
+    """$PROFILE.CurrentUserAllHosts for PowerShell 7 (pwsh) and Windows PowerShell 5.1."""
+    docs = documents_dir()
+    return [("pwsh", docs / "PowerShell" / "profile.ps1"), ("powershell", docs / "WindowsPowerShell" / "profile.ps1")]
+
+
+def _run_ps(exe: str, command: str, profile: bool = True) -> str:
+    """Run one command in a new PowerShell. Its output, or '' when it did not run (fail closed: '' is never the guard)."""
+    try:
+        out = subprocess.run([exe, "-NoLogo", *([] if profile else ["-NoProfile"]), "-Command", command],
+                             capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (out.stdout or "").strip() if out.returncode == 0 else ""
+
+
+def windows_npm_check(guard_bin: Path) -> tuple[bool, list[tuple[str, str]], list[str]]:
+    """Ask a new PowerShell window which npm it runs. (any shell uses the guard, [(shell, npm)], plain lines)."""
+    found, lines = [], []
+    for exe, _profile in ps_profiles():
+        if not shutil.which(exe):
+            continue
+        npm = _run_ps(exe, "(Get-Command npm -ErrorAction SilentlyContinue).Source").splitlines()
+        npm = npm[-1].strip() if npm else ""
+        found.append((exe, npm))
+        if npm and _same_folder(Path(npm).parent, guard_bin):
+            lines.append(f"ok   npm now asks the gate first in new {exe} windows")
+        elif npm:
+            lines.append(f"not on in {exe}: a new window still runs {npm}, because {os.path.dirname(npm)} comes first on the PATH there")
+        else:
+            lines.append(f"not on in {exe}: a new window did not report an npm")
+    lines.append("cmd.exe windows: Windows puts the machine PATH before your user PATH, so cmd.exe may still run the real npm")
+    return any(npm and _same_folder(Path(npm).parent, guard_bin) for _exe, npm in found), found, lines
+
+
+def ps_profile_lines(add: bool) -> list[str]:
+    """Add or remove PS_LINE in each PowerShell profile. A shell whose policy stops profiles is left alone."""
+    notes = []
+    for exe, profile in ps_profiles():
+        if add and shutil.which(exe):
+            policy = _run_ps(exe, "Get-ExecutionPolicy", profile=False)
+            if policy in {"Restricted", "AllSigned"}:
+                notes.append(f"note {exe}: the execution policy is {policy}, so its profile does not run; {profile} not changed")
+                continue
+        if line_edit(profile, PS_LINE, add):
+            notes.append(f"ok   {'added the guard line to' if add else 'removed the guard line from'} {profile}")
+    return notes
+
+
 def path_manual(line: str, folder: Path) -> str:
-    if os.name == "nt":
+    if IS_WINDOWS:
         return (
             "run this in PowerShell: [Environment]::SetEnvironmentVariable(\"Path\", "
             f"\"{folder};\" + [Environment]::GetEnvironmentVariable(\"Path\", \"User\"), \"User\")"
@@ -1191,7 +1263,7 @@ def write_launchers(home: Path) -> None:
     me, py = Path(__file__).resolve(), sys.executable
     guard_bin = home / "guard" / "bin"
     tools = [tool for tool in ("npm", "npx") if (guard_bin / f"{tool}.js").is_file()]
-    if os.name == "nt":
+    if IS_WINDOWS:
         (home / "bin" / "shipgate.cmd").write_text(f'@"{py}" "{me}" %*\r\n', encoding="utf-8")
         for tool in tools:
             (guard_bin / f"{tool}.cmd").write_text(f'@node "%~dp0{tool}.js" %*\r\n', encoding="utf-8")
@@ -1228,6 +1300,16 @@ def cmd_guard(args) -> int:
     home = ship_home()
     guard_bin = home / "guard" / "bin"
     installed = (guard_bin / "npm.js").is_file()
+    if args.action == "status" and IS_WINDOWS:
+        # Asks a new PowerShell window, which loads the profile: what a person will actually get.
+        on, found, lines = windows_npm_check(guard_bin)
+        npm = next((n for _e, n in found if n and _same_folder(Path(n).parent, guard_bin)), "") if on else (found[0][1] if found else "")
+        say(f"guard {'on' if on else 'off'}: npm is {npm or 'not found'} in a new PowerShell window")
+        for line in lines:
+            say(line)
+        if not installed:
+            say("guard files are not installed; run the installer from your gate")
+        return OK
     if args.action == "status":
         npm = shutil.which("npm") or ""
         on = bool(npm) and _same_folder(Path(npm).parent, guard_bin)
@@ -1239,14 +1321,28 @@ def cmd_guard(args) -> int:
     if args.action == "off":
         changed = path_edit(GUARD_LINE, guard_bin, False)
         say(f"guard off: {'removed the PATH line from' if changed else 'no PATH line was in'} {path_where()}. Open a new terminal.")
+        for note in ps_profile_lines(False) if IS_WINDOWS else []:
+            say(note)
         return OK
     if not installed:
         say("fail closed: the guard is not installed. Run the installer from your gate first (curl -fsSL <gate>/install.sh | sh)")
         return ERROR
     write_launchers(home)
-    if path_step(GUARD_LINE, guard_bin, "Put the Ship Gate npm guard first on your PATH", args.yes):
+    question = "Put the Ship Gate npm guard first on your PATH" + (" and in your PowerShell profiles" if IS_WINDOWS else "")
+    if not path_step(GUARD_LINE, guard_bin, question, args.yes):
+        return ERROR
+    if not IS_WINDOWS:
         say("guard on: in a new terminal, npm install and npx ask the gate first.")
         return OK
+    for note in ps_profile_lines(True):
+        say(note)
+    on, _found, lines = windows_npm_check(guard_bin)
+    for line in lines:
+        say(line)
+    if on:
+        say("guard on: npm install and npx ask the gate first in new PowerShell windows.")
+        return OK
+    say("fail closed: a new PowerShell window does not run the guard yet (see above). shipgate guard off undoes this.")
     return ERROR
 
 
@@ -1258,6 +1354,8 @@ def cmd_uninstall(args) -> int:
     for line, folder in ((GUARD_LINE, home / "guard" / "bin"), (BIN_LINE, home / "bin")):
         if path_edit(line, folder, False):
             say(f"ok   removed {folder} from {path_where()}")
+    for note in ps_profile_lines(False) if IS_WINDOWS else []:
+        say(note)
     if home.is_dir() and not home.is_symlink():
         shutil.rmtree(home)
     say(f"ok   removed {home}. Open a new terminal.")

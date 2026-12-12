@@ -72,18 +72,19 @@ jobs:
           $guard = & "$HOME\.shipgate\bin\shipgate.cmd" guard status | Out-String
           $guard
           if ($LASTEXITCODE -or $guard -notmatch "(?m)^guard (on|off): npm is") { throw "shipgate guard status failed after the installer" }
-          # The guard on Windows: npm through the guard (npm-cli.js run by node, no shell), then off again.
+          # The guard on Windows: guard on writes the PowerShell profile line, then a NEW pwsh (profile loaded, no
+          # PATH change by hand here) must run npm through the guard. Then guard off takes the line out again.
           & "$HOME\.shipgate\bin\shipgate.cmd" guard on --yes
-          if ($LASTEXITCODE) { throw "shipgate guard on failed" }
-          $env:Path = "$HOME\.shipgate\guard\bin;" + $env:Path
-          $npmVia = (Get-Command npm).Source
-          "npm resolves to $npmVia"
-          if ($npmVia -notlike "*\.shipgate\guard\bin\*") { throw "npm does not resolve to the guard" }
-          $v = npm --version
-          if ($LASTEXITCODE -or -not $v) { throw "npm --version failed through the guard" }
-          "npm $v through the guard"
+          if ($LASTEXITCODE) { throw "shipgate guard on failed: a new PowerShell window does not run the guard" }
+          $probe = pwsh -NoLogo -Command "(Get-Command npm).Source; npm --version" | Out-String
+          if ($LASTEXITCODE) { throw "npm --version failed in a new pwsh" }
+          $probe
+          if ($probe -notmatch '\\\.shipgate\\guard\\bin\\npm') { throw "a new pwsh does not resolve npm to the guard" }
+          if ($probe -notmatch '(?m)^\d+\.\d+\.\d+') { throw "npm --version printed no version through the guard" }
           & "$HOME\.shipgate\bin\shipgate.cmd" guard off
           if ($LASTEXITCODE) { throw "shipgate guard off failed" }
+          $prof = pwsh -NoLogo -NoProfile -Command '$PROFILE.CurrentUserAllHosts'
+          if ((Test-Path $prof) -and (Select-String -Quiet -SimpleMatch "added by shipgate guard on" $prof)) { throw "guard off left the profile line" }
           Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 
       - name: "Step 2: start the server (bash)"
