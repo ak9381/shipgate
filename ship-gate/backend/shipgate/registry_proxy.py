@@ -7,7 +7,7 @@ the Basic auth password. SHIPGATE_REGISTRY_DENY (comma list of team.laptop) revo
 Every refusal raises Unauthorized with one fixed message: the token is never logged or echoed.
 
 decide() is the answer for one version: OSV asked fresh (MAL or unknown blocks; only MAL is written to the ledger), then the team ledger. Only a
-version a person allowed (ledger "approved") is served. Everything else is held. There is no clean cache.
+version a person allowed (ledger "approved") is served. Everything else is held in one install burst per laptop (bursts.py). There is no clean cache.
 """
 
 from __future__ import annotations
@@ -167,7 +167,7 @@ def clear_caches() -> None:
 
 def decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file_hash: str, packument: dict | None = None) -> Decision:
     """serve only a version this team's ledger says a person approved. Fixed order: OSV, blocked rows, approved row, held."""
-    from shipgate import ledger
+    from shipgate import bursts, ledger
 
     slots = _semaphore()
     if not slots.acquire(blocking=False):
@@ -180,14 +180,37 @@ def decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file
                 ledger.put(row_key, {"team": team, "ecosystem": ecosystem, "name": name, "version": version,
                                      "file_hash": file_hash, "state": "blocked", "gate_id": "", "who": "OSV",
                                      "reason": facts.reason, "at": _stamp(), "releases": []})
+            bursts.note_blocked(team, laptop, name, version, facts.reason)
             return facts
         blocked = next((row for row in ledger.by_version(team, ecosystem, name, version) if row.get("state") == "blocked"), None)
         if blocked is not None:
+            bursts.note_blocked(team, laptop, name, version, "blocked for this team")
             return Decision("block", f"{name}@{version} is blocked for this team. Blocked.", str(blocked.get("gate_id") or ""))
         row = ledger.get(ledger.key(team, ecosystem, name, version, file_hash))
         if row and row.get("state") == "approved" and row.get("file_hash") == file_hash:
             return Decision("serve", "approved by a person", str(row.get("gate_id") or ""))
-        # Task 2b replaces this line with bursts.join(team, laptop, facts): one gate and one call per install.
-        return Decision("held", HELD)
+        # One gate and one call per laptop install burst.
+        return bursts.join(team, laptop, facts)
     finally:
         slots.release()
+
+
+def gate_allowed(gate) -> bool:
+    """The server copy of the CLI's install_allowed: a spoken allow on the identity hash, or a spoken go on it that
+    the ship tool re-hashed, after the gate opened."""
+    from shipgate.store import store
+
+    identity = gate.identity_sha256 or ""
+    if gate.status != "clear" or gate.decision != "allow" or not identity:
+        return False
+    events = store.events_for(gate.id)
+    opened = next((i for i, e in enumerate(events) if e.get("kind") == "gate.opened"), None)
+    if opened is None:
+        return False
+    after = [(e.get("kind"), e.get("payload") or {}) for e in events[opened + 1:]]
+    if any(k == "voice.decision" and p.get("intent") == "allow_install" and p.get("accepted") is True
+           and p.get("identity_sha256", p.get("artefact_sha256")) == identity for k, p in after):
+        return True
+    go = any(k == "voice.decision" and p.get("intent") == "go" and p.get("accepted") is True and p.get("artefact_sha256") == identity for k, p in after)
+    shipped = any(k == "tool.go" and p.get("artefact_sha256") == identity for k, p in after)
+    return gate.announced_sha256 == identity and go and shipped

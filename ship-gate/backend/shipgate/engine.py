@@ -1745,6 +1745,10 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
         gate.decision = "block"
         session.state = "closed"
         session.prompt = "Block is recorded. The install stays blocked."
+        if gate.burst:
+            from shipgate import bursts
+
+            bursts.approve(gate)
         store.append_event(
             gate.id,
             "voice.decision",
@@ -1780,6 +1784,10 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
     gate.decision = "allow"
     session.state = "bound"
     session.prompt = "Allow is bound to this package name, version, and integrity hash."
+    if gate.burst:
+        from shipgate import bursts
+
+        bursts.approve(gate)
     store.append_event(
         gate.id,
         "voice.decision",
@@ -1794,6 +1802,29 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
     )
     _publish_gate(gate)
     return {"accepted": True, "intent": "allow_install", "status": gate.status, "install": True, "shipped": False}
+
+
+def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str) -> bool:
+    """A version joined an open install burst: new member set, checks and words. False once the burst is frozen,
+    so the hash a person is binding never changes under them (rule 8)."""
+    from shipgate import bursts
+    from shipgate.page import build_page
+
+    with gate_lock(gate_id):
+        gate = store.get_gate(gate_id)
+        session = store.get_session(gate.session_id) if gate is not None and gate.session_id else None
+        if gate is None or session is None or bursts.frozen(gate):
+            return False
+        digest = sha256_hex(artefact)
+        gate.artefact = artefact
+        gate.announced_sha256 = gate.identity_sha256 = digest
+        gate.image_digest = "sha256:" + digest
+        gate.checks = report["checks"]
+        session.prompt = prompt
+        gate.page = build_page(gate.id, gate.session_id, prompt)
+        store.append_event(gate.id, "burst.refreshed", {"members": len(gate.burst.get("members") or []), "identity_sha256": digest}, _now())
+        _publish_gate(gate)
+        return True
 
 
 def _awaiting_reason(gate: Gate, session: Session) -> bool:

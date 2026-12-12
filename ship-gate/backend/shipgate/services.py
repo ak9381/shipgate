@@ -217,7 +217,6 @@ def begin_dev_install(name: str, version: str, dependencies: list | None = None)
     The gate binds to the package identity (name, version, integrity), so a spoken go or allow is for
     exactly this package. It always opens a voice session; risk only changes the words.
     """
-    from shipgate.chain import sha256_hex
     from shipgate.preinstall import identity_bytes
 
     spec = f"{name}@{version}"
@@ -225,7 +224,13 @@ def begin_dev_install(name: str, version: str, dependencies: list | None = None)
     if dependencies is not None:
         # What npm would add with it (the CLI's dry run). The dependency check reads OSV and publish times.
         body["dependencies"] = dependencies
-    artefact = identity_bytes(body)
+    return open_dev_install(body, identity_bytes(body))
+
+
+def open_dev_install(body: dict, artefact: bytes) -> dict:
+    """The install gate for a body already read: one package, or a laptop's install burst (bursts.py)."""
+    from shipgate.chain import sha256_hex
+
     body["image_digest"] = "sha256:" + sha256_hex(artefact)
     return _release_from_body(DEV_INSTALL_SERVICE, body, gate_kind="preinstall", artefact=artefact)
 
@@ -268,7 +273,9 @@ def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", 
     meta = {"service": service, "phase": "release"}
     if live_registry and not body.get("registry_failed"):
         # Registry text is untrusted. build_bundle puts meta inside the nonce fence.
-        meta["registry"] = registry_live.fenced_facts(body)
+        # A burst (merge body) fences the facts of every package in it.
+        added = body.get("added_packages")
+        meta["registry"] = [registry_live.fenced_facts(item) for item in added] if isinstance(added, list) and added else registry_live.fenced_facts(body)
     digest = str(body.get("image_digest") or "")
     line = str(body.get("line") or service)
     kind = "dependency" if line.startswith("install ") else change_kinds.kind_for_release(line, body)
