@@ -498,12 +498,8 @@ def registry_npm_burst(request: Request, body: object = Body(None)) -> JSONRespo
 
 @app.get("/registry/npm/{rest:path}")
 def registry_npm(rest: str, request: Request) -> Response:
-    """A packument (tarball URLs point at the gate; it never opens a burst) or a tarball, streamed and hash-checked,
-    only when a person voiced that exact file. Plain def: FastAPI runs it in its thread pool."""
-    from itertools import chain
-
-    from fastapi.responses import StreamingResponse
-
+    """A packument (tarball URLs point at the gate; it never opens a burst) or a tarball, read whole and hash-checked
+    before it is sent, only when a person voiced that exact file. Plain def: FastAPI runs it in its thread pool."""
     from shipgate import registry_proxy
     from shipgate.registry_live import NotFound, RegistryError
 
@@ -533,17 +529,16 @@ def registry_npm(rest: str, request: Request) -> Response:
         return _registry_refusal(503, decision.reason)
     if decision.action != "serve":
         return _registry_refusal(403, decision.reason)
-    stream = registry_proxy.stream_verified(url, integrity, registry_proxy.file_max())
     try:
-        # The first chunk is read here, so a refused host, a 404 or a small bad file is a clean status, not a cut body.
-        first = next(stream, b"")
+        # Verify then send: the whole file is read and hash-checked before one byte goes out, with its Content-Length.
+        body = registry_proxy.fetch_verified(url, integrity, registry_proxy.file_max())
     except registry_proxy.Busy:
         return _registry_refusal(503, registry_proxy.BUSY)
     except NotFound:
         return _registry_refusal(404, "not on npm")
     except RegistryError:
         return _registry_refusal(502, "the file failed its check; fail closed")
-    return StreamingResponse(chain([first], stream), media_type="application/octet-stream")
+    return Response(body, media_type="application/octet-stream")
 
 
 def _loopback(host: str | None) -> bool:

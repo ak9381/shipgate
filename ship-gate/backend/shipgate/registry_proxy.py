@@ -10,7 +10,7 @@ decide() is the answer for one version: OSV asked fresh (MAL or unknown blocks; 
 version a person allowed (ledger "approved") is served. Everything else is held in one install burst per laptop (bursts.py). There is no clean cache.
 
 The npm routes (main.py) use parse_npm_path, rewrite_packument (every tarball URL points back at the gate), npm_dist
-(the upstream URL and integrity, from a short dist cache) and stream_verified (hash while streaming, fixed hosts only).
+(the upstream URL and integrity, from a short dist cache) and fetch_verified (read the whole file, check its hash, only then send it; fixed hosts only).
 """
 
 from __future__ import annotations
@@ -458,12 +458,12 @@ def _expected_digest(expected: str) -> tuple[str, bytes]:
     raise RegistryError("no sha512 or sha256 to check the file against; fail closed")
 
 
-def stream_verified(url: str, expected: str, max_bytes: int) -> Iterator[bytes]:
-    """Yield the file while hashing it. The last chunk is held back until the whole file matches `expected`.
+def fetch_verified(url: str, expected: str, max_bytes: int) -> memoryview:
+    """Read the whole file, check it against `expected`, and only then hand it back. Verify then send.
 
-    A mismatch or a file over max_bytes raises RegistryError, so the client gets a cut body. Be clear about what this
-    buys: the earlier chunks were already sent, so holding back the last one only truncates the body. The real
-    protection is npm's own integrity check (and pip's #sha256), which the proxy keeps unchanged in the packument.
+    Nothing reaches the client before the hash matches: a cut stream was not enough, because npm on Windows extracted
+    a truncated tampered tarball and then could not clean it up (ENOTEMPTY). A mismatch or a file over max_bytes
+    (counted while reading) raises RegistryError. The streams cap and the decide cap bound how many buffers exist.
     """
     from shipgate.registry_live import RegistryError
 
@@ -471,28 +471,21 @@ def stream_verified(url: str, expected: str, max_bytes: int) -> Iterator[bytes]:
         raise RegistryError("refusing a URL outside the fixed registry hosts")
     algorithm, want = _expected_digest(expected)
     digest = hashlib.new(algorithm)
-    size = 0
-    held: bytes | None = None
+    buffer = bytearray()
     source = (_streamer or http_stream)(url, max_bytes)
     try:
         for chunk in source:
-            if not chunk:
-                continue
-            size += len(chunk)
-            if size > max_bytes:
+            if len(buffer) + len(chunk) > max_bytes:
                 raise RegistryError(f"file is over the {max_bytes} byte cap")
             digest.update(chunk)
-            if held is not None:
-                yield held
-            held = chunk
-        if not hmac.compare_digest(digest.digest(), want):
-            raise RegistryError("the file does not match its integrity; fail closed")
-        if held is not None:
-            yield held
+            buffer += chunk
     finally:
         close = getattr(source, "close", None)
         if close is not None:
             close()
+    if not hmac.compare_digest(digest.digest(), want):
+        raise RegistryError("the file does not match its integrity; fail closed")
+    return memoryview(buffer)  # no second copy of the file
 
 
 def preflight(team: str, laptop: str, pairs: list[tuple[str, str]]) -> tuple[int, dict]:
