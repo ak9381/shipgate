@@ -156,3 +156,31 @@ def test_allow_once_grant_is_scoped_to_the_team_that_granted_it(client, trial_te
     again = _signed(client, "/api/v1/install/check", benign(), tid, key).json()
     assert again["artefact_sha256"] == first["artefact_sha256"]
     assert again["status"] == "allowed_once"
+
+
+def test_trial_ci_gate_is_never_stored_or_published_without_its_team(client, trial_team, monkeypatch):
+    """Same rule for a judge's trial release through the signed CI webhook."""
+    from tests.test_trial import _ci_body
+
+    tid, key = trial_team  # bound to ak9381/chai-shop, the repo in _ci_body's run URL
+    seen: list[str] = []
+    add, publish = store.add_gate, store.publish
+
+    def added(gate):
+        seen.append(gate.team)
+        add(gate)
+
+    def published(channel, key_, message):
+        gate = store.get_gate(str(message.get("gate_id") or (message.get("gate") or {}).get("id") or ""))
+        if gate is not None:
+            seen.append(gate.team)
+        publish(channel, key_, message)
+
+    monkeypatch.setattr(store, "add_gate", added)
+    monkeypatch.setattr(store, "publish", published)
+    raw = _ci_body()
+    sig = "sha256=" + hmac.new(key.encode(), raw, hashlib.sha256).hexdigest()
+    response = client.post("/api/v1/ci/webhook", content=raw,
+                           headers={"content-type": "application/json", "x-shipgate-signature": sig, "x-shipgate-team": tid})
+    assert response.status_code == 200, response.text
+    assert seen and set(seen) == {tid}

@@ -1099,6 +1099,7 @@ def open_ci(body: dict) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
         signals={"headline": changed["headline"]} if changed and changed["headline"] else None,
+        team=str(body.get("team") or ""),  # verified signer, on the gate before any save or publish
     )
     from shipgate.change_kinds import incident_class, kind_for_ci
 
@@ -1263,6 +1264,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
         signals={"headline": headline} if headline else None,
+        team=str(body.get("team") or ""),  # verified signer, on the gate before any save or publish
     )
     if deps.changes or deps.findings:
         from shipgate.change_kinds import incident_class
