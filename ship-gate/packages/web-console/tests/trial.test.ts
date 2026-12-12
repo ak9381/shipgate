@@ -16,13 +16,23 @@ const R: TrialResult = {
 
 test("steps name the handle, the code and the template, never the key", () => {
   const steps = trialSteps(R);
-  assert.equal(steps.length, 5);
+  assert.equal(steps.length, 8);
   const all = steps.join("\n");
   assert.ok(all.includes("* @octocat"));
   assert.ok(all.includes("042917"));
   assert.ok(all.includes("github.com/ak9381/chai-shop"));
   assert.equal(steps[2], "In your copy, replace the line in .github/CODEOWNERS with: * @octocat, and commit it to main.");
   for (const step of steps) assert.ok(!step.includes(R.key));
+});
+
+test("trial steps include the laptop path", () => {
+  const steps = trialSteps(R);
+  assert.ok(steps.some((s) => s.includes("shipgate registry on")));
+  assert.ok(steps.some((s) => s.includes(R.team_id)));
+  assert.equal(steps[4], "On your laptop, install the CLI: curl -fsSL https://gate.example/install.sh | sh (Windows: irm https://gate.example/install.ps1 | iex).");
+  assert.equal(steps[5], "Set SHIPGATE_TEAM_ID=trial-abc123 and set SHIPGATE_TEAM_KEY to the key shown above, then run shipgate registry on (or shipgate guard on).");
+  assert.equal(steps[6], "Run npm install moment@2.29.1. It has known security advisories, so the gate holds it and your phone rings.");
+  assert.equal(steps[7], "Run the Release workflow. Your phone rings.");
 });
 
 test("line 1 names Gemini Live only when the server runs it", () => {

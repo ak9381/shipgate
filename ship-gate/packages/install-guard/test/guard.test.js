@@ -3,7 +3,8 @@ import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addedPackages, aliasSpec, configuredApi, laptopLabel, partialParse, requestedTarget, toolCommand } from "../lib/guard.js";
+import crypto from "node:crypto";
+import { addedPackages, aliasSpec, configuredApi, laptopLabel, partialParse, requestedTarget, signedHeaders, toolCommand } from "../lib/guard.js";
 
 const dryRun = "add lodahs 0.0.1\nadd left-pad 1.3.0\nchange is-odd 1.0.0 => 3.0.1\n{\"added\":2}\n";
 
@@ -67,4 +68,16 @@ test("test_shim_sends_the_same_laptop_label_as_the_cli", () => {
   assert.equal(laptopLabel("Dev Mac_2.local"), "Dev-Mac-2");
   assert.equal(laptopLabel("x".repeat(60)), "x".repeat(40));
   assert.equal(laptopLabel(""), "");
+});
+
+test("signs the body with the team key when both team id and key are set", () => {
+  const raw = '{"package_name":"demo-young"}';
+  const headers = signedHeaders(raw, { SHIPGATE_TEAM_ID: "trial-x", SHIPGATE_TEAM_KEY: "k".repeat(64) + "\n" });
+  assert.equal(headers["x-shipgate-team"], "trial-x");
+  assert.equal(headers["x-shipgate-signature"], "sha256=" + crypto.createHmac("sha256", "k".repeat(64)).update(raw).digest("hex"));
+});
+
+test("stays unsigned without a team key", () => {
+  assert.deepEqual(signedHeaders("{}", { SHIPGATE_TEAM_ID: "trial-x" }), { "content-type": "application/json" });
+  assert.deepEqual(signedHeaders("{}", {}), { "content-type": "application/json" });
 });

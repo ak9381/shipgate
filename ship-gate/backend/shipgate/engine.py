@@ -485,6 +485,7 @@ def _finish(
     t0_server_ns: int | None = None,
     t0_client_ns: int | None = None,
     t1_ns: int | None = None,
+    team: str = "",
 ) -> Gate:
     gate_id = _gid("g_")
     fp = triage.fingerprint(package, [item.rule_id for item in findings])
@@ -577,6 +578,7 @@ def _finish(
         fingerprint=fp,
         codeowners=codeowners,
         verdict_pending=pending,
+        team=team,
     )
     from shipgate.risk import tier_from_signals
 
@@ -707,7 +709,7 @@ def _tag_install(gate_id: object, body: dict) -> None:
         store.note_laptop(gate.team, gate.laptop, decision={"package": package, "decision": laptop_decision(gate), "gate_id": gate.id})
 
 
-def run_preinstall(body: dict) -> dict:
+def run_preinstall(body: dict, team: str = "") -> dict:
     from shipgate import registry_live
     from shipgate.preinstall import _check, evaluate
 
@@ -716,7 +718,7 @@ def run_preinstall(body: dict) -> dict:
         # One source of truth: the same live lookup and checks as the spoken "install <name>@<version>".
         from shipgate.services import begin_dev_install
 
-        opened = begin_dev_install(*bare, dependencies=body.get("dependencies"))
+        opened = begin_dev_install(*bare, dependencies=body.get("dependencies"), team=team)
         report = {
             "decision": opened.get("decision") or "block",
             "status": opened.get("status"),
@@ -769,6 +771,7 @@ def run_preinstall(body: dict) -> dict:
         started=started,
         marks={"t0": started, "t1": time.perf_counter()},
         codeowners=str(body.get("codeowners") or ""),
+        team=team,
     )
     gate.checks = report["checks"]
     gate.identity_sha256 = report.get("identity_sha256") or ""
@@ -829,7 +832,7 @@ def _decode_tarball(body: dict) -> tuple[bytes, Finding | None]:
         return b"", Finding("resolution-failed", "block", "tarball encoding failed; fail closed")
 
 
-def check_install(body: dict) -> dict:
+def check_install(body: dict, team: str = "") -> dict:
     started = time.perf_counter()
     t0_server = time.time_ns()
     marks = {"t0": started, "t1": started}
@@ -848,6 +851,7 @@ def check_install(body: dict) -> dict:
             package=name,
             started=started,
             marks=marks,
+            team=team,
         )
         gate.fail_closed = True
         _tag_install(gate.id, body)
@@ -871,7 +875,7 @@ def check_install(body: dict) -> dict:
     findings.extend(advised)
     marks["t1"] = time.perf_counter()
     t1_ns = time.time_ns()
-    one_shot = store.consume_one_shot(announced)
+    one_shot = store.consume_one_shot(announced, team)
     gate = _finish(
         kind="install",
         repo=name,
@@ -887,6 +891,7 @@ def check_install(body: dict) -> dict:
         t0_server_ns=t0_server,
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
+        team=team,
     )
     from shipgate.preinstall import advisory_items
 
@@ -1094,6 +1099,7 @@ def open_ci(body: dict) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
         signals={"headline": changed["headline"]} if changed and changed["headline"] else None,
+        team=str(body.get("team") or ""),  # verified signer, on the gate before any save or publish
     )
     from shipgate.change_kinds import incident_class, kind_for_ci
 
@@ -1258,6 +1264,7 @@ def _open_ci_tarball(body: dict, started: float, t0_server: int) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
         signals={"headline": headline} if headline else None,
+        team=str(body.get("team") or ""),  # verified signer, on the gate before any save or publish
     )
     if deps.changes or deps.findings:
         from shipgate.change_kinds import incident_class
@@ -2088,7 +2095,7 @@ def _speak(
             gate.decision = "hold"
             accepted = True
     elif intent == "allow_once":
-        store.grant_one_shot(spoken, gate.id)
+        store.grant_one_shot(spoken, gate.id, gate.team)
         gate.status = "allow_once_granted"
         gate.decision = "hold"
     elif intent == "swap":

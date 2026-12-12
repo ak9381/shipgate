@@ -328,18 +328,25 @@ class Store:
             )
             self._persist_key("fingerprint", digest)
 
-    def grant_one_shot(self, artefact_sha: str, gate_id: str) -> None:
-        with self._lock:
-            self.one_shots[artefact_sha] = {"remaining": 1, "source_gate": gate_id}
-            self._persist_key("one_shot", artefact_sha)
+    @staticmethod
+    def _one_shot_key(artefact_sha: str, team: str) -> str:
+        # A team's grant is only for that team: trial B or an unsigned caller with the same bytes cannot use it.
+        return f"{team}|{artefact_sha}" if team else artefact_sha
 
-    def consume_one_shot(self, artefact_sha: str) -> bool:
+    def grant_one_shot(self, artefact_sha: str, gate_id: str, team: str = "") -> None:
+        key = self._one_shot_key(artefact_sha, team)
         with self._lock:
-            row = self.one_shots.get(artefact_sha)
+            self.one_shots[key] = {"remaining": 1, "source_gate": gate_id}
+            self._persist_key("one_shot", key)
+
+    def consume_one_shot(self, artefact_sha: str, team: str = "") -> bool:
+        key = self._one_shot_key(artefact_sha, team)
+        with self._lock:
+            row = self.one_shots.get(key)
             if not row or row.get("remaining", 0) < 1:
                 return False
             row["remaining"] -= 1
-            self._persist_key("one_shot", artefact_sha)
+            self._persist_key("one_shot", key)
             return True
 
     def get_approval(self, key: str) -> dict | None:
