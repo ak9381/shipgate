@@ -101,10 +101,17 @@ def rules() -> dict[str, Rule]:
             _env_int("SHIPGATE_RL_TRIAL_PER_DAY", 10),
             "Too many trial keys from this address. Try again later.",
         ),
+        "registry": Rule(
+            "registry",
+            _env_int("SHIPGATE_RL_REGISTRY_PER_MIN", 600),
+            60.0,
+            _env_int("SHIPGATE_RL_REGISTRY_PER_DAY", 20000),
+            "Too many registry requests from this address. Wait a minute and try again.",
+        ),
     }
 
 
-# Which HTTP routes count against which bucket. Only POST is limited; reads are free.
+# Which HTTP routes count against which bucket. Only POST is limited, plus the registry proxy reads below.
 ROUTES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^/api/v1/(talk|preinstall|install/check|ci/webhook|cloud-deploy/notification|break-glass)$"), "mutate"),
     (re.compile(r"^/api/v1/metrics/latency/bench$"), "mutate"),
@@ -122,6 +129,10 @@ FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")
 def bucket_for(method: str, path: str) -> str | None:
     if method.upper() == "GET" and path == "/api/v1/setup/status":
         return "setup"
+    # GET is the proxy read and POST the burst preflight. FastAPI's @app.get answers HEAD with 405; HEAD is listed
+    # anyway so a HEAD route added later never skips the limit.
+    if method.upper() in ("GET", "HEAD", "POST") and path.startswith("/registry/"):
+        return "registry"
     if method.upper() != "POST":
         return None
     for pattern, name in ROUTES:
@@ -234,7 +245,7 @@ def public_limits() -> dict:
 
 
 class RateLimitMiddleware:
-    """Pure ASGI. Limits the POST routes listed in ROUTES and GET /api/v1/setup/status. Websockets check their own buckets."""
+    """Pure ASGI. Limits the POST routes listed in ROUTES, GET /api/v1/setup/status and /registry/ reads. Websockets check their own buckets."""
 
     def __init__(self, app) -> None:
         self.app = app

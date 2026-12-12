@@ -71,7 +71,7 @@ DEV_INSTALL_CONTEXT = {"ecosystem": "npm", "phase": "install", "diff_text": "", 
 DEV_INSTALL_SERVICE = "developer install"
 
 
-def _live_state(name: str, spec: str, context: dict | None = None) -> dict:
+def _live_state(name: str, spec: str, context: dict | None = None, packument: dict | None = None) -> dict:
     from shipgate import registry_live
 
     if context is None:
@@ -85,7 +85,7 @@ def _live_state(name: str, spec: str, context: dict | None = None) -> dict:
 
         prefetch_osv("npm", spec.rsplit("@", 1)[0], spec.rsplit("@", 1)[1])
     try:
-        body.update(registry_live.lookup(spec))
+        body.update(registry_live.lookup(spec, packument=packument))
     except Exception as exc:  # network, timeout, parse, bad spec: fail closed
         reason = str(exc) if isinstance(exc, registry_live.RegistryError) else type(exc).__name__
         body["package_name"] = spec.rsplit("@", 1)[0] if spec.rfind("@") > 0 else spec
@@ -217,7 +217,6 @@ def begin_dev_install(name: str, version: str, dependencies: list | None = None)
     The gate binds to the package identity (name, version, integrity), so a spoken go or allow is for
     exactly this package. It always opens a voice session; risk only changes the words.
     """
-    from shipgate.chain import sha256_hex
     from shipgate.preinstall import identity_bytes
 
     spec = f"{name}@{version}"
@@ -225,7 +224,13 @@ def begin_dev_install(name: str, version: str, dependencies: list | None = None)
     if dependencies is not None:
         # What npm would add with it (the CLI's dry run). The dependency check reads OSV and publish times.
         body["dependencies"] = dependencies
-    artefact = identity_bytes(body)
+    return open_dev_install(body, identity_bytes(body))
+
+
+def open_dev_install(body: dict, artefact: bytes) -> dict:
+    """The install gate for a body already read: one package, or a laptop's install burst (bursts.py)."""
+    from shipgate.chain import sha256_hex
+
     body["image_digest"] = "sha256:" + sha256_hex(artefact)
     return _release_from_body(DEV_INSTALL_SERVICE, body, gate_kind="preinstall", artefact=artefact)
 
@@ -268,7 +273,9 @@ def _release_from_body(service: str, body: dict, *, gate_kind: str = "release", 
     meta = {"service": service, "phase": "release"}
     if live_registry and not body.get("registry_failed"):
         # Registry text is untrusted. build_bundle puts meta inside the nonce fence.
-        meta["registry"] = registry_live.fenced_facts(body)
+        # A burst (merge body) fences the facts of every package in it.
+        added = body.get("added_packages")
+        meta["registry"] = [registry_live.fenced_facts(item) for item in added] if isinstance(added, list) and added else registry_live.fenced_facts(body)
     digest = str(body.get("image_digest") or "")
     line = str(body.get("line") or service)
     kind = "dependency" if line.startswith("install ") else change_kinds.kind_for_release(line, body)
@@ -360,6 +367,27 @@ def _headline(checks: list[dict]) -> str:
     return ""
 
 
+def report_findings(report: dict, registry_label: str) -> tuple[list, dict]:
+    """Findings for every check that did not allow, and the source label of each finding."""
+    from shipgate.models import Finding
+
+    sources = {f"preinstall-{item['id']}": item.get("source", FIXTURE_SOURCE) for item in report["checks"]}
+    findings = [
+        Finding(
+            "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}",
+            "block" if item["decision"] == "block" else "high",
+            item["reason"],
+            item["name"],
+            # A check that carries its own cited excerpt (check 8) gets its own E-id in the bundle.
+            excerpt_text=str((item.get("excerpt") or {}).get("text") or "") if isinstance(item.get("excerpt"), dict) else "",
+        )
+        for item in report["checks"]
+        if item["decision"] != "allow"
+    ]
+    sources["registry-lookup"] = registry_label
+    return findings, sources
+
+
 def _open_gate(
     *,
     service: str,
@@ -378,22 +406,8 @@ def _open_gate(
     from shipgate import change_kinds
     from shipgate.chain import sha256_hex
     from shipgate.engine import _finish, _publish_gate, public_gate
-    from shipgate.models import Finding
 
-    sources = {f"preinstall-{item['id']}": item.get("source", FIXTURE_SOURCE) for item in report["checks"]}
-    findings = [
-        Finding(
-            "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}",
-            "block" if item["decision"] == "block" else "high",
-            item["reason"],
-            item["name"],
-            # A check that carries its own cited excerpt (check 8) gets its own E-id in the bundle.
-            excerpt_text=str((item.get("excerpt") or {}).get("text") or "") if isinstance(item.get("excerpt"), dict) else "",
-        )
-        for item in report["checks"]
-        if item["decision"] != "allow"
-    ]
-    sources["registry-lookup"] = source["label"]
+    findings, sources = report_findings(report, source["label"])
     headline = _headline(report["checks"])
     gate = _finish(
         kind=gate_kind,
