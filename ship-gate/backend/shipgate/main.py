@@ -216,6 +216,8 @@ class InstallIn(BaseModel):
     resolution_error: str | None = None
     requested_by: str = "api"
     command: str = ""
+    # A label only (store.clean_laptop drops anything else). Never used for auth.
+    laptop: str | None = None
 
 
 class CIIn(BaseModel):
@@ -777,11 +779,41 @@ def _is_trial(gate) -> bool:
     return str(getattr(gate, "team", "") or "").startswith("trial-")
 
 
+def _laptop_viewer(request: Request) -> set[str] | None | bool:
+    """Who may see laptop names: None for the owner, the trial teams a scoped phone or trial key proves, else False.
+
+    The owner is the demo key header, a phone token with no scope, or loopback when SHIPGATE_DEMO_KEY is unset."""
+    from shipgate import device_auth, limits
+
+    if limits.demo_key_ok(request.headers):
+        return None
+    token = device_auth.token_from(request.headers)
+    if token:
+        result = device_auth.verify(token)
+        if result["ok"] and not result.get("scope"):
+            return None
+    teams = _trial_teams(request)
+    if teams:
+        return teams
+    if not limits.demo_key_set() and limits.exempt_peer(request.headers, request.client.host if request.client else None):
+        return None
+    return False
+
+
+def _shown_gate(gate, viewer: set[str] | None | bool) -> dict:
+    """public_gate plus the laptop label, only for the owner (non-trial gates) or the gate's own trial."""
+    body = engine.public_gate(gate)
+    if (viewer is None and not _is_trial(gate)) or (isinstance(viewer, set) and gate.team in viewer):
+        body["laptop"] = getattr(gate, "laptop", "") or ""
+    return body
+
+
 @app.get("/api/v1/gates")
 def list_gates(request: Request, status: str | None = None) -> dict:
     # A trial gate names a judge's repo: only that trial's phone or key lists it.
     mine = _trial_teams(request)
-    gates = [engine.public_gate(gate) for gate in store.list_gates() if not _is_trial(gate) or gate.team in mine]
+    viewer = _laptop_viewer(request)
+    gates = [_shown_gate(gate, viewer) for gate in store.list_gates() if not _is_trial(gate) or gate.team in mine]
     if status:
         gates = [gate for gate in gates if gate["status"] == status]
     return {"gates": gates, "chain": store.chain_report()}
@@ -904,11 +936,35 @@ def approver_signals(approver_id: str) -> dict:
 
 
 @app.get("/api/v1/gates/{gate_id}")
-def get_gate(gate_id: str) -> dict:
+def get_gate(gate_id: str, request: Request) -> dict:
     gate = store.get_gate(gate_id)
     if gate is None:
         raise HTTPException(status_code=404, detail="unknown gate")
-    return engine.public_gate(gate)
+    return _shown_gate(gate, _laptop_viewer(request))
+
+
+@app.post("/api/v1/laptops/heartbeat")
+async def laptop_heartbeat(request: Request) -> dict:
+    """A laptop says its guard state: {"laptop", "guard": "on"|"off"|"proxy"}. Signed like the CI webhook; this and a
+    registry token are the only ways a laptop row is created."""
+    from shipgate.store import GUARD_STATES, clean_laptop
+
+    body, team = await _signed_json(request, 1024)
+    laptop = clean_laptop(body.get("laptop")) if isinstance(body, dict) else ""
+    guard = body.get("guard") if isinstance(body, dict) else None
+    if not laptop or guard not in GUARD_STATES:
+        raise HTTPException(status_code=400, detail="fail closed: send laptop (a short plain label) and guard (on, off or proxy)")
+    store.note_laptop(team or "", laptop, guard=guard, create=True)
+    return {"ok": True}
+
+
+@app.get("/api/v1/laptops")
+def list_laptops(request: Request) -> dict:
+    """The owner sees every laptop outside a trial; a trial's phone or key sees only that trial's. Anyone else: none."""
+    viewer = _laptop_viewer(request)
+    if viewer is False:
+        return {"laptops": [], "scoped": False}
+    return {"laptops": store.laptops_for(viewer), "scoped": True}
 
 
 @app.post("/api/v1/gates/{gate_id}/investigate")

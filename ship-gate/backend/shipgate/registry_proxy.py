@@ -174,7 +174,21 @@ def clear_caches() -> None:
         _dist.clear()
 
 
+LAPTOP_WORD = {"serve": "served", "held": "held", "block": "blocked"}
+
+
 def decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file_hash: str, packument: dict | None = None) -> Decision:
+    """_decide, then the laptop's row on the Laptops panel. A valid token may create that row."""
+    from shipgate.store import store
+
+    decision = _decide(team, laptop, ecosystem, name, version, file_hash, packument)
+    if decision.action in LAPTOP_WORD:
+        store.note_laptop(team, laptop, guard="proxy", create=True,
+                          decision={"package": f"{name}@{version}", "decision": LAPTOP_WORD[decision.action], "gate_id": decision.gate_id})
+    return decision
+
+
+def _decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file_hash: str, packument: dict | None = None) -> Decision:
     """serve only a version this team's ledger says a person approved. Fixed order: OSV, blocked rows, approved row, held."""
     from shipgate import bursts, ledger
 

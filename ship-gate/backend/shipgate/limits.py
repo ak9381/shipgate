@@ -121,6 +121,7 @@ ROUTES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^/api/v1/gates/[^/]+/sandbox-(events|report)$"), "sandbox"),
     (re.compile(r"^/api/v1/setup/(phone-hello|ci-ping)$"), "setup"),
     (re.compile(r"^/api/v1/devices/(pair|code)$"), "setup"),
+    (re.compile(r"^/api/v1/laptops/heartbeat$"), "setup"),
     (re.compile(r"^/api/v1/trial$"), "trial"),
 ]
 FIXTURE_FLIP = re.compile(r"^/api/v1/gates/[^/]+/fixture/flip-artefact-bit$")

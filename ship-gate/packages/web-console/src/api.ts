@@ -1,6 +1,8 @@
 /* Thin fetch layer. Every path is relative unless VITE_SHIPGATE_API is set,
    so the built console works when FastAPI serves it at "/". */
 
+import type { Laptop } from "./installs";
+
 const BASE = String(import.meta.env.VITE_SHIPGATE_API ?? "").replace(/\/+$/, "");
 
 export function apiUrl(path: string): string {
@@ -13,8 +15,23 @@ export function wsUrl(path: string): string {
   return `${proto}://${window.location.host}${path}`;
 }
 
+/* Who is looking: the phone token the phone page on this origin keeps (phone.js DEVICE_KEY) and the owner's demo key
+   (session storage, never the URL). The server shows laptop names only to the owner or the laptop's own trial. */
+export function viewerHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  try {
+    const device = window.localStorage.getItem("shipgate.phone.device");
+    if (device) headers["x-shipgate-device"] = device;
+    const key = window.sessionStorage.getItem("shipgate-demo-key");
+    if (key) headers["x-shipgate-demo-key"] = key;
+  } catch {
+    /* Storage blocked: an anonymous view. */
+  }
+  return headers;
+}
+
 export async function readJson<T>(path: string): Promise<T> {
-  const response = await fetch(apiUrl(path));
+  const response = await fetch(apiUrl(path), { headers: viewerHeaders() });
   if (!response.ok) throw new Error(String(response.status));
   return (await response.json()) as T;
 }
@@ -60,6 +77,11 @@ export type Health = {
   /* True when this server hands out 24 h trials (SHIPGATE_TRIAL=1). */
   trial_enabled?: boolean;
 };
+
+/* The Laptops panel. scoped false: this viewer is anonymous and sees no laptops. */
+export async function readLaptops(): Promise<{ laptops: Laptop[]; scoped: boolean }> {
+  return await readJson<{ laptops: Laptop[]; scoped: boolean }>("/api/v1/laptops");
+}
 
 /* /api/v1/health first; /healthz is reserved on Cloud Run but still works locally. */
 export async function readHealth(): Promise<Health> {

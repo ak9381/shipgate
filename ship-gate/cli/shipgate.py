@@ -962,6 +962,7 @@ def cmd_install(args) -> int:
             "package_name": name,
             "version": version,
             "requested_by": "shipgate-cli",
+            "laptop": laptop_label(),
             "command": f"npm install {name}@{version}",
             "dependencies": dependencies,
         }
@@ -1348,10 +1349,12 @@ def cmd_guard(args) -> int:
             say(line)
         if not installed:
             say("guard files are not installed; run the installer from your gate")
+        send_heartbeat(_api(args)[0], "on" if on else "off")
         return OK
     if args.action == "status":
         npm = shutil.which("npm") or ""
         on = bool(npm) and _same_folder(Path(npm).parent, guard_bin)
+        send_heartbeat(_api(args)[0], "on" if on else "off")
         say(f"guard {'on' if on else 'off'}: npm is {npm or 'not found'}")
         say(f"PATH line {'present' if path_has(GUARD_LINE, guard_bin) else 'not set'} ({path_where()})")
         if not installed:
@@ -1372,6 +1375,7 @@ def cmd_guard(args) -> int:
         return ERROR
     if not IS_WINDOWS:
         say("guard on: in a new terminal, npm install and npx ask the gate first.")
+        send_heartbeat(_api(args)[0], "on")
         return OK
     for note in ps_profile_lines(True):
         say(note)
@@ -1380,6 +1384,7 @@ def cmd_guard(args) -> int:
         say(line)
     if on:
         say(windows_headline(_found, guard_bin))
+        send_heartbeat(_api(args)[0], "on")
         return OK
     say("fail closed: a new PowerShell window does not run the guard yet (see above). shipgate guard off undoes this.")
     return ERROR
@@ -1395,6 +1400,17 @@ LAPTOP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,39}")  # the server's registr
 def laptop_label() -> str:
     """The hostname's first label, other characters made '-', at most 40. Only a label, never auth."""
     return re.sub(r"[^A-Za-z0-9-]", "-", socket.gethostname().split(".")[0])[:40]
+
+
+def send_heartbeat(api: str, guard: str) -> None:
+    """Tell the gate this laptop's guard state for its Laptops panel. Best effort and silent: it never changes an
+    install. Registry mode wins: npm then downloads through the gate whatever the guard says."""
+    if not api or check_api(api):
+        return
+    try:
+        signed_post(api, "/api/v1/laptops/heartbeat", {"laptop": laptop_label(), "guard": "proxy" if registry_mode(api) else guard}, timeout=5)
+    except Exception:
+        pass
 
 
 def registry_token(team: str, key: str, laptop: str) -> str:
@@ -1448,6 +1464,7 @@ def cmd_registry(args) -> int:
         url = url or _npmrc_value("registry=")
         if api and url.rstrip("/") == f"{api}/registry/npm":
             say_line("ok", f"registry on: npm uses {api}/registry/npm/")
+            send_heartbeat(api, "proxy")
         elif not api and _npmrc_block(_profile_text(path)):
             ours = _npmrc_block(_profile_text(path)).split("\n")[1][len("registry=") :]
             say_line("warn", f"registry on: npm uses {ours}, but the gate address is not set (SHIPGATE_API_URL or shipgate setup)")
@@ -1500,6 +1517,7 @@ def cmd_registry(args) -> int:
     finally:
         os.umask(old)
     say_line("ok", f"registry on: npm uses {api}/registry/npm/ (laptop {laptop})")
+    send_heartbeat(api, "proxy")
     say_line("warn", "a project .npmrc or npm --registry skips the gate. shipgate registry off undoes this.")
     return OK
 
