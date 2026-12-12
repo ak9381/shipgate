@@ -306,6 +306,12 @@ def _rollout_state(gate) -> dict:
     }
 
 
+def _words(text: str, gate) -> str:
+    """Our fixed instruction text for this gate: an install gate is an install, never a release (13 Dec 2026).
+    Only our own words go through here, never the fenced data."""
+    return text.replace("release", "install") if getattr(gate, "kind", "") in {"preinstall", "install"} else text
+
+
 def kickoff_text(gate, session, nonce: str) -> str:
     """The first message carries the hold reasons, so the model can speak at once.
 
@@ -335,8 +341,8 @@ def kickoff_text(gate, session, nonce: str) -> str:
             if (session.review or {}).get("verdict") == "pass"
             else " Then, if reviewer_question in the data is not empty, ask it in one short sentence; then listen."
         )
-        return f'{RESUME_KICKOFF} Say this line first, word for word: "{line}"{ask}\n' + json.dumps(fenced(data, nonce), ensure_ascii=False)
-    return KICKOFF + "\n" + json.dumps(fenced(_hold_reasons(gate, session), nonce), ensure_ascii=False)
+        return f'{_words(RESUME_KICKOFF, gate)} Say this line first, word for word: "{line}"{ask}\n' + json.dumps(fenced(data, nonce), ensure_ascii=False)
+    return _words(KICKOFF, gate) + "\n" + json.dumps(fenced(_hold_reasons(gate, session), nonce), ensure_ascii=False)
 
 
 def async_reason() -> bool:
@@ -360,8 +366,8 @@ def _declaration(name: str, description: str, properties: dict | None = None, re
     return declaration
 
 
-def tool_declarations() -> list[dict]:
-    return [
+def tool_declarations(gate=None) -> list[dict]:
+    return [{**d, "description": _words(d["description"], gate)} for d in [
         _declaration("get_hold_reasons", "Read why this release is held: package, risky checks in plain words, the hash prefix and the reviewer state."),
         _declaration(
             "submit_reason",
@@ -382,14 +388,14 @@ def tool_declarations() -> list[dict]:
             "The person said widen. Widen the canary to the next ring. Refused unless the rollout is live and every target in the current ring runs the approved build. The gate re-checks the bytes.",
         ),
         _declaration("rollback", "The person said roll back. Roll the release back to 0 percent. It only tightens."),
-    ]
+    ]]
 
 
-def live_config() -> dict:
+def live_config(gate=None) -> dict:
     config: dict = {
         "response_modalities": ["AUDIO"],
-        "system_instruction": SYSTEM_INSTRUCTION,
-        "tools": [{"function_declarations": tool_declarations()}],
+        "system_instruction": _words(SYSTEM_INSTRUCTION, gate),
+        "tools": [{"function_declarations": tool_declarations(gate)}],
         "input_audio_transcription": {},
         "output_audio_transcription": {},
     }
@@ -903,7 +909,7 @@ class LiveRelay:
             if self.client is None:
                 self.client = _client_factory()
             self.real = _is_real_client(self.client)
-            async with open_live_session(self.client, live_model(), live_config()) as live:
+            async with open_live_session(self.client, live_model(), live_config(self._gate())) as live:
                 self.live = live
                 self._audit("live.opened", {"session_id": self.session_id, "real": self.real, "voice": live_voice(), "language": live_language()})
                 await self.send_json({"type": "ready", "model": live_model(), "voice": live_voice(), "in_rate": 16000, "out_rate": 24000})

@@ -542,6 +542,11 @@ function installGate() {
   return !!g && (g.kind === "preinstall" || g.kind === "install");
 }
 
+// The fallback line while paged: an install gate is an install, never a release.
+function heldLine() {
+  return installGate() ? "An install is held for you." : "A release is held for you.";
+}
+
 // A release opened by the signed CI webhook. Its pipeline ships it: the pipeline re-hashes the bytes it is about to
 // deploy and calls the ship tool with that digest. The server refuses a ship call from this page for such a gate.
 function ciGate() {
@@ -1370,7 +1375,7 @@ function renderSandbox() {
     sbWasRunning = running;
     renderPrimary();
     renderFloor();
-    if (!running && state.phase === "paged" && state.gate && !asking()) setGateLine(plainLine() || promptText() || "A release is held for you.");
+    if (!running && state.phase === "paged" && state.gate && !asking()) setGateLine(plainLine() || promptText() || heldLine());
     renderHeroes();
     renderWho();
     renderReq();
@@ -1512,7 +1517,7 @@ function renderHeader() {
   const g = state.gate;
   const { name, version } = packageFacts(g);
   const label = g ? (g.repo || name || g.kind || "Release") : "";
-  el.service.textContent = g ? (String(g.team || "").startsWith("trial-") ? `${label} · Trial · repo not verified` : label) : state.notFound ? "Release not found" : "No release waiting";
+  el.service.textContent = g ? (String(g.team || "").startsWith("trial-") ? `${label} · Trial · repo not verified` : label) : state.notFound ? "Release not found" : "Nothing waiting";
   el.change.hidden = !g;
   if (g) {
     const parts = [];
@@ -2117,7 +2122,7 @@ async function handleUtterance(heard, tag, timing = null) {
   if (res.status === 401) {
     // Pairing is on and this gate is not a demo: the server refused the answer. The gate is still waiting.
     setPhase(phaseBefore === "checking" ? "paged" : phaseBefore);
-    toast("This release needs the paired phone. Still held.", "amber");
+    toast(`This ${installGate() ? "install" : "release"} needs the paired phone. Still held.`, "amber");
     return;
   }
   if (!res.ok || !res.body) {
@@ -3561,7 +3566,7 @@ function lockOn(g) {
   }
   setPhase("paged");
   renderHeader();
-  setGateLine((asking() && promptText()) || plainLine(g) || promptText() || "A release is held for you.");
+  setGateLine((asking() && promptText()) || plainLine(g) || promptText() || heldLine());
   if (SETTLED_STATUS.has(g.status) && !urgent(g)) { syncFinal(); return; }
   if (showClosed(g)) return;
   buzz([80, 120, 80]);
