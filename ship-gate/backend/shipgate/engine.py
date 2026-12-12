@@ -403,7 +403,7 @@ def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
         _land_verdict(gate_id, text, draft, floor)
     finally:
         gate = store.get_gate(gate_id)
-        if gate is not None and getattr(gate, "verdict_pending", False):
+        if gate is not None and getattr(gate, "verdict_pending", False) and gate.evidence_text == text:
             # Something failed after the model call: fail closed, never leave the gate pending forever.
             with gate_lock(gate_id):
                 gate.fail_closed = True
@@ -429,6 +429,10 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
     if gate is None:
         return
     with gate_lock(gate_id):
+        if gate.evidence_text != text:
+            # The evidence changed while the model ran (an install burst grew). The newer verdict decides.
+            store.append_event(gate.id, "verdict.stale", {"provider": provider}, _now())
+            return
         if not failed:
             _tightened_event(gate.id, "investigator", floor, model_route, model_text, provider, ok)
         current = gate.verdict_text or ""
@@ -1748,7 +1752,7 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
         if gate.burst:
             from shipgate import bursts
 
-            bursts.approve(gate)
+            bursts.approve(gate, speaker or "")
         store.append_event(
             gate.id,
             "voice.decision",
@@ -1787,7 +1791,7 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
     if gate.burst:
         from shipgate import bursts
 
-        bursts.approve(gate)
+        bursts.approve(gate, speaker or "")
     store.append_event(
         gate.id,
         "voice.decision",
@@ -1804,11 +1808,15 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
     return {"accepted": True, "intent": "allow_install", "status": gate.status, "install": True, "shipped": False}
 
 
-def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str) -> bool:
-    """A version joined an open install burst: new member set, checks and words. False once the burst is frozen,
-    so the hash a person is binding never changes under them (rule 8)."""
+def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str, meta: dict | None = None) -> bool:
+    """A version joined an open install burst: new member set, checks, words, and evidence over every member.
+
+    False once the burst is frozen, so the hash a person is binding never changes under them (rule 8). The fenced
+    evidence and the findings are rebuilt from all members, and the verdict is asked again: a go or allow waits for
+    it (verdict_pending), and a verdict over the older evidence is dropped when it lands."""
     from shipgate import bursts
     from shipgate.page import build_page
+    from shipgate.services import FIXTURE_SOURCE, _headline, _repoint_excerpts, report_findings
 
     with gate_lock(gate_id):
         gate = store.get_gate(gate_id)
@@ -1820,10 +1828,27 @@ def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str) -> b
         gate.announced_sha256 = gate.identity_sha256 = digest
         gate.image_digest = "sha256:" + digest
         gate.checks = report["checks"]
+        findings, sources = report_findings(report, str((gate.package_source or {}).get("label") or ""))
+        text, nonce, findings = evidence.build_bundle(f"gate {gate.id} kind={gate.kind} package={gate.package or gate.repo}", findings, meta or {})
+        gate.findings = [item.to_dict() for item in findings]
+        for item in gate.findings:
+            item["source"] = sources.get(str(item.get("rule_id") or ""), FIXTURE_SOURCE)
+        gate.evidence_text, gate.evidence_nonce = text, nonce
+        _repoint_excerpts(gate)
+        gate.headline = _headline(report["checks"])
+        floor = triage.route_for(findings)
+        draft = evidence.deterministic_verdict(floor, findings)
+        gate.verdict_text = draft
+        gate.verdict_pending = True
         session.prompt = prompt
         gate.page = build_page(gate.id, gate.session_id, prompt)
-        store.append_event(gate.id, "burst.refreshed", {"members": len(gate.burst.get("members") or []), "identity_sha256": digest}, _now())
+        store.append_event(gate.id, "burst.refreshed", {"members": len(gate.burst.get("members") or []), "identity_sha256": digest, "nonce": nonce}, _now())
+        store.append_event(gate.id, "verdict.pending", {"provider": "investigator", "decision": gate.decision, "evidence": "refreshed"}, _now())
         _publish_gate(gate)
+        if verdict_in_background():
+            _spawn(_complete_verdict, gate.id, text, draft, floor)
+        else:
+            _complete_verdict(gate.id, text, draft, floor)
         return True
 
 
