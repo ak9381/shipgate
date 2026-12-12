@@ -26,6 +26,19 @@ SG_TEAM="${SHIPGATE_TEAM_ID:-}"
 FLEET_REPORT="${SHIPGATE_FLEET_REPORT:-1}"
 HEALTH_PROBE="${SHIPGATE_HEALTH_PROBE:-1}"
 read_state() { cat "$SG_DIR/$1" 2>/dev/null || true; }
+# Calls to the service carry an identity token, so a service that needs auth (run.invoker) still answers.
+# With no token (a service that allows unauthenticated calls) the header is left out.
+AUTH=() AUTH_AT=0
+refresh_auth() { # once at start, then every 30 minutes (tokens live an hour)
+  local now svc tok
+  now="$(date +%s)"
+  [ $((now - AUTH_AT)) -lt 1800 ] && return 0
+  svc="$(gcloud run services describe "$RUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format='value(status.url)' 2>/dev/null || true)"
+  tok=""
+  [ -n "$svc" ] && tok="$(gcloud auth print-identity-token --audiences="$svc" 2>/dev/null || true)"
+  if [ -n "$tok" ]; then AUTH=(-H "authorization: Bearer ${tok}"); else AUTH=(); echo "note: no identity token; calling the service without one"; fi
+  AUTH_AT="$now"
+}
 GATE="$(read_state gate_id)"
 BOUND="$(read_state bound)"
 NEW="$(read_state new_revision)"
@@ -53,7 +66,7 @@ report_fleet() { # same signed snapshot as the deploy job; a failure is a warnin
   if [ -z "${SG_KEY:-}" ]; then echo "warning: fleet report skipped: no signing key"; return 1; fi
   percent="$(live_percent)" || { echo "warning: fleet report skipped: could not read Cloud Run traffic"; return 1; }
   case "$percent" in ''|*[!0-9]*) echo "warning: fleet report skipped: traffic '$percent' is not a number"; return 1 ;; esac
-  served="$(curl -fsS -m 15 "${NEW_URL}/version" 2>/dev/null | jq -r '.digest // empty' 2>/dev/null || true)"
+  served="$(curl -fsS -m 15 "${AUTH[@]}" "${NEW_URL}/version" 2>/dev/null | jq -r '.digest // empty' 2>/dev/null || true)"
   if [ -z "$served" ]; then
     served="$SERVED"
     echo "note: ${NEW}/version not readable now; reporting the digest the deploy job read from it"
@@ -85,6 +98,7 @@ if [ "$mode" = "deploy" ]; then
   fi
   echo "$PREV" > "$SG_DIR/previous_revision"
   echo "Serving now: $PREV"
+  refresh_auth
   # Deploy a new revision with no traffic, labelled with the digest.
   tag="c-${HEX:0:12}"
   # A re-run of the same digest: free the tag from the older revision first.
@@ -92,8 +106,10 @@ if [ "$mode" = "deploy" ]; then
     gcloud run services update-traffic "$RUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --remove-tags "$tag"
   fi
   # Label values are capped at 63 characters, so the label holds the first 32 hex characters.
+  suffix=()
+  [ -n "${BUILD_ID:-}" ] && suffix=(--revision-suffix "b-${BUILD_ID:0:8}")
   gcloud run deploy "$RUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" \
-    --image "$REF" --no-traffic --tag "$tag" \
+    --image "$REF" --no-traffic --tag "$tag" "${suffix[@]}" \
     --update-labels "shipgate-digest=${HEX:0:32}" --quiet
   NEW="$(gcloud run services describe "$RUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format='value(status.latestCreatedRevisionName)')"
   NEW_URL="$(gcloud run services describe "$RUN_SERVICE" --project "$GCP_PROJECT" --region "$GCP_REGION" --format=json | jq -r --arg t "$tag" '.status.traffic[] | select(.tag == $t) | .url')"
@@ -101,7 +117,7 @@ if [ "$mode" = "deploy" ]; then
   echo "$NEW_URL" > "$SG_DIR/new_url"
   echo "New revision $NEW at $NEW_URL (0 percent)"
   # Check the new revision serves the approved digest.
-  got="$(curl -fsS -m 30 --retry 3 "$NEW_URL/version" | jq -r .digest)"
+  got="$(curl -fsS -m 30 --retry 3 "${AUTH[@]}" "$NEW_URL/version" | jq -r .digest)"
   if [ "$got" != "sha256:${HEX}" ]; then
     echo "fail closed: the new revision reports '$got', not sha256:${HEX}. No traffic moved."; exit 1
   fi
@@ -133,7 +149,7 @@ probe_setup() { # tag the previous revision "stable" so it has its own URL; neve
 probe_round() { # $1 = base URL. Prints "<ok> <failed>". Any non-2xx or no answer is a failure.
   local ok=0 bad=0 item code
   for item in $PROBE_ITEMS; do
-    code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' -X POST -H 'content-type: application/json' \
+    code="$(curl -sS -o /dev/null -m 10 -w '%{http_code}' -X POST "${AUTH[@]}" -H 'content-type: application/json' \
       --data "{\"lines\":[{\"id\":\"${item}\",\"qty\":1}],\"card\":\"visa\"}" "${1%/}/api/checkout" 2>/dev/null)" || code=000
     case "$code" in 2??) ok=$((ok + 1)) ;; *) bad=$((bad + 1)) ;; esac
   done
@@ -187,16 +203,18 @@ if [ -z "$GATE" ] || [ -z "$NEW" ] || [ -z "$PREV" ] || [ -z "$SG_URL" ]; then
 fi
 minutes="${FOLLOW_MINUTES:-20}"
 case "$minutes" in ''|*[!0-9]*) minutes=20 ;; esac
-[ "$minutes" -gt 40 ] && minutes=40 # stays inside the job's 45-minute timeout
+[ "$minutes" -gt 35 ] && minutes=35 # leaves 10 minutes of the 45 minute step timeout for a rollback
 deadline=$(( $(date +%s) + minutes * 60 ))
 applied="$(live_percent)" || applied=""
 case "$applied" in ''|*[!0-9]*) back_to_previous "could not read Cloud Run traffic"; exit 1 ;; esac
+refresh_auth
 probe_setup || PREV_URL=""
 fails=0
 last=""
 echo "Following gate ${GATE} for up to ${minutes} min. Now: ${NEW} ${applied} percent, ${PREV} $((100 - applied)) percent."
 while [ "$(date +%s)" -lt "$deadline" ]; do
   sleep "$POLL_SECONDS"
+  refresh_auth
   if ! state="$(curl -fsS -m 20 "${SG_URL%/}/api/v1/gates/${GATE}/rollout")" || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$state"; then
     fails=$((fails + 1))
     echo "rollout state not readable (${fails} of 3)"
@@ -235,5 +253,5 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
   if [ "$action" = "serve" ] || [ "$action" = "freeze" ]; then report_health; fi
 done
 echo "warning: no widen to 100 percent within ${minutes} min"
-back_to_previous "no widen to 100 percent within ${minutes} min"
+back_to_previous "no widen to 100 percent within ${minutes} min" || exit 1
 exit 0

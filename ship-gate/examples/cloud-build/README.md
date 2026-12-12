@@ -50,13 +50,15 @@ Status: untested on a real Cloud Build run.
 
 ```bash
 gcloud builds submit --no-source --config ship-gate/examples/cloud-build/chai-shop-release.yaml \
-  --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_RELEASE_REF=<branch or commit>,_SHIPGATE_REF=<shipgate commit>
+  --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_RELEASE_REF=<branch or commit>,_SHIPGATE_REF=<shipgate commit sha>
 ```
 
+`_SHIPGATE_REF` has no default: the build fails closed until you set it to a pushed Ship Gate commit.
 It needs the same secret `shipgate-ci-key`, and the Cloud Build service account also needs `roles/run.developer` on
 the service, `roles/iam.serviceAccountUser` on its runtime account and `roles/artifactregistry.writer` on the image
-repository. The build timeout is 2 hours because a held gate waits for a person and the follow step watches for
-up to 40 minutes. Code from the released branch runs in its own container with no key and, per the Cloud Build
+repository, and `roles/run.invoker` so the /version check and the health probe can call the service with an
+identity token (a service that allows unauthenticated calls works without it). The build timeout is 2 hours because a held gate waits for a person and the follow step watches for
+up to 35 minutes. Code from the released branch runs in its own container with no key and, per the Cloud Build
 docs, no access to the build's credentials.
 
 ## Limits

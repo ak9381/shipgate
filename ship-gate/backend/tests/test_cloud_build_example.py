@@ -114,3 +114,46 @@ def test_canary_script_keeps_the_fail_safe():
     for s in ("--no-traffic", '"${NEW}=10,${PREV}=90"', "fleet/report", "rollout/health", "/rollout",
               "back_to_previous", "roll_back) want=0", 'unset SHIPGATE_CI_HMAC_SECRET'):
         assert s in script, s
+
+
+def test_no_substitution_inside_a_script_body():
+    # A substitution pasted into bash is code. Values go in through env: and are read as "$$NAME".
+    for doc in (load(), full()):
+        for step in doc["steps"]:
+            for arg in step.get("args", []):
+                assert "${_" not in arg, (step["id"], arg[:80])
+
+
+def test_full_release_needs_a_pinned_shipgate_ref():
+    doc = full()
+    assert doc["substitutions"]["_SHIPGATE_REF"] == ""
+    checkout = doc["steps"][0]
+    assert "SHIPGATE_REF=${_SHIPGATE_REF}" in checkout["env"]
+    assert 'if [ -z "$$SHIPGATE_REF" ]' in checkout["args"][-1]
+    assert "git clone -q --no-hardlinks /workspace/app /workspace/deploy" in checkout["args"][-1]
+    readme = (CONFIG.parent / "README.md").read_text(encoding="utf-8")
+    assert "_SHIPGATE_REF=<shipgate commit sha>" in readme
+
+
+def test_sandbox_container_relaxes_only_what_it_needs():
+    sandbox = {s["id"]: s for s in full()["steps"]}["sandbox"]["args"][-1]
+    assert "--security-opt seccomp=unconfined --security-opt apparmor=unconfined" in sandbox
+
+
+def test_follow_rolls_back_before_the_step_timeout():
+    script = (CONFIG.parent / "cloud-run-canary.sh").read_text(encoding="utf-8")
+    cap = int(re.search(r'\[ "\$minutes" -gt (\d+) \] && minutes=(\d+)', script).group(1))
+    follow = {s["id"]: s for s in full()["steps"]}["follow"]
+    assert int(follow["timeout"].rstrip("s")) - cap * 60 >= 600, "keep 10 minutes for the rollback"
+    # A rollback that fails must fail the build, on every path.
+    for line in script.splitlines():
+        if line.strip().startswith("back_to_previous ") or "; back_to_previous " in line or "then back_to_previous " in line:
+            assert "exit 1" in line or "|| exit 1" in line, line
+
+
+def test_canary_calls_cloud_run_with_an_identity_token_and_a_fresh_revision():
+    script = (CONFIG.parent / "cloud-run-canary.sh").read_text(encoding="utf-8")
+    assert "gcloud auth print-identity-token" in script
+    assert '"${AUTH[@]}"' in script
+    assert "--revision-suffix" in script
+    assert "BUILD_ID=$BUILD_ID" in {s["id"]: s for s in full()["steps"]}["deploy-canary"]["env"]

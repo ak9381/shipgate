@@ -17,10 +17,10 @@
 #
 # Run it with no local source (the first step clones the repo, as actions/checkout does):
 #   gcloud builds submit --no-source --config ship-gate/examples/cloud-build/chai-shop-release.yaml \
-#     --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_RELEASE_REF=<branch or commit>
+#     --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_RELEASE_REF=<branch or commit>,_SHIPGATE_REF=<shipgate commit sha>
 #
 # Timeouts: a held gate waits for a person. The gate step waits up to _WAIT_SECONDS (900) and the
-# follow step up to _FOLLOW_MINUTES (20, capped at 40), so the build timeout is 2 hours.
+# follow step up to _FOLLOW_MINUTES (20, capped at 35), so the build timeout is 2 hours.
 #
 # Secret: the Secret Manager secret shipgate-ci-key holds the signing key (the shared
 # SHIPGATE_CI_HMAC_SECRET, or your team's key with _SHIPGATE_TEAM_ID). Read only through
@@ -30,6 +30,8 @@
 #   roles/secretmanager.secretAccessor on the secret shipgate-ci-key (and nothing else in Secret Manager)
 #   roles/run.developer on the Cloud Run service, roles/iam.serviceAccountUser on its runtime account
 #   roles/artifactregistry.writer on the image repository
+#   roles/run.invoker on the service, so the /version check and the health probe can call it with an
+#   identity token (a service that allows unauthenticated calls works without it)
 #
 # Code from the released branch (the plan and pack tools, npm install scripts, the tests) never runs in
 # a step that holds the key or the build's Google credentials. It runs in its own container on Docker's
@@ -43,22 +45,27 @@ steps:
   - id: checkout
     name: gcr.io/cloud-builders/git
     entrypoint: bash
+    env:
+      - SHIPGATE_REF=${_SHIPGATE_REF}
+      - REPO=${_REPO}
+      - RELEASE_REF=${_RELEASE_REF}
     args:
       - -c
       - |
         set -euo pipefail
+        if [ -z "$$SHIPGATE_REF" ]; then echo "fail closed: set _SHIPGATE_REF to a Ship Gate commit sha"; exit 1; fi
         mkdir -p /workspace/sg /workspace/out
         git init -q /workspace/shipgate
-        git -C /workspace/shipgate fetch -q --depth 1 https://github.com/ak9381/shipgate "${_SHIPGATE_REF}"
+        git -C /workspace/shipgate fetch -q --depth 1 https://github.com/ak9381/shipgate "$$SHIPGATE_REF"
         git -C /workspace/shipgate checkout -q FETCH_HEAD
-        git clone -q "https://github.com/${_REPO}" /workspace/app
-        git -C /workspace/app checkout -q "${_RELEASE_REF}"
+        git clone -q "https://github.com/$$REPO" /workspace/app
+        git -C /workspace/app checkout -q "$$RELEASE_REF" --
         git -C /workspace/app rev-parse HEAD > /workspace/sg/commit
-        git clone -q /workspace/app /workspace/deploy
+        git clone -q --no-hardlinks /workspace/app /workspace/deploy
         git -C /workspace/deploy checkout -q "$$(cat /workspace/sg/commit)"
-        git -C /workspace/deploy fetch -q https://github.com/${_REPO} +refs/heads/main:refs/remotes/origin/main
+        git -C /workspace/deploy fetch -q "https://github.com/$$REPO" +refs/heads/main:refs/remotes/origin/main
         git -C /workspace/deploy show origin/main:tools/pack-artefact.js > /workspace/sg/pack-artefact.main.js
-        echo "release ${_RELEASE_REF} at $$(cat /workspace/sg/commit)"
+        echo "release $$RELEASE_REF at $$(cat /workspace/sg/commit)"
 
   # 2. A runner image for the branch's code: Node 22, with strace for the sandbox. No secrets in it.
   - id: runner-image
@@ -95,15 +102,18 @@ steps:
       - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
       - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
       - GITHUB_OUTPUT=/workspace/sg/open.out
+      - SERVICE=${_SERVICE}
+      - RELEASE_REF=${_RELEASE_REF}
+      - CONFIG_FILES=${_CONFIG_FILES}
     args:
       - -c
       - |
         set -euo pipefail
         python3 -c 'import os, urllib.request as u; u.urlopen(u.Request(os.environ["SHIPGATE_API_URL"].rstrip("/") + "/api/v1/warm", method="POST"), timeout=60)' || true
         packages="$$(sed -n 's/^packages=//p' /workspace/out/plan.out | tail -1)"
-        args=(--open-only --service "${_SERVICE}" --commit-sha "$$(cat /workspace/sg/commit)" --base-ref origin/main
-              --ref "${_RELEASE_REF}" --artefact /workspace/app/release/chai-shop.tgz --vendor-root .)
-        if [ -n "${_CONFIG_FILES}" ]; then args+=(--config-files "${_CONFIG_FILES}"); fi
+        args=(--open-only --service "$$SERVICE" --commit-sha "$$(cat /workspace/sg/commit)" --base-ref origin/main
+              --ref "$$RELEASE_REF" --artefact /workspace/app/release/chai-shop.tgz --vendor-root .)
+        if [ -n "$$CONFIG_FILES" ]; then args+=(--config-files "$$CONFIG_FILES"); fi
         if [ -n "$$packages" ]; then args+=(--sandbox); fi
         python3 /workspace/shipgate/ship-gate/scripts/ci_release_gate.py "$${args[@]}"
         sed -n 's/^gate_id=//p' /workspace/sg/open.out | tail -1 > /workspace/sg/gate_id
@@ -138,7 +148,7 @@ steps:
         unset SHIPGATE_CI_HMAC_SECRET
         add=()
         for spec in $$packages; do add+=(--add "$$spec"); done
-        docker run --rm --security-opt seccomp=unconfined -v /workspace/shipgate:/workspace/shipgate:ro \
+        docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined -v /workspace/shipgate:/workspace/shipgate:ro \
           -v /workspace/app:/workspace/app -v /workspace/out:/workspace/out sg-runner \
           python3 /workspace/shipgate/ship-gate/sandbox/sandbox.py --project "$$project" "$${add[@]}" \
           --out "$$out" --events "$$out/events.jsonl" --run-id "sbx_${BUILD_ID}" || { echo "fail closed: the sandbox run failed"; kill "$$sender" 2>/dev/null; exit 1; }
@@ -161,15 +171,18 @@ steps:
       - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
       - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
       - GITHUB_OUTPUT=/workspace/sg/wait.out
+      - SERVICE=${_SERVICE}
+      - WAIT_SECONDS=${_WAIT_SECONDS}
+      - TAMPER_TEST=${_TAMPER_TEST}
     args:
       - -c
       - |
         set -euo pipefail
         get() { sed -n "s/^$$1=//p" /workspace/sg/open.out | tail -1; }
-        args=(--wait-seconds "${_WAIT_SECONDS}" --wait-gate "$$(get gate_id)" --session "$$(get session_id)"
-              --digest "$$(get digest)" --service "${_SERVICE}" --commit-sha "$$(get commit_sha)"
+        args=(--wait-seconds "$$WAIT_SECONDS" --wait-gate "$$(get gate_id)" --session "$$(get session_id)"
+              --digest "$$(get digest)" --service "$$SERVICE" --commit-sha "$$(get commit_sha)"
               --artefact /workspace/app/release/chai-shop.tgz)
-        if [ "${_TAMPER_TEST}" = "1" ]; then
+        if [ "$$TAMPER_TEST" = "1" ]; then
           echo "TEST: tamper test is on. One bit of the local artefact will change before the ship call."
           args+=(--tamper-test-flip-bit)
         fi
@@ -228,12 +241,14 @@ steps:
   - id: image
     name: gcr.io/cloud-builders/docker
     entrypoint: bash
+    env:
+      - IMAGE_REPO=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_RUN_SERVICE}
     args:
       - -c
       - |
         set -euo pipefail
         hex="$$(cat /workspace/sg/hex)"
-        tag="${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_RUN_SERVICE}:sha256-$$hex"
+        tag="$$IMAGE_REPO:sha256-$$hex"
         docker build --build-arg "SHIPGATE_DIGEST=sha256:$$hex" -t "$$tag" /workspace/sg/ctx/package
         docker push "$$tag"
         docker inspect --format='{{index .RepoDigests 0}}' "$$tag" > /workspace/sg/image_ref
@@ -253,6 +268,7 @@ steps:
       - RUN_SERVICE=${_RUN_SERVICE}
       - FOLLOW_MINUTES=${_FOLLOW_MINUTES}
       - SG_DIR=/workspace/sg
+      - BUILD_ID=$BUILD_ID
     args:
       - -c
       - |
@@ -266,7 +282,7 @@ steps:
   - id: follow
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
-    timeout: 2700s # follow is capped at 40 minutes inside the script
+    timeout: 2700s # follow is capped at 35 minutes inside the script, so a rollback has 10 minutes left
     secretEnv: [SHIPGATE_CI_HMAC_SECRET]
     env:
       - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
@@ -276,6 +292,7 @@ steps:
       - RUN_SERVICE=${_RUN_SERVICE}
       - FOLLOW_MINUTES=${_FOLLOW_MINUTES}
       - SG_DIR=/workspace/sg
+      - BUILD_ID=$BUILD_ID
     args:
       - -c
       - |
@@ -291,7 +308,7 @@ availableSecrets:
 substitutions:
   _SHIPGATE_API_URL: "" # required: your gate, https
   _SHIPGATE_TEAM_ID: "" # optional: set it when shipgate-ci-key holds a per-team key
-  _SHIPGATE_REF: main # Ship Gate scripts; pin a full commit SHA for real use
+  _SHIPGATE_REF: "" # required: the Ship Gate commit sha whose scripts this build runs
   _REPO: ak9381/chai-shop
   _RELEASE_REF: main
   _SERVICE: chai-shop

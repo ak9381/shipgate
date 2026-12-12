@@ -20,12 +20,14 @@ steps:
   - id: build
     name: python:3.12-slim
     entrypoint: bash
+    env:
+      - BUILD_DIR=${_BUILD_DIR}
     args:
       - -c
       - |
         set -euo pipefail
         mkdir -p dist
-        tar -czf dist/app.tgz -C "${_BUILD_DIR}" .
+        tar -czf dist/app.tgz -C "$$BUILD_DIR" .
         sha256sum dist/app.tgz > dist/artefact.sha256
         cat dist/artefact.sha256
 
@@ -40,13 +42,15 @@ steps:
       - SHIPGATE_API_URL=${_SHIPGATE_API_URL}
       - SHIPGATE_TEAM_ID=${_SHIPGATE_TEAM_ID}
       - GIT_COMMIT=${COMMIT_SHA}
+      - SERVICE=${_SERVICE}
+      - WAIT_SECONDS=${_WAIT_SECONDS}
     timeout: 900s # above the wait below
     args:
       - -c
       - |
         set -euo pipefail
         if [ -z "$$SHIPGATE_TEAM_ID" ]; then export SHIPGATE_CI_HMAC_SECRET="$$SHIPGATE_TEAM_KEY"; unset SHIPGATE_TEAM_KEY; fi
-        bash ship-gate/examples/shell/release-with-ship-gate.sh "${_SERVICE}" dist/app.tgz "${_WAIT_SECONDS}"
+        bash ship-gate/examples/shell/release-with-ship-gate.sh "$$SERVICE" dist/app.tgz "$$WAIT_SECONDS"
 
   # 3. Deploy. Runs only after the gate step passed. Check the bytes are still the approved ones first.
   - id: deploy
