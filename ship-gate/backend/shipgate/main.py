@@ -74,6 +74,16 @@ def _paired(session_id: str, headers, query) -> dict:
     from shipgate import device_auth
 
     result = device_auth.check(headers, query)
+    if result["ok"] and result.get("scope"):
+        # A trial phone answers only gates its own trial team opened, checked before any principal is set.
+        from shipgate.services import is_demo_gate
+
+        session = store.get_session(session_id)
+        gate = store.get_gate(session.gate_id) if session is not None else None
+        if gate is not None and is_demo_gate(gate):
+            return result | {"principal": ""}  # like an unpaired laptop on the demo: no principal
+        if gate is None or getattr(gate, "team", "") != result["scope"]:
+            return {"ok": False, "principal": "", "reason": "this phone is paired for a trial repo only"}
     if result["ok"] and result["principal"]:
         session = store.get_session(session_id)
         if session is not None:
@@ -170,6 +180,9 @@ async def device_auth_guard(request: Request, call_next):
             return await call_next(request)
         if not result["ok"]:
             return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": result["reason"] + ". Gate stays held."})
+        if widen and result.get("scope") and getattr(store.get_session(sid), "gate_id", None) != parts[3]:
+            # The scope was checked on the session's gate; a trial phone may not widen a different one.
+            return JSONResponse(status_code=401, content={"accepted": False, "fail_closed": True, "reason": "this phone is paired for a trial repo only. Gate stays held."})
         if widen:
             from shipgate.policy import approver_allows
 
@@ -509,6 +522,9 @@ def setup_phone_hello(request: Request) -> dict:
     if not device_auth.required():
         return {"ok": False, "principal": "", "reason": "pairing is off"}
     result = device_auth.verify(device_auth.token_from(request.headers, request.query_params))
+    if result["ok"] and result.get("scope"):
+        # A trial phone for the same handle must never turn the owner's phone check green.
+        return {"ok": False, "principal": "", "reason": "this phone is paired for a trial repo only"}
     if result["ok"]:
         setup_checks.record_phone_hello(result["principal"])
     return {"ok": bool(result["ok"]), "principal": result["principal"], "reason": result["reason"]}

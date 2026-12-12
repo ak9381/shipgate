@@ -308,3 +308,148 @@ def test_ci_ping_trial_key_only_for_its_own_repo(client, live):
     other = _signed(client, "/api/v1/setup/ci-ping", {"repo": "someone/else"}, tid, key)
     assert other.status_code == 401
     assert _signed(client, "/api/v1/setup/ci-ping", {"repo": "ak9381/chai-shop"}, tid, key).status_code == 200
+
+
+# Scoped phone tokens: a phone paired through a trial answers only that trial team's gates.
+def _claims(token: str) -> dict:
+    import json
+
+    return json.loads(device_auth._unb64(token.partition(".")[0]))
+
+
+@pytest.fixture()
+def paired(live, monkeypatch):
+    monkeypatch.setenv("SHIPGATE_DEVICE_AUTH", "1")
+    device_auth.reset_codes()
+    yield
+    device_auth.reset_codes()
+
+
+def _scoped(scope: str) -> str:
+    return device_auth.mint("ak9381", days=1, scope=scope)
+
+
+def _answer(client, sid: str, token: str):
+    return client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "why: hotfix", "artefact_sha256": "x"}, headers={"x-shipgate-device": token})
+
+
+def test_old_tokens_still_verify_without_scope(on):
+    token = device_auth.mint("ak9381", now=NOW)
+    assert "s" not in _claims(token)
+    result = device_auth.verify(token, now=NOW)
+    assert result["ok"] and result["principal"] == "ak9381" and result.get("scope", "") == ""
+
+
+def test_trial_code_mints_a_scoped_one_day_token(on):
+    device_auth.reset_codes()
+    tid = trial.new_team_id("ak9381/chai-shop", NOW)
+    issued = device_auth.issue_code_for("@AK9381", tid, exp_cap=NOW + 3600, now=NOW)
+    assert issued["ok"] and issued["principal"] == "ak9381"
+    redeemed = device_auth.redeem_code(issued["code"], now=NOW)
+    assert redeemed["ok"] and redeemed["scope"] == tid
+    claims = _claims(redeemed["token"])
+    assert claims["s"] == tid and claims["exp"] == int(NOW + 3600)
+    assert device_auth.verify(redeemed["token"], now=NOW)["scope"] == tid
+    later = device_auth.issue_code_for("ak9381", tid, exp_cap=NOW + 10 * 86400, now=NOW)
+    assert _claims(device_auth.redeem_code(later["code"], now=NOW)["token"])["exp"] == int(NOW + 86400)
+    owner = device_auth.issue_code("ak9381", int(NOW), device_auth.proof("ak9381", int(NOW)), now=NOW)
+    assert device_auth.redeem_code(owner["code"], now=NOW)["scope"] == ""
+
+
+def test_pair_route_returns_the_scope(client, paired):
+    import time
+
+    tid = trial.new_team_id("ak9381/chai-shop", time.time())
+    code = device_auth.issue_code_for("ak9381", tid, exp_cap=time.time() + 3600)["code"]
+    response = client.post("/api/v1/devices/pair", json={"code": code})
+    assert response.status_code == 200 and response.json()["scope"] == tid
+
+
+def test_scoped_token_answers_its_own_trial_gate(client, paired):
+    from shipgate.store import store
+
+    gate_id, tid, _ = _trial_gate(client)
+    sid = store.get_gate(gate_id).session_id
+    response = _answer(client, sid, _scoped(tid))
+    assert response.status_code == 200, response.text
+    assert store.get_session(sid).principal == "ak9381"
+
+
+def test_scoped_token_is_refused_on_a_non_trial_ci_gate(client, paired, monkeypatch):
+    from shipgate.store import store
+
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", "legacy-secret")
+    import hashlib
+    import hmac
+
+    raw = _ci_body()
+    sig = "sha256=" + hmac.new(b"legacy-secret", raw, hashlib.sha256).hexdigest()
+    opened = client.post("/api/v1/ci/webhook", content=raw, headers={"content-type": "application/json", "x-shipgate-signature": sig})
+    assert opened.status_code == 200, opened.text
+    gate_id, sid = opened.json()["id"], opened.json()["session_id"]
+    status, events = store.get_gate(gate_id).status, len(store.events_for(gate_id))
+    response = _answer(client, sid, _scoped(trial.new_team_id("ak9381/chai-shop", __import__("time").time())))
+    assert response.status_code == 401
+    assert "trial repo only" in response.json()["reason"]
+    assert store.get_gate(gate_id).status == status and len(store.events_for(gate_id)) == events
+    assert not store.get_session(sid).principal
+
+
+def test_scoped_token_is_refused_on_another_trial_team(client, paired):
+    from shipgate.store import store
+
+    gate_id, _, _ = _trial_gate(client)
+    sid = store.get_gate(gate_id).session_id
+    other, _ = _other_team()
+    response = _answer(client, sid, _scoped(other))
+    assert response.status_code == 401 and "trial repo only" in response.json()["reason"]
+    assert not store.get_session(sid).principal
+
+
+def test_scoped_token_on_unknown_session_is_refused(client, paired):
+    other, _ = _other_team()
+    response = _answer(client, "no-such-session", _scoped(other))
+    assert response.status_code == 401 and "trial repo only" in response.json()["reason"]
+
+
+def test_scoped_token_on_a_demo_gate_sets_no_principal(client, paired):
+    from shipgate.store import store
+
+    opened = client.post("/api/v1/talk", json={"text": "ship demo-payments"}).json()
+    sid = opened["gate"]["session_id"]
+    response = _answer(client, sid, _scoped(_other_team()[0]))
+    assert response.status_code == 200, response.text
+    assert not store.get_session(sid).principal
+
+
+def test_scoped_token_cannot_widen_another_gate(client, paired):
+    from shipgate.store import store
+
+    gate_id, tid, _ = _trial_gate(client)
+    other_gate, _, _ = _trial_gate(client)
+    sid = store.get_gate(gate_id).session_id
+    response = client.post(f"/api/v1/gates/{other_gate}/tools/widen", json={}, headers={"x-shipgate-device": _scoped(tid), "x-shipgate-voice-session": sid})
+    assert response.status_code == 401 and "trial repo only" in response.json()["reason"]
+
+
+def test_live_socket_refuses_a_scoped_token_on_a_non_trial_gate(client, paired):
+    from shipgate import live_relay
+
+    live_relay.reset_live_state()
+    opened = client.post("/api/v1/ci/webhook", json={"repo": "demo-payments", "files": {"README.md": "x"}})
+    assert opened.status_code == 200, opened.text
+    sid = opened.json()["session_id"]
+    token = _scoped(_other_team()[0])
+    for path in (f"/ws/live/{sid}", f"/ws/voice/{sid}"):
+        with client.websocket_connect(path, subprotocols=["shipgate", "sgt." + token]) as ws:
+            message = ws.receive_json()
+        assert message["type"] == "error" and message["code"] == "unpaired", message
+    assert not __import__("shipgate.store", fromlist=["store"]).store.get_session(sid).principal
+
+
+def test_trial_token_hello_does_not_mark_the_owner_online(client, paired):
+    from shipgate import setup_checks
+
+    response = client.post("/api/v1/setup/phone-hello", headers={"x-shipgate-device": _scoped(_other_team()[0])})
+    assert response.json()["ok"] is False
+    assert setup_checks.phone_status("ak9381")["state"] != "ok"
