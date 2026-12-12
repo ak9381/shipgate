@@ -53,6 +53,11 @@ gcloud builds submit --no-source --config ship-gate/examples/cloud-build/chai-sh
   --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_RELEASE_REF=<branch or commit>,_SHIPGATE_REF=<shipgate commit sha>
 ```
 
+For a demo, add `,_FOLLOW_MINUTES=5` so a canary nobody widens rolls back after 5 minutes instead of 20 (capped at 35).
+The follow step probes checkout on the canary and on the stable revision every 10 s and sends a signed health report,
+so an error spike pages the phone; a spoken "roll back" or silence puts all traffic back on stable. If the probe cannot
+be set up, or 3 health reports in a row cannot be made or are refused, the step rolls back and fails the build.
+
 `_SHIPGATE_REF` has no default: the build fails closed until you set it to a pushed Ship Gate commit.
 It needs the same secret `shipgate-ci-hmac`, and the Cloud Build service account also needs `roles/run.developer` on
 the service, `roles/iam.serviceAccountUser` on its runtime account and `roles/artifactregistry.writer` on the image
