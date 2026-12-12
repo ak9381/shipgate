@@ -1,7 +1,8 @@
 """The approvals ledger: one row per (team, ecosystem, name, version, file hash) a person acted on.
 
 A row exists only after a person acts: "approved" after a voiced allow the reviewer accepted, or "blocked".
-A held version has no row. The rows live in the store table `approvals` (Firestore kind "approval").
+A held version has no row. A "released" row only records that a release shipped the version: it never serves.
+The rows live in the store table `approvals` (Firestore kind "approval").
 """
 
 from __future__ import annotations
@@ -11,7 +12,8 @@ import re
 
 from shipgate.store import store
 
-STATES = {"approved", "blocked"}
+# "released" only records that a release shipped this version. It is not an approval and never serves.
+STATES = {"approved", "blocked", "released"}
 
 
 def key(team: str, ecosystem: str, name: str, version: str, file_hash: str) -> str:
@@ -45,9 +47,34 @@ _HANDLE = re.compile(r"[a-z0-9][a-z0-9._@-]{0,39}", re.IGNORECASE)
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
+# Who writes a block without a person: the proxy's OSV read, or a release's own checks.
+MACHINES = {"OSV", "release check"}
+
+
 def _who(row: dict) -> str:
     who = str(row.get("who") or "")
+    if who == "unpaired":
+        return "an unpaired phone"
     return who if _HANDLE.fullmatch(who) else "a person"
+
+
+def _blocked_line(row: dict) -> str:
+    if str(row.get("who") or "") in MACHINES:
+        if row.get("gate_id"):
+            return f"blocked by a release on {_day(row)}: listed as malicious"
+        return f"blocked for this team on {_day(row)}: listed as malicious"
+    return f"blocked on a laptop by {_who(row)} on {_day(row)}"
+
+
+def short_day(row: dict) -> str:
+    """'11 Dec' for the phone; the ISO date when it does not parse."""
+    from datetime import date
+
+    try:
+        day = date.fromisoformat(_day(row))
+        return f"{day.day} {day.strftime('%b')}"
+    except ValueError:
+        return _day(row)
 
 
 def _day(row: dict) -> str:
@@ -64,10 +91,14 @@ def block(team: str, ecosystem: str, name: str, version: str, file_hash: str, *,
 
 
 def note_release(team: str, ecosystem: str, name: str, version: str, file_hash: str, gate_id: str) -> None:
-    """A release that carried this exact version. Only an existing row is touched: a row needs a person's act."""
+    """A release that carried this exact version. With no row yet, a "released" row records it (not an approval:
+    it never serves), so a later re-check can find the releases that shipped this version."""
     row_key = key(team, ecosystem, name, version, file_hash)
     row = get(row_key)
-    if row is None or gate_id in (row.get("releases") or []):
+    if row is None:
+        row = {"team": team, "ecosystem": ecosystem, "name": name, "version": version, "file_hash": file_hash,
+               "state": "released", "gate_id": gate_id, "who": "release", "reason": "", "at": _now(), "releases": []}
+    if gate_id in (row.get("releases") or []):
         return
     row["releases"] = [*(row.get("releases") or []), gate_id][-MAX_RELEASES:]
     put(row_key, row)
@@ -75,22 +106,24 @@ def note_release(team: str, ecosystem: str, name: str, version: str, file_hash: 
 
 def release_words(team: str, ecosystem: str, pairs: list[tuple[str, str, str]]) -> dict[tuple[str, str], dict]:
     """Per (name, version): a blocked row for the version (any file) wins, else the approved row for that exact file.
+    A "released" row adds no words.
 
-    "line" holds the reason a person spoke: console text only. "spoken" never does; the reason is untrusted and
-    reaches a model only through the evidence fence. Words only: this never decides whether a call happens."""
+    "line" holds the reason a person spoke, labelled: console text only. "spoken" never does; the reason is untrusted
+    and reaches a model only through the evidence fence. Words only: this never decides whether a call happens."""
     out: dict[tuple[str, str], dict] = {}
     for name, version, file_hash in pairs:
         rows = by_version(team, ecosystem, name, version)
         blocked = next((r for r in rows if r.get("state") == "blocked"), None)
         if blocked is not None:
-            line = f"blocked on a laptop by {_who(blocked)} on {_day(blocked)}"
+            line = _blocked_line(blocked)
             out[(name, version)] = {"kind": "blocked", "line": line, "spoken": line, "reason": str(blocked.get("reason") or "")[:200]}
             continue
         row = get(key(team, ecosystem, name, version, file_hash)) if file_hash else None
         if row and row.get("state") == "approved":
             reason = str(row.get("reason") or "")[:200]
-            out[(name, version)] = {"kind": "approved", "line": f"approved by {_who(row)} on {_day(row)}: '{reason}'",
-                                    "spoken": f"approved on a laptop by {_who(row)} on {_day(row)}", "reason": reason}
+            spoken = f"approved on a laptop by {_who(row)} on {_day(row)}"
+            out[(name, version)] = {"kind": "approved", "line": f"{spoken}. Their reason: {reason}", "spoken": spoken,
+                                    "reason": reason, "who": _who(row), "day": short_day(row)}
     return out
 
 

@@ -233,8 +233,10 @@ def approve(gate: Gate, speaker: str = "") -> None:
     team = str(burst.get("team") or "")
     gate.burst = {**burst, "frozen": True}
     for m in burst.get("members") or []:
-        row = {"team": team, **m, "state": state, "gate_id": gate.id, "who": who, "allowed_by": speaker or "unpaired", "reason": reason, "at": _now(), "releases": []}
-        ledger.put(ledger.key(team, m["ecosystem"], m["name"], m["version"], m["file_hash"]), row)
+        row_key = ledger.key(team, m["ecosystem"], m["name"], m["version"], m["file_hash"])
+        releases = (ledger.get(row_key) or {}).get("releases") or []  # a "released" row's list carries over
+        row = {"team": team, **m, "state": state, "gate_id": gate.id, "who": who, "allowed_by": speaker or "unpaired", "reason": reason, "at": _now(), "releases": releases}
+        ledger.put(row_key, row)
     _facts.pop(gate.id, None)
     store.note_laptop(team, str(burst.get("laptop") or ""), decision={"package": f"{len(burst.get('members') or [])} packages",
                       "decision": "allowed" if state == "approved" else "blocked", "gate_id": gate.id})
