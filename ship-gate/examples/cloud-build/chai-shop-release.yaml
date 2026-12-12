@@ -22,12 +22,12 @@
 # Timeouts: a held gate waits for a person. The gate step waits up to _WAIT_SECONDS (900) and the
 # follow step up to _FOLLOW_MINUTES (20, capped at 35), so the build timeout is 2 hours.
 #
-# Secret: the Secret Manager secret shipgate-ci-key holds the signing key (the shared
+# Secret: the Secret Manager secret shipgate-ci-hmac holds the signing key (the shared
 # SHIPGATE_CI_HMAC_SECRET, or your team's key with _SHIPGATE_TEAM_ID). Read only through
 # availableSecrets and secretEnv, only in the steps that run Ship Gate's own code. Never printed.
 #
 # IAM for the Cloud Build service account:
-#   roles/secretmanager.secretAccessor on the secret shipgate-ci-key (and nothing else in Secret Manager)
+#   roles/secretmanager.secretAccessor on the secret shipgate-ci-hmac (and nothing else in Secret Manager)
 #   roles/run.developer on the Cloud Run service, roles/iam.serviceAccountUser on its runtime account
 #   roles/artifactregistry.writer on the image repository
 #   roles/run.invoker on the service, so the /version check and the health probe can call it with an
@@ -302,12 +302,12 @@ steps:
 
 availableSecrets:
   secretManager:
-    - versionName: projects/$PROJECT_ID/secrets/shipgate-ci-key/versions/latest
+    - versionName: projects/$PROJECT_ID/secrets/shipgate-ci-hmac/versions/latest
       env: SHIPGATE_CI_HMAC_SECRET
 
 substitutions:
   _SHIPGATE_API_URL: "" # required: your gate, https
-  _SHIPGATE_TEAM_ID: "" # optional: set it when shipgate-ci-key holds a per-team key
+  _SHIPGATE_TEAM_ID: "" # optional: set it when shipgate-ci-hmac holds a per-team key
   _SHIPGATE_REF: "" # required: the Ship Gate commit sha whose scripts this build runs
   _REPO: ak9381/chai-shop
   _RELEASE_REF: main

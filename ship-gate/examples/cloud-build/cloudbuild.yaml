@@ -6,12 +6,12 @@
 # Refused or blocked (2), still held at the timeout (3), setup or network error (1) or a changed
 # artefact (4) all fail the build, so the deploy step never runs. Fail closed.
 #
-# Secret: one Secret Manager secret named shipgate-ci-key holding the signing key (the shared
+# Secret: one Secret Manager secret named shipgate-ci-hmac holding the signing key (the shared
 # SHIPGATE_CI_HMAC_SECRET, or your team's key when you set _SHIPGATE_TEAM_ID). It is read through
 # availableSecrets and secretEnv only. It is never written in this file and never printed.
 #
 # IAM: the Cloud Build service account needs roles/secretmanager.secretAccessor on that one secret:
-#   gcloud secrets add-iam-policy-binding shipgate-ci-key \
+#   gcloud secrets add-iam-policy-binding shipgate-ci-hmac \
 #     --member=serviceAccount:<CLOUD_BUILD_SERVICE_ACCOUNT> --role=roles/secretmanager.secretAccessor
 
 steps:
@@ -65,7 +65,7 @@ steps:
 
 availableSecrets:
   secretManager:
-    - versionName: projects/$PROJECT_ID/secrets/shipgate-ci-key/versions/latest
+    - versionName: projects/$PROJECT_ID/secrets/shipgate-ci-hmac/versions/latest
       env: SHIPGATE_TEAM_KEY
 
 substitutions:

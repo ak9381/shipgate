@@ -9,11 +9,11 @@ Status: untested on a real Cloud Build run. It calls the same shell example and 
 
 ## One time setup
 
-1. Put the signing key in Secret Manager as `shipgate-ci-key`. Use the value the server holds in
+1. Put the signing key in Secret Manager as `shipgate-ci-hmac`. Use the value the server holds in
    `SHIPGATE_CI_HMAC_SECRET`, or your team's key from `SHIPGATE_TEAM_KEYS`. Type it at the prompt, never in a file:
-   `gcloud secrets create shipgate-ci-key --data-file=-`
+   `gcloud secrets create shipgate-ci-hmac --data-file=-`
 2. Let the Cloud Build service account read that one secret:
-   `gcloud secrets add-iam-policy-binding shipgate-ci-key --member=serviceAccount:<CLOUD_BUILD_SERVICE_ACCOUNT> --role=roles/secretmanager.secretAccessor`
+   `gcloud secrets add-iam-policy-binding shipgate-ci-hmac --member=serviceAccount:<CLOUD_BUILD_SERVICE_ACCOUNT> --role=roles/secretmanager.secretAccessor`
 3. Open `/phone` on the gate URL on the approver's phone. The phone rings only while that page is open.
 
 ## Run it once
@@ -54,7 +54,7 @@ gcloud builds submit --no-source --config ship-gate/examples/cloud-build/chai-sh
 ```
 
 `_SHIPGATE_REF` has no default: the build fails closed until you set it to a pushed Ship Gate commit.
-It needs the same secret `shipgate-ci-key`, and the Cloud Build service account also needs `roles/run.developer` on
+It needs the same secret `shipgate-ci-hmac`, and the Cloud Build service account also needs `roles/run.developer` on
 the service, `roles/iam.serviceAccountUser` on its runtime account and `roles/artifactregistry.writer` on the image
 repository, and `roles/run.invoker` so the /version check and the health probe can call the service with an
 identity token (a service that allows unauthenticated calls works without it). The build timeout is 2 hours because a held gate waits for a person and the follow step watches for

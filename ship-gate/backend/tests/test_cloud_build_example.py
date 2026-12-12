@@ -20,7 +20,7 @@ def test_key_comes_from_secret_manager_only():
     doc = load()
     secrets = doc["availableSecrets"]["secretManager"]
     assert [s["env"] for s in secrets] == ["SHIPGATE_TEAM_KEY"]
-    assert re.fullmatch(r"projects/\$PROJECT_ID/secrets/shipgate-ci-key/versions/latest", secrets[0]["versionName"])
+    assert re.fullmatch(r"projects/\$PROJECT_ID/secrets/shipgate-ci-hmac/versions/latest", secrets[0]["versionName"])
     gate = doc["steps"][step_ids(doc).index("ship-gate")]
     assert gate["secretEnv"] == ["SHIPGATE_TEAM_KEY"]
     for step in doc["steps"]:
@@ -73,7 +73,7 @@ def test_full_release_key_only_in_ship_gate_steps():
     doc = full()
     secrets = doc["availableSecrets"]["secretManager"]
     assert [s["env"] for s in secrets] == ["SHIPGATE_CI_HMAC_SECRET"]
-    assert secrets[0]["versionName"] == "projects/$PROJECT_ID/secrets/shipgate-ci-key/versions/latest"
+    assert secrets[0]["versionName"] == "projects/$PROJECT_ID/secrets/shipgate-ci-hmac/versions/latest"
     for step in doc["steps"]:
         has_key = step.get("secretEnv") == ["SHIPGATE_CI_HMAC_SECRET"]
         assert has_key == (step["id"] in TRUSTED), step["id"]
