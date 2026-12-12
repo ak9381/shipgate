@@ -2412,3 +2412,33 @@ summary.pg-row:hover .pg-name {
 .far .lane-tag {
   font-size: 24px;
 }
+
+/* Voice check card (same answer as the phone card): certainty, tone, waveform with pitch, five stats. */
+.vc { border: 1px solid var(--rule); border-radius: 16px; padding: 14px 16px 12px; background: #fff; display: flex; flex-direction: column; gap: 8px; --st: var(--muted); }
+.vc[data-label="Confident"] { --st: var(--sage); }
+.vc[data-label="Unsure"], .vc[data-label="Hedging"] { --st: var(--ochre); }
+.vc[data-label="Rushed"] { --st: var(--clay); }
+.vc p { margin: 0; }
+.vc-top { display: flex; align-items: center; gap: 12px; }
+.vc-face { width: 40px; height: 40px; flex: none; fill: none; stroke: var(--st); stroke-width: 1.6; stroke-linecap: round; }
+.vc-k { font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.vc-label { font-size: 26px; line-height: 1.1; font-weight: 600; color: var(--ink); }
+.vc-tone { font-size: 12px; color: var(--muted); }
+.vc-why { font-size: 14px; line-height: 20px; color: var(--ink); }
+.vc-wave { display: block; width: 100%; height: auto; max-height: 160px; }
+.vc-bars rect { fill: rgba(13, 20, 25, 0.12); }
+.vc-pitch { fill: none; stroke: var(--ochre); stroke-width: 1.6; stroke-linejoin: round; }
+.vc-mark path { stroke: var(--clay); stroke-width: 1; stroke-dasharray: 2 2; }
+.vc-mark text, .vc-axis text { font: 400 8px var(--mono); fill: var(--muted); }
+.vc-mark text { fill: var(--clay); }
+.vc-legend { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.vc-sw { width: 10px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
+.vc-sw:first-child { margin-left: 0; }
+.vc-sw-p { background: var(--ochre); }
+.vc-sw-v { background: rgba(13, 20, 25, 0.12); height: 8px; }
+.vc-asked { border-radius: 12px; padding: 8px 10px; background: var(--ochre-soft); font-size: 13px; line-height: 18px; color: var(--ink); }
+.vc-q { margin-top: 4px !important; font-weight: 500; }
+.vc-stats { margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; border-radius: 12px; overflow: hidden; background: var(--rule); }
+.vc-stats div { background: #fff; padding: 6px 4px; min-width: 0; text-align: center; }
+.vc-stats dt { font-size: 9px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.vc-stats dd { margin: 2px 0 0; font: 500 12px/1.2 var(--mono); color: var(--ink); overflow-wrap: anywhere; }

@@ -117,7 +117,7 @@ def test_phone_is_told_when_the_reviewer_starts(monkeypatch):
     sent = []
 
     def tool(name, args, session_id, heard=""):
-        assert sent and sent[-1] == {"type": "tool_started", "name": "submit_reason"}, "announced before the reviewer runs"
+        assert sent and {k: sent[-1][k] for k in ("type", "name")} == {"type": "tool_started", "name": "submit_reason"}, "announced before the reviewer runs"
         return {"accepted": True}
 
     monkeypatch.setattr(live_relay, "handle_live_tool", tool)

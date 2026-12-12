@@ -270,6 +270,8 @@ class UtteranceIn(BaseModel):
     speaker: str | None = None
     # Optional phone timing for decision signals: response_ms, speech_ms, marks [[ms, words], ...].
     timing: dict | None = None
+    # Optional voice check delivery measured on the phone (numbers only; voice_check.clean_delivery clamps it).
+    delivery: dict | None = None
     # "typed" marks a typed answer (no mic). Any other value is ignored and the turn stays "http".
     channel: str | None = None
 
@@ -1218,6 +1220,7 @@ async def utterance(session_id: str, request: Request) -> dict:
         body.scripted_intent if scripted_intents_allowed() else None,
         channel=channel,
         speaker=identified.get("principal") or None,
+        delivery=body.delivery,
     )
     if result.get("reason") == "unknown session":
         raise HTTPException(status_code=404, detail="unknown session")

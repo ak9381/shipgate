@@ -1322,3 +1322,34 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .connbox #connForget { border: 0; padding: 0 8px; color: #a2483a; }
 .connbox-msg { min-width: 0; color: var(--muted); font-size: 0.8125rem; flex-basis: 100%; }
 .connbox-msg:empty { display: none; }
+
+/* Voice check card: the last answer's certainty, waveform with pitch, and five stats. Under the transcript. */
+.vcard { flex: none; border-radius: 22px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.vcard[hidden] { display: none; }
+.vc-top { display: flex; align-items: center; gap: 12px; }
+.vc-face { width: 40px; height: 40px; flex: none; fill: none; stroke: var(--state); stroke-width: 1.6; stroke-linecap: round; }
+.vc-top[data-label="Confident"] { --state: var(--sage); }
+.vc-top[data-label="Unsure"], .vc-top[data-label="Hedging"] { --state: var(--ochre); }
+.vc-top[data-label="Rushed"] { --state: var(--clay); }
+.vc-k { margin: 0; font: 500 0.6875rem/1.2 var(--ui); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.vc-label { margin: 2px 0 0; font: 600 1.75rem/1.05 var(--ui); color: var(--ink); letter-spacing: -0.01em; }
+.vc-tone { margin: 2px 0 0; font: 400 0.75rem/1.3 var(--ui); color: var(--muted); }
+.vc-why { margin: 0; font: 400 0.875rem/1.35 var(--ui); color: var(--ink-2); }
+.vc-wave { display: block; width: 100%; height: auto; }
+.vc-bars rect { fill: var(--tint-2); }
+.vc-pitch { fill: none; stroke: var(--ochre); stroke-width: 1.6; stroke-linejoin: round; }
+.vc-mark path { stroke: var(--clay); stroke-width: 1; stroke-dasharray: 2 2; }
+.vc-mark text, .vc-axis text { font: 400 8px var(--mono); fill: var(--faint); }
+.vc-mark text { fill: var(--clay); }
+.vc-legend { margin: 0; display: flex; align-items: center; gap: 6px; font: 400 0.6875rem/1 var(--ui); color: var(--muted); }
+.vc-sw { width: 10px; height: 3px; border-radius: 2px; display: inline-block; margin-left: 6px; }
+.vc-sw:first-child { margin-left: 0; }
+.vc-sw-p { background: var(--ochre); }
+.vc-sw-v { background: var(--tint-2); height: 8px; }
+.vc-asked { border-radius: 12px; padding: 8px 10px; background: var(--ochre-soft); font: 400 0.8125rem/1.35 var(--ui); color: var(--ink); }
+.vc-asked p { margin: 0; }
+.vc-q { margin-top: 4px !important; font-weight: 500; }
+.vc-stats { margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; border-radius: 12px; overflow: hidden; background: var(--rule); }
+.vc-stats div { background: var(--card); padding: 6px 4px; min-width: 0; text-align: center; }
+.vc-stats dt { font: 500 0.5625rem/1.2 var(--ui); text-transform: uppercase; letter-spacing: 0.04em; color: var(--faint); }
+.vc-stats dd { margin: 2px 0 0; font: 500 0.75rem/1.2 var(--mono); color: var(--ink); overflow-wrap: anywhere; }

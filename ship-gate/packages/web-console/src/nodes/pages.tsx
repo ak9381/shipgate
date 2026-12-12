@@ -665,7 +665,7 @@ export function CardPage({ id, ctx }: { id: PageId; ctx: PageCtx }) {
           does: "Shows how each answer was given, so the team can see when one more question was asked and why.",
           why: (
             <>
-              <p>Your team sees how you answered: timing, pauses, wording. Never who you are or how you feel.</p>
+              <p>Your team sees how you answered: tone, pitch, pace, pauses and wording, with your name. Never anything else about you.</p>
               <p className="quiet">It never approves. It never blocks by itself.</p>
             </>
           ),

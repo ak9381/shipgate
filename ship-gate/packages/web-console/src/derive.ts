@@ -11,7 +11,7 @@ export type AuditEvent = {
   payload?: Record<string, unknown>;
 };
 
-export type ReviewerSnapshot = { verdict?: string; label?: string; question?: string; transcript?: string };
+export type ReviewerSnapshot = { verdict?: string; label?: string; question?: string; transcript?: string; voice_check?: import("./voicecheck").VoiceCheck };
 
 export type Gate = {
   id: string;
