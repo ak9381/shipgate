@@ -32,14 +32,16 @@ Commands that differ are given twice, labelled **bash** (macOS, Linux) and **Pow
 bash:
 ```bash
 curl -fsSL https://ship-gate-387831123481.us-central1.run.app/install.sh | sh
+# then, in a new terminal, so the shipgate command is on your PATH:
 shipgate connect https://github.com/OWNER/REPO --dry-run     # prints every change, makes none
 ```
 PowerShell:
 ```powershell
 irm https://ship-gate-387831123481.us-central1.run.app/install.ps1 | iex
+# then, in a new terminal, so the shipgate command is on your PATH:
 shipgate connect https://github.com/OWNER/REPO --dry-run
 ```
-Without `--dry-run` it opens a pull request with the workflow and a CODEOWNERS line, and sets the Actions variable and secret (the key goes to `gh` on stdin, never on the command line). `shipgate guard on` makes npm and npx ask the gate first; `shipgate uninstall` removes it all. The CI check runs the installer on all three systems against a local server.
+Without `--dry-run` it opens a pull request with the workflow and, unless a rule already covers it, a CODEOWNERS line, and sets the Actions variable and secret (the key goes to `gh` on stdin, never on the command line). `shipgate guard on` makes npm and npx ask the gate first; `shipgate uninstall` removes it all. The CI check runs the installer on all three systems against a local server.
 
 **1. Install.** Get uv first if you do not have it.
 

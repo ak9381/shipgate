@@ -112,14 +112,76 @@ def parse_repo(text: str) -> str | None:
 
 
 def template(api: str, local: Path, name: str) -> str | None:
-    """A template from the checkout, else from the gate's /install/templates/. None when neither has it."""
+    """A template from the checkout, else from the gate's /install/templates/, checked against the gate's
+    /install/manifest.json. None when neither has it or the bytes do not match the manifest (fail closed)."""
     if local.is_file():
         return local.read_text(encoding="utf-8")
     status, body = cli.fetch(f"{api}/install/templates/{name}")
-    try:
-        return body.decode("utf-8") if status == 200 and body else None
-    except UnicodeDecodeError:
+    listed, manifest = cli.fetch(f"{api}/install/manifest.json")
+    if status != 200 or not body or listed != 200:
         return None
+    try:
+        want = str(json.loads(manifest)["files"][f"templates/{name}"])
+        text = body.decode("utf-8")
+    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        return None
+    return text if hmac.compare_digest(hashlib.sha256(body).hexdigest(), want) else None
+
+
+USES_RE = re.compile(r"""^\s*(?:-\s*)?uses:\s*['"]?([^\s'"#]+)""", re.M)
+
+
+def unpinned(workflow: str, action_sha: str) -> str:
+    """'' when the gate action is pinned to action_sha and every uses: is pinned to a full commit SHA, else why not."""
+    if f"gate-action@{action_sha}" not in workflow:
+        return f"the gate action is not pinned to {action_sha}"
+    for ref in USES_RE.findall(workflow):
+        if not re.search(r"@[0-9a-f]{40}$", ref):
+            return f"{ref} is not pinned to a full commit SHA"
+    return ""
+
+
+def _owners_pattern(pattern: str) -> re.Pattern | None:
+    """A CODEOWNERS pattern (gitignore rules) as a regex over paths, or None for one this cannot read."""
+    body = pattern.strip("/")
+    if not body:
+        return None
+    anchored = pattern.startswith("/") or "/" in body
+    rx, i = "", 0
+    while i < len(body):
+        if body.startswith("**/", i):
+            rx, i = rx + "(?:.*/)?", i + 3
+        elif body.startswith("**", i):
+            rx, i = rx + ".*", i + 2
+        elif body[i] == "*":
+            rx, i = rx + "[^/]*", i + 1
+        elif body[i] == "?":
+            rx, i = rx + "[^/]", i + 1
+        else:
+            rx, i = rx + re.escape(body[i]), i + 1
+    return re.compile(("" if anchored else "(?:.*/)?") + rx)
+
+
+def owners_rules_for(text: str, path: str) -> list[str]:
+    """The CODEOWNERS lines whose pattern covers path (the file itself or a folder above it)."""
+    parts = path.split("/")
+    found = []
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        pattern = line.split()[0]
+        rx = _owners_pattern(pattern)
+        if rx is None:
+            continue
+        folders_only = pattern.endswith("/")
+        for n in range(1, len(parts) + 1):
+            if folders_only and n == len(parts):
+                continue
+            if rx.fullmatch("/".join(parts[:n])):
+                found.append(line)
+                break
+    return found
 
 
 def pair_proof(principal: str, ts: int, key: bytes) -> str:
@@ -424,6 +486,11 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
 
     owners_target = owners_path or ".github/CODEOWNERS"
     owners_named = owners_text is not None and re.search(rf"(?<![\w-])@{re.escape(approver)}(?![\w-])", owners_text, re.I)
+    # An existing rule for the workflow may be stricter; a line at the end would override it, so leave it alone.
+    owners_covering = [] if owners_named else owners_rules_for(owners_text or "", WORKFLOW_PATH)
+    if owners_covering:
+        say(f"note {owners_target} already has a rule for the workflow: {' | '.join(owners_covering)}")
+        say(f"     Add @{approver} to that rule if they should say go; this run does not change {owners_target}.")
 
     # ---- plan the workflow
     changes_ok = True
@@ -433,10 +500,14 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
         workflow_text = template(api, TEMPLATE, "ship-gate-release.yml")
         snippet = template(api, OWNERS_TEMPLATE, "CODEOWNERS")
         if workflow_text is None or snippet is None:
-            say(f"fail closed: could not read the workflow and CODEOWNERS templates from {api}/install/templates/")
+            say(f"fail closed: could not read the workflow and CODEOWNERS templates from {api}/install/templates/, or they did not match its manifest")
             return CHECK_FAILED
         snippet = snippet.replace("__SHIPGATE_HANDLE__", approver)
         wanted = render_workflow(service, artefact, build, args.action_sha, workflow_text)
+        problem = unpinned(wanted, args.action_sha)
+        if problem:
+            say(f"fail closed: the workflow template is not safe to commit: {problem}")
+            return CHECK_FAILED
         on_default, _ = read_file(repo, WORKFLOW_PATH, default)
         if on_default == wanted:
             workflow_note = f"{WORKFLOW_PATH} is already on {default}; left as is"
@@ -464,6 +535,8 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
                     done.append(f"Create branch {args.branch} from {default}.")
                 if on_branch != wanted:
                     would(f"write {WORKFLOW_PATH} on {args.branch} (gate action pinned to {args.action_sha})")
+                    if dry:
+                        say("\n".join("     | " + line for line in wanted.splitlines()))
                     if not dry:
                         put = [
                             "api", "-X", "PUT", f"repos/{repo}/contents/{WORKFLOW_PATH}",
@@ -477,13 +550,15 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
                         if wrote.returncode != 0:
                             raise RuntimeError(f"could not write the workflow: {first_line(wrote.stderr)}")
                     done.append(f"Write {WORKFLOW_PATH} on {args.branch}.")
-                if not owners_named:
+                if not owners_named and not owners_covering:
                     owners_in_pr = True
                     current, owners_blob = read_file(repo, owners_target, args.branch) if not dry else (owners_text, "")
                     if current is None or not re.search(rf"(?<![\w-])@{re.escape(approver)}(?![\w-])", current, re.I):
                         would(f"add @{approver} for the workflow to {owners_target} on {args.branch}")
-                        if not dry:
-                            body = (current or "") + ("\n" if current and not current.endswith("\n") else "") + snippet
+                        body = (current or "") + ("\n" if current and not current.endswith("\n") else "") + snippet
+                        if dry:
+                            say("\n".join("     + " + line for line in snippet.splitlines()))
+                        else:
                             put = [
                                 "api", "-X", "PUT", f"repos/{repo}/contents/{owners_target}",
                                 "-f", f"message=Name @{approver} as a Ship Gate approver",
@@ -508,7 +583,8 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
                             "--body", (
                                 "Adds a release workflow that waits for a spoken go on the Ship Gate phone page, "
                                 f"bound to the sha256 of `{artefact}`. The gate action is pinned to `{args.action_sha}`. "
-                                f"CODEOWNERS names @{approver}: with phone pairing on, only a listed owner can say go.\n\n"
+                                + (f"CODEOWNERS names @{approver}: with phone pairing on, only a listed owner can say go." if owners_in_pr else "")
+                                + "\n\n"
                                 "Before merging: edit the build and deploy steps, and make sure the repo has the variable "
                                 "`SHIPGATE_API_URL` and the signing key secret."
                             ),
