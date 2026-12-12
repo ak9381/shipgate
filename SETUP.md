@@ -70,8 +70,9 @@ The gate's registry proxy (`SHIPGATE_REGISTRY=live` on the server) serves a pack
           SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
           SHIPGATE_REGISTRY_TOKEN: ${{ secrets.SHIPGATE_REGISTRY_TOKEN }}
         run: |
-          npm config set registry "$SHIPGATE_API_URL/registry/npm/"
-          npm config set "//${SHIPGATE_API_URL#*://}/registry/npm/:_authToken" "$SHIPGATE_REGISTRY_TOKEN"
+          api="${SHIPGATE_API_URL%/}"
+          npm config set registry "$api/registry/npm/"
+          npm config set "//${api#*://}/registry/npm/:_authToken" "$SHIPGATE_REGISTRY_TOKEN"
 ```
 
 - **Company:** push the same two settings to each laptop's `~/.npmrc` through your device management tool, or have it run `shipgate registry on --yes`. Each laptop's token comes from its own name.

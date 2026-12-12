@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -70,7 +71,7 @@ def check(name: str, ok: bool, detail: str = "") -> None:
     if not ok:
         failed = True
         if detail:
-            print(detail[-3000:].replace(KEY, "<key>"), flush=True)
+            print(re.sub(r"sgr1\.\S+", "<token>", detail[-3000:].replace(KEY, "<key>")), flush=True)
 
 
 def npm_install(spec: str) -> tuple[int, str]:
@@ -123,6 +124,9 @@ def main() -> int:
             if server.started:
                 break
             time.sleep(0.1)
+        if not server.started:
+            check(f"gate started on 127.0.0.1:{PORT} (port in use?)", False)
+            return 1
         with httpx.Client(base_url=API, timeout=120) as http:
             run_checks(http)
     finally:
@@ -164,7 +168,9 @@ def run_checks(http: httpx.Client) -> None:
     check("4 shipgate install preflight, one call, then npm", ok and proc.returncode == 0 and young_in, f"{detail}\n{out}")
 
     code, out = npm_install("demo-mal@1.0.0")
-    check("5 malicious package blocked", code != 0 and "malicious" in out, out)
+    mal_streamed = any("demo-mal" in url for url in LOG.streamed)
+    mal_in = (PROJECT / "node_modules" / "demo-mal").exists()
+    check("5 malicious package blocked", code != 0 and "malicious" in out and not mal_streamed and not mal_in, out)
 
     registry_fakes.approve(TEAM, tamper)
     code, out = npm_install("demo-tamper@1.0.0")

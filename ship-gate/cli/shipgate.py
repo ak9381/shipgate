@@ -1471,6 +1471,9 @@ def cmd_registry(args) -> int:
         say_line("FAIL", "fail closed: set SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY, or SHIPGATE_CI_HMAC_SECRET")
         return ERROR
     if args.action == "token":
+        if sys.stdout.isatty():
+            say_line("FAIL", "not printed to a terminal. Pipe it into a secret store: shipgate registry token | gh secret set SHIPGATE_REGISTRY_TOKEN")
+            return ERROR
         print(registry_token(team, key, "ci"))  # for a CI secret: npm on a runner sends it as laptop "ci"
         return OK
     if problem:
