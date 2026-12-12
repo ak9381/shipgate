@@ -117,3 +117,42 @@ def test_trial_phone_can_answer_its_own_install_gate(client, live, trial_team, o
     response = client.post(f"/api/v1/voice/{sid}/utterance", json=say, headers={"x-shipgate-device": mine})
     assert response.status_code == 200, response.text
     assert store.get_session(sid).principal == "ak9381"
+
+
+@pytest.mark.parametrize("path", ["/api/v1/preinstall", "/api/v1/install/check"])
+def test_trial_install_gate_is_never_stored_or_published_without_its_team(client, live, trial_team, monkeypatch, path):
+    """No gap where an anonymous list could see the judge's gate: the team is on the gate before any save or publish."""
+    tid, key = trial_team
+    seen: list[str] = []
+    add, publish = store.add_gate, store.publish
+
+    def added(gate):
+        seen.append(gate.team)
+        add(gate)
+
+    def published(channel, key_, message):
+        gate = store.get_gate(str(message.get("gate_id") or (message.get("gate") or {}).get("id") or ""))
+        if gate is not None:
+            seen.append(gate.team)
+        publish(channel, key_, message)
+
+    monkeypatch.setattr(store, "add_gate", added)
+    monkeypatch.setattr(store, "publish", published)
+    body = BARE if path.endswith("preinstall") else benign()
+    response = _signed(client, path, body, tid, key)
+    assert response.status_code == 200, response.text
+    assert seen and set(seen) == {tid}
+
+
+def test_allow_once_grant_is_scoped_to_the_team_that_granted_it(client, trial_team, other_trial):
+    """A's allow once is not usable by trial B or by an unsigned caller; A's own retry consumes it."""
+    tid, key = trial_team
+    first = _signed(client, "/api/v1/install/check", benign(), tid, key).json()
+    store.grant_one_shot(first["artefact_sha256"], first["gate_id"], tid)
+    other = _signed(client, "/api/v1/install/check", benign(), other_trial[0], other_trial[1]).json()
+    assert other["status"] != "allowed_once"
+    unsigned = client.post("/api/v1/install/check", json=benign()).json()
+    assert unsigned["status"] != "allowed_once"
+    again = _signed(client, "/api/v1/install/check", benign(), tid, key).json()
+    assert again["artefact_sha256"] == first["artefact_sha256"]
+    assert again["status"] == "allowed_once"

@@ -485,6 +485,7 @@ def _finish(
     t0_server_ns: int | None = None,
     t0_client_ns: int | None = None,
     t1_ns: int | None = None,
+    team: str = "",
 ) -> Gate:
     gate_id = _gid("g_")
     fp = triage.fingerprint(package, [item.rule_id for item in findings])
@@ -577,6 +578,7 @@ def _finish(
         fingerprint=fp,
         codeowners=codeowners,
         verdict_pending=pending,
+        team=team,
     )
     from shipgate.risk import tier_from_signals
 
@@ -693,17 +695,12 @@ def laptop_decision(gate: Gate) -> str:
     return "blocked" if gate.status in ("blocked", "rejected") else "held"
 
 
-def _tag_install(gate_id: object, body: dict, team: str = "") -> None:
-    """Record the door, the signing team and the laptop label on an install gate. The team comes only from a
-    verified signature (main._install_team); it decides which trial phone answers and which trial lists the gate.
-    The label only updates a laptop row that a signed heartbeat or a registry token created: an unsigned install
-    never creates one and never sets its guard state."""
+def _tag_install(gate_id: object, body: dict) -> None:
+    """Record the door and the laptop label on an install gate. The label only updates a laptop row that a signed
+    heartbeat or a registry token created: an unsigned install never creates one and never sets its guard state."""
     gate = store.get_gate(str(gate_id or ""))
     if gate is None:
         return
-    if team:
-        gate.team = team
-        store.append_event(gate.id, "install.signed", {"team": team}, _now())
     gate.source = install_source(body.get("requested_by"))
     gate.laptop = clean_laptop(body.get("laptop"))
     store.persist_gate(gate.id)
@@ -721,7 +718,7 @@ def run_preinstall(body: dict, team: str = "") -> dict:
         # One source of truth: the same live lookup and checks as the spoken "install <name>@<version>".
         from shipgate.services import begin_dev_install
 
-        opened = begin_dev_install(*bare, dependencies=body.get("dependencies"))
+        opened = begin_dev_install(*bare, dependencies=body.get("dependencies"), team=team)
         report = {
             "decision": opened.get("decision") or "block",
             "status": opened.get("status"),
@@ -736,7 +733,7 @@ def run_preinstall(body: dict, team: str = "") -> dict:
             "live_lookup": True,
             "live_gemini": False,
         }
-        _tag_install(report["gate_id"], body, team)
+        _tag_install(report["gate_id"], body)
         return report
     started = time.perf_counter()
     report = evaluate(body)
@@ -774,6 +771,7 @@ def run_preinstall(body: dict, team: str = "") -> dict:
         started=started,
         marks={"t0": started, "t1": time.perf_counter()},
         codeowners=str(body.get("codeowners") or ""),
+        team=team,
     )
     gate.checks = report["checks"]
     gate.identity_sha256 = report.get("identity_sha256") or ""
@@ -813,7 +811,7 @@ def run_preinstall(body: dict, team: str = "") -> dict:
     report["status"] = gate.status
     for event in report.get("waivers") or []:
         store.append_event(gate.id, event["kind"], event, _now())
-    _tag_install(gate.id, body, team)
+    _tag_install(gate.id, body)
     _publish_gate(gate)
     return report
 
@@ -853,9 +851,10 @@ def check_install(body: dict, team: str = "") -> dict:
             package=name,
             started=started,
             marks=marks,
+            team=team,
         )
         gate.fail_closed = True
-        _tag_install(gate.id, body, team)
+        _tag_install(gate.id, body)
         return _install_body(gate)
     tarball, terror = _decode_tarball(body)
     dependencies = triage.extract_deps(body.get("dry_run"), body.get("dependencies"))
@@ -876,7 +875,7 @@ def check_install(body: dict, team: str = "") -> dict:
     findings.extend(advised)
     marks["t1"] = time.perf_counter()
     t1_ns = time.time_ns()
-    one_shot = store.consume_one_shot(announced)
+    one_shot = store.consume_one_shot(announced, team)
     gate = _finish(
         kind="install",
         repo=name,
@@ -892,6 +891,7 @@ def check_install(body: dict, team: str = "") -> dict:
         t0_server_ns=t0_server,
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
+        team=team,
     )
     from shipgate.preinstall import advisory_items
 
@@ -911,7 +911,7 @@ def check_install(body: dict, team: str = "") -> dict:
             store.remember_fingerprint(digest, gate.id, rule_id, path)
     for event in advisories.waiver_events(body, datetime.now(timezone.utc)):
         store.append_event(gate.id, event["kind"], event, _now())
-    _tag_install(gate.id, body, team)
+    _tag_install(gate.id, body)
     return _install_body(gate)
 
 
@@ -2093,7 +2093,7 @@ def _speak(
             gate.decision = "hold"
             accepted = True
     elif intent == "allow_once":
-        store.grant_one_shot(spoken, gate.id)
+        store.grant_one_shot(spoken, gate.id, gate.team)
         gate.status = "allow_once_granted"
         gate.decision = "hold"
     elif intent == "swap":

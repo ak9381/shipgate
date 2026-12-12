@@ -165,8 +165,8 @@ export function trialSteps(r: TrialResult): string[] {
     `In your copy, replace the line in .github/CODEOWNERS with: * @${r.principal}, and commit it to main.`,
     `Open the phone page on your phone or laptop and enter the code ${r.code} (10 minutes).`,
     `On your laptop, install the CLI: curl -fsSL ${r.api_url}/install.sh | sh (Windows: irm ${r.api_url}/install.ps1 | iex).`,
-    `Set SHIPGATE_TEAM_ID=${r.team_id} and SHIPGATE_TEAM_KEY, then run shipgate registry on (or shipgate guard on).`,
-    "Run npm install demo-young@1.0.0 (or any package). A held package rings your phone.",
+    `Set SHIPGATE_TEAM_ID=${r.team_id} and set SHIPGATE_TEAM_KEY to the key shown above, then run shipgate registry on (or shipgate guard on).`,
+    "Run npm install moment@2.29.1. It has known security advisories, so the gate holds it and your phone rings.",
     "Run the Release workflow. Your phone rings.",
   ];
 }

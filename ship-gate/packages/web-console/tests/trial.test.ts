@@ -30,8 +30,8 @@ test("trial steps include the laptop path", () => {
   assert.ok(steps.some((s) => s.includes("shipgate registry on")));
   assert.ok(steps.some((s) => s.includes(R.team_id)));
   assert.equal(steps[4], "On your laptop, install the CLI: curl -fsSL https://gate.example/install.sh | sh (Windows: irm https://gate.example/install.ps1 | iex).");
-  assert.equal(steps[5], "Set SHIPGATE_TEAM_ID=trial-abc123 and SHIPGATE_TEAM_KEY, then run shipgate registry on (or shipgate guard on).");
-  assert.equal(steps[6], "Run npm install demo-young@1.0.0 (or any package). A held package rings your phone.");
+  assert.equal(steps[5], "Set SHIPGATE_TEAM_ID=trial-abc123 and set SHIPGATE_TEAM_KEY to the key shown above, then run shipgate registry on (or shipgate guard on).");
+  assert.equal(steps[6], "Run npm install moment@2.29.1. It has known security advisories, so the gate holds it and your phone rings.");
   assert.equal(steps[7], "Run the Release workflow. Your phone rings.");
 });
 
