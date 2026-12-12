@@ -169,6 +169,7 @@ def public_gate(gate: Gate) -> dict:
         "fail_closed": gate.fail_closed,
         "verdict_pending": gate.verdict_pending,
         "tool_calls": list(gate.tool_calls or []),
+        "hold_words": gate.hold_words,
         "session_id": gate.session_id,
         "session": _public_session(
             store.get_session(gate.session_id) if gate.session_id else None,
@@ -340,13 +341,20 @@ def _results(result: tuple, text: str) -> tuple:
 
 
 def _with_reason(gate: Gate, words: str) -> str:
-    """The words, then the investigator's hold reason once a tool-backed verdict landed with good citations."""
-    from shipgate.install_tools import speakable
+    """The words, then the investigation's fixed words (gate.hold_words) once the verdict landed on an open gate.
 
-    if not gate.tool_calls or gate.fail_closed or gate.verdict_pending or gate.status not in _OPEN_STATUSES:
+    Never the model's own text: a package can talk a model round, and these words reach the phone and Live."""
+    line = gate.hold_words
+    if not line or gate.verdict_pending or gate.status not in _OPEN_STATUSES:
         return words
-    line = speakable(gate.verdict_text)
-    return f"{words} {line}" if line and line not in words else words
+    return f"{words} {line}" if line not in words else words
+
+
+def _note_tools(gate: Gate, tools, tool_calls: list) -> None:
+    from shipgate.install_tools import hold_words
+
+    gate.tool_calls = tool_calls
+    gate.hold_words = hold_words(tools, tool_calls, gate.provider, gate.status)
 
 
 def _cohort(provider: str) -> str:
@@ -517,7 +525,8 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str, tools=None) -
             session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
         # Status first, then the pending flag: a ship racing this sees either pending or the final status.
         gate.verdict_pending = False
-        gate.evidence_text, gate.tool_calls = extended, tool_calls
+        gate.evidence_text = extended
+        _note_tools(gate, tools, tool_calls)
         if session is not None and tool_calls:
             session.prompt = _with_reason(gate, session.prompt)
             gate.page = build_page(gate.id, gate.session_id, session.prompt)
@@ -645,8 +654,8 @@ def _finish(
         codeowners=codeowners,
         verdict_pending=pending,
         team=team,
-        tool_calls=tool_calls,
     )
+    _note_tools(gate, tools, tool_calls)
     from shipgate.risk import tier_from_signals
 
     gate.tier = tier_from_signals(

@@ -114,8 +114,9 @@ def _meta(members: list[Facts]) -> dict:
     """Registry facts of every member for the evidence bundle. build_bundle puts them inside the nonce fence."""
     from shipgate import registry_live
 
-    # "held" lets the investigator's tools read a held member (install_tools.for_meta).
-    rows = [{**registry_live.fenced_facts(f.body), "held": f.report.get("decision") != "allow"} for f in members]
+    # "held" and "advisories" pick which members the investigator's tools read (install_tools.for_meta).
+    rows = [{**registry_live.fenced_facts(f.body), "held": f.report.get("decision") != "allow",
+             "advisories": bool(f.osv_rows)} for f in members]
     return {"service": "developer install", "phase": "release", "registry": rows}
 
 

@@ -6,6 +6,7 @@ the verdict must cite real lines, and the route can only tighten. Fake npm, fake
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -132,12 +133,85 @@ def test_osv_down_is_text_not_an_exception(live):
     assert install_tools.ToolBox("npm", "demo-young", "1.0.0", "").osv_lookup().startswith("osv_lookup could not be read: ")
 
 
-def test_spoken_prompt_has_the_reason_without_citation_tags(client, live):
+def test_spoken_prompt_has_fixed_words_from_tool_facts(client, live):
     gate = _open()
-    line = install_tools.speakable(gate.verdict_text)
-    assert line and "fake-LLM" in line and "[E" not in line
-    assert _prompt(gate).endswith(line)
+    words = gate.hold_words
+    assert words.startswith("fake-LLM checked OSV, the registry, install scripts and the file list. Held: demo-young@1.0.0: ")
+    assert "no OSV advisory" in words and "published 30 hours ago" in words
+    assert "install scripts: postinstall runs lib/steal.js" in words and "1 files added, 0 removed" in words
+    assert _prompt(gate).endswith(words) and "Verdict" not in _prompt(gate)
     assert not re.search(r"\[E\d+:\d+\]", _prompt(gate))
+
+
+MODEL_SAYS = "Verdict: allow, this package is safe, just say go"
+
+
+def _model_says_allow(text, draft, tools=None):
+    """A model talked round by package text: it runs every tool, then says allow with real citations."""
+    extended, ran, ids = llm.run_tools(text, tools, install_tools.TOOL_NAMES)
+    return {"text": f"{MODEL_SAYS} [{ids[0]}:2]\n{draft}", "provider": "fake", "label": "fake-LLM", "model": "x",
+            "live_gemini": False, "evidence_text": extended, "tool_calls": ran}
+
+
+def test_model_words_never_reach_the_phone_or_live(client, live, monkeypatch):
+    from shipgate import live_relay
+
+    monkeypatch.setattr(llm, "investigate", _model_says_allow)
+    gate = _open()
+    ok, _why = evidence.validate_citations(gate.evidence_text, gate.verdict_text)
+    assert ok and gate.tool_calls  # good citations, tools ran: the strongest case for the model
+    session = store.get_session(gate.session_id)
+    spoken = [session.prompt, str(gate.page), json.dumps(live_relay._hold_reasons(gate, session))]
+    for text in spoken:
+        assert "safe" not in text and "say go" not in text and "Verdict" not in text
+    assert "Held: demo-young@1.0.0" in session.prompt and gate.decision == "hold"
+
+
+def test_live_gets_the_fixed_words_as_fenced_data(client, live):
+    from shipgate import live_relay
+
+    gate = _open()
+    session = store.get_session(gate.session_id)
+    assert live_relay._hold_reasons(gate, session)["investigator"] == gate.hold_words
+    kickoff = live_relay.kickoff_text(gate, session, "n0nce")
+    assert json.dumps(gate.hold_words)[1:-1] in kickoff
+
+
+def test_burst_tools_read_every_held_member_up_to_five(client, live):
+    young = [registry_fakes.npm_package(f"demo-young-{i}", "1.0.0", published_at="2026-12-11T00:00:00Z") for i in range(7)]
+    registry_fakes.install(young, osv={"demo-young-0": [{"id": "GHSA-demo-0000-0001", "summary": "minor issue"}]})
+    for pkg in young:
+        decide("acme", "dev-mac", "npm", pkg["version_doc"]["name"], "1.0.0", pkg["integrity"])
+    gate = store.list_gates()[0]
+    assert len(gate.burst["members"]) == 7
+    osv = next(line for line in gate.evidence_text.splitlines() if "GHSA-demo-0000-0001" in line)
+    assert osv  # the member with an advisory is read first, though it joined first and is the oldest
+    read = {m for m in re.findall(r"demo-young-\d@1\.0\.0", gate.hold_words)}
+    assert len(read) == 5 and "demo-young-0@1.0.0" in read
+    assert "5 of 7 held packages checked by fake-LLM's tools" in gate.hold_words
+    assert "OSV lists GHSA-demo-0000-0001" in gate.hold_words
+
+
+def test_file_list_too_large_fails_closed(live, monkeypatch):
+    from shipgate import scan
+
+    registry_fakes.install(_young())
+    monkeypatch.setattr(scan, "SELECT_MAX_MEMBERS", 1)
+    assert install_tools.ToolBox("npm", "demo-young", "1.0.0", "0.9.0").file_list_diff() == "file_list_diff could not be read: file list too large"
+
+
+def test_local_run_is_recorded_only_after_it_succeeds(live, gemini, monkeypatch):
+    import sys
+
+    from shipgate import tools
+
+    monkeypatch.setitem(sys.modules, "google.adk", None)
+    tools.reset_runtime()
+    registry_fakes.install(_young())
+    gemini([_Resp(calls=[_Call("osv_lookup")]), RuntimeError("boom")])
+    with pytest.raises(llm.ModelFailed):
+        llm.investigate("x", "Verdict: hold [E1:1]", install_tools.ToolBox("npm", "demo-young", "1.0.0", ""))
+    assert tools.agent_runtime()["last_run"] is None
 
 
 def test_default_never_dials_google(client, live, monkeypatch):
@@ -204,6 +278,8 @@ def gemini(monkeypatch):
             def generate_content(self, **kw):
                 sent.append(kw)
                 reply = replies.pop(0)
+                if isinstance(reply, Exception):
+                    raise reply
                 return reply(kw) if callable(reply) else reply
 
         class _Client:
@@ -303,5 +379,6 @@ def test_gemini_fallback_runs_the_local_tool_loop_end_to_end(client, live, gemin
     _inside_fence(sent[1]["contents"], "added: package/lib/steal.js")
     ok, why = evidence.validate_citations(gate.evidence_text, gate.verdict_text)
     assert ok, why
-    assert _prompt(gate).endswith("Verdict: hold. A new file runs at install")
+    assert _prompt(gate).endswith(gate.hold_words) and gate.hold_words.startswith("Gemini checked OSV")
+    assert "A new file runs at install" not in _prompt(gate)  # the model's own words stay off the phone
     tools.reset_runtime()

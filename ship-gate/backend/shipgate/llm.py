@@ -505,7 +505,6 @@ class GeminiProvider:
             excerpts = dict(step.get("excerpts") or [])
             extended, ran, _ids = run_tools(evidence_text, _Replay(excerpts), step.get("tool_calls") or [])
         else:
-            tool_runtime.note_run("local")
             reserve_call()
             config = {**generate_config("investigator"), "tools": [{"function_declarations": DECLARATIONS}],
                       "automatic_function_calling": {"disable": True}}
@@ -517,6 +516,8 @@ class GeminiProvider:
             text = call_gemini(extended, draft)
         else:
             text = str(getattr(first, "text", "") or "")
+        if adk is None:
+            tool_runtime.note_run("local")  # only after the local loop ran to a verdict
         log.warning("provider=gemini generate_content model=%s tools=%s live_gemini=false", self.model, ",".join(ran) or "none")
         return {"provider": "gemini", "label": "gemini", "model": self.model, "live_gemini": False, "text": text,
                 "evidence_text": extended, "tool_calls": ran}
