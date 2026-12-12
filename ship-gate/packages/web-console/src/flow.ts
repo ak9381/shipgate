@@ -36,6 +36,7 @@ import {
   installOutcomeNodes,
   laneDim,
   laneOf,
+  ledgerLine,
   type InstallNodeId,
   type InstallOutcomeId,
 } from "./lanes";
@@ -629,11 +630,12 @@ export function nodes(gate: Gate | null, pending: boolean, j: Journey, lens: Len
       const kind = gate.change_kind || gate.kind || "release";
       const blocked = list.find((check) => check.decision === "block");
       const held = list.find((check) => check.decision === "hold");
+      const ledger = ledgerLine(gate);
       set(id, {
         state: blocked ? "no" : held ? "warn" : "ok",
         word: blocked ? "Blocked" : held ? "Flag" : "Pass",
         line: blocked ? sentence(blocked.reason) : held ? sentence(held.reason) : `${sentence(kind)} Rule: ${gate.tier?.tier ?? "default"}.`,
-        fact: `${kind} · tier ${gate.tier?.tier ?? "not recorded"}`,
+        fact: ledger || `${kind} · tier ${gate.tier?.tier ?? "not recorded"}`,
       });
       continue;
     }

@@ -1,7 +1,7 @@
 /* Run: npm test. The Gate canvas: which lane a gate takes, and how an install gate reads on its lane. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installNodes, installOutcome, laneDim, laneOf } from "../src/lanes.ts";
+import { installNodes, installOutcome, laneDim, laneOf, ledgerLine } from "../src/lanes.ts";
 import type { Gate } from "../src/derive.ts";
 
 function g(fields: Record<string, unknown>): Gate {
@@ -67,4 +67,17 @@ test("package card names its source", () => {
 test("untrusted check text stays plain text on the card", () => {
   const v = installNodes(g({ checks: [{ id: "3", name: "typosquat", decision: "hold", reason: "<img src=x onerror=alert(1)>" }] }));
   assert.equal(v.pkg_typo.line, "<img src=x onerror=alert(1)>.");
+});
+
+test("release dependency card shows the ledger line", () => {
+  const gate = g({
+    kind: "ci", repo: "demo-payments", change_kind: "dependency",
+    checks: [
+      { id: "1", name: "publish age", decision: "hold", reason: "package is newer than 72 hours", package: "demo-young@1.0.0" },
+      { id: "ledger", name: "team ledger", decision: "allow", reason: "approved by alice on 2026-12-11: 'we need it for the console build'", package: "demo-young@1.0.0" },
+    ],
+  });
+  assert.equal(ledgerLine(gate), "demo-young@1.0.0 approved by alice on 2026-12-11: 'we need it for the console build'");
+  assert.equal(ledgerLine(g({ checks: [{ id: "ledger", name: "team ledger", decision: "block", reason: "blocked on a laptop by bob on 2026-12-11" }] })), "");
+  assert.equal(ledgerLine(null), "");
 });
