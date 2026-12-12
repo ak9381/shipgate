@@ -44,6 +44,9 @@ function Detail({ gate }: { gate: Gate }) {
           <span>{statusWord(gate)}</span>
           <span className="mono">{gate.kind === "preinstall" ? "pre-install check" : "install check"}</span>
           <span className="mono">{clock(gate.created_at)}</span>
+          <a className="link" href={`?gate=${encodeURIComponent(gate.id)}#/`}>
+            See it on the Gate canvas
+          </a>
         </p>
       </header>
 

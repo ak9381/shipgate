@@ -18,7 +18,8 @@ import {
   usd,
   type Gate,
 } from "./derive";
-import { cameraIds, edgeList, edgeStates, flipTiming, journey, median, nodes, outcomeOf, STEP_NAMES, type Journey, type Lens, type Mark, type NodeId } from "./flow";
+import { flipTiming, journey, laneCameraIds, laneEdgeList, laneEdgeStates, laneNodes, median, outcomeOf, STEP_NAMES, type Journey, type Lens, type Mark, type NodeId } from "./flow";
+import { laneOf } from "./lanes";
 import { Icon } from "./icons";
 import { InstallsView } from "./InstallsPage";
 import { isInstallGate, tabFromUrl, toneOf } from "./installs";
@@ -245,7 +246,7 @@ function JourneyBar({ j }: { j: Journey }) {
 
 type TabId = "releases" | "installs" | "judges";
 const TABS: { id: TabId; label: string; href: string }[] = [
-  { id: "releases", label: "Releases", href: "#/" },
+  { id: "releases", label: "Gate", href: "#/" },
   { id: "installs", label: "Installs and security", href: "#/installs" },
   { id: "judges", label: "Judges’ evidence", href: "#/node/judges" },
 ];
@@ -546,8 +547,11 @@ export default function App() {
         if (linkedInstall) {
           /* An install link opens Installs and security, unless the URL already names a tab. */
           const tab = tabFromUrl(window.location.search, window.location.hash, linkedInstall.kind);
-          if (tab?.tab === "installs" && window.location.hash === "") window.location.replace(`#/installs/${linkedInstall.id}`);
-          linked = null;
+          /* With #/ in the URL it opens on the Gate canvas, in the install lane. */
+          if (tab?.tab === "installs" && window.location.hash === "") {
+            window.location.replace(`#/installs/${linkedInstall.id}`);
+            linked = null;
+          }
         }
         const moving = ordered.find((gate) => mine.current.has(gate.id) && !outcomeOf(gate) && Date.now() - Date.parse(gate.created_at ?? "") < 15 * 60 * 1000);
         /* A linked id not in the list is still tried: the detail read below says plainly when it is gone. */
@@ -692,7 +696,7 @@ export default function App() {
     setNotice(null);
   }
 
-  const listed = gates.find((gate) => gate.id === selected) ?? null;
+  const listed = gates.find((gate) => gate.id === selected) ?? installGates.find((gate) => gate.id === selected) ?? null;
   const shown = detail && detail.id === selected ? detail : listed;
 
   /* ------------------------------------------------ actions */
@@ -859,10 +863,10 @@ export default function App() {
     };
   }, [shown, verify, auditExport, meter, latest, svcVerify, svcExport]);
 
-  const view = nodes(shown, pending, j, lens);
-  const edges = edgeList(shown, j, view);
-  const edgeState = edgeStates(edges, j, view, shown);
-  const active = cameraIds(j, view);
+  const view = laneNodes(shown, pending, j, lens);
+  const edges = laneEdgeList(shown, j, view);
+  const edgeState = laneEdgeStates(edges, j, view, shown);
+  const active = laneCameraIds(shown, j, view, viewport.w >= 720);
   const activeKey = active.join(",");
 
   /* ------------------------------------------------ camera */
@@ -1414,6 +1418,8 @@ export default function App() {
         }}
         onFocusCard={onFocusCard}
         rehash={shown ? <Digest gate={shown} className="nd-digest" /> : null}
+        lane={shown ? laneOf(shown) : null}
+        installHref={shown && laneOf(shown) === "install" ? `#/installs/${shown.id}` : "#/installs"}
       />
 
       {onPage && route.view === "node" ? (

@@ -4,8 +4,18 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { Icon } from "./icons";
-import { BUS_DROPS, BUS_Y, GROUPS, LAYOUT, PLACE, WORLD_H, WORLD_W, type Cam, type Place } from "./camera";
+import { BUS_DROPS, BUS_Y, GROUPS, INSTALL_CY, LAYOUT, PLACE, WORLD_H, WORLD_W, type Cam, type Place } from "./camera";
 import type { EdgeDef, EState, Journey, NodeId, NState, NView } from "./flow";
+import { INSTALL_CHECK_IDS, INSTALL_IDS, INSTALL_OUTCOME_IDS, laneDim, type Lane } from "./lanes";
+
+const INSTALL_CARDS = new Set<string>([...INSTALL_IDS, ...INSTALL_OUTCOME_IDS]);
+const INSTALL_CHECKS = new Set<string>(INSTALL_CHECK_IDS);
+const INSTALL_OUTCOMES = new Set<string>(INSTALL_OUTCOME_IDS);
+/* The install checks merge here, then run under the release lane into the bottom of Call. */
+const MERGE_X = 720;
+const MERGE_Y = INSTALL_CY + 136;
+/* Go's install outcomes hang off one trunk between Go and Re-hash. */
+const TRUNK_X = 2375;
 
 function curve(x1: number, y1: number, x2: number, y2: number): string {
   const dx = (x2 - x1) / 2;
@@ -16,6 +26,19 @@ function edgePath(edge: EdgeDef): string {
   const a = PLACE[edge.from];
   const b = PLACE[edge.to];
   if (edge.kind === "lane") return `M ${a.x + a.w} ${a.cy} L ${b.x} ${b.cy}`;
+  if (INSTALL_CHECKS.has(edge.from) && edge.to === "call") {
+    const x = b.x + b.w / 2;
+    return `${curve(a.x + a.w, a.cy, MERGE_X, MERGE_Y)} L ${x - 24} ${MERGE_Y} C ${x} ${MERGE_Y}, ${x} ${MERGE_Y}, ${x} ${MERGE_Y - 24} L ${x} ${b.cy}`;
+  }
+  if (edge.from === "bind" && INSTALL_OUTCOMES.has(edge.to) && edge.kind === "main") {
+    return `M ${a.x + a.w} ${a.cy} L ${TRUNK_X - 24} ${a.cy} C ${TRUNK_X} ${a.cy}, ${TRUNK_X} ${a.cy}, ${TRUNK_X} ${a.cy + 24} L ${TRUNK_X} ${b.cy - 24} C ${TRUNK_X} ${b.cy}, ${TRUNK_X} ${b.cy}, ${TRUNK_X + 24} ${b.cy} L ${b.x} ${b.cy}`;
+  }
+  /* A blocked install jumps from its check to its ending under the install lane. */
+  if (edge.kind === "taken" && INSTALL_OUTCOMES.has(edge.to)) {
+    const x1 = a.x + a.w / 2;
+    const yl = INSTALL_CY + 4 * 68 + 56;
+    return `M ${x1} ${a.cy} L ${x1} ${yl - 24} C ${x1} ${yl}, ${x1} ${yl}, ${x1 + 24} ${yl} L ${b.x - 72} ${yl} C ${b.x - 30} ${yl}, ${b.x - 30} ${b.cy}, ${b.x} ${b.cy}`;
+  }
   /* A jump to an ending far to the right runs under the main row, not through the cards. */
   if (edge.kind === "taken" && b.x - (a.x + a.w) > 500) {
     const x1 = a.x + a.w / 2;
@@ -40,13 +63,29 @@ function StateMark({ state }: { state: NState }) {
   return <i className="nd-dot" aria-hidden="true" />;
 }
 
-function NodeCard({ place, view, onOpen, children }: { place: Place; view: NView; onOpen: (id: NodeId) => void; children?: ReactNode }) {
+function NodeCard({
+  place,
+  view,
+  title,
+  href,
+  dim,
+  onOpen,
+  children,
+}: {
+  place: Place;
+  view: NView;
+  title: string;
+  href: string;
+  dim: boolean;
+  onOpen: (id: NodeId) => void;
+  children?: ReactNode;
+}) {
   const lens = place.size === "lens";
-  const label = lens ? `${place.title}, ${view.fact ?? ""}. Open its page.` : `${place.title}, ${view.word || "to come"}. Open its page.`;
+  const label = lens ? `${title}, ${view.fact ?? ""}. Open its page.` : `${title}, ${view.word || "to come"}. Open its page.`;
   return (
     <a
-      href={`#/node/${place.id}`}
-      className={`nd nd-${place.size} st-${view.state}${view.active ? " is-active" : ""}`}
+      href={href}
+      className={`nd nd-${place.size} st-${view.state}${view.active ? " is-active" : ""}${dim ? " is-lane-dim" : ""}`}
       style={{ left: place.x, top: place.cy, width: lens ? undefined : place.w, minWidth: lens ? place.w : undefined }}
       aria-label={label}
       data-node={place.id}
@@ -58,7 +97,7 @@ function NodeCard({ place, view, onOpen, children }: { place: Place; view: NView
             <Icon name={place.icon} size={lens ? 14 : 15} />
           </span>
         ) : null}
-        <span className="nd-title">{place.title}</span>
+        <span className="nd-title">{title}</span>
         {lens ? (
           <span className="nd-fact mono">{view.fact}</span>
         ) : (
@@ -96,7 +135,7 @@ function NodeCard({ place, view, onOpen, children }: { place: Place; view: NView
 
 type Pulse = { id: string; key: number; d: string; back?: boolean };
 
-function EdgeLayer({ edges, states, reduced }: { edges: EdgeDef[]; states: Record<string, EState>; reduced: boolean }) {
+function EdgeLayer({ edges, states, reduced, dim }: { edges: EdgeDef[]; states: Record<string, EState>; reduced: boolean; dim: (id: NodeId) => boolean }) {
   const prev = useRef<Record<string, EState>>({});
   const [pulses, setPulses] = useState<Pulse[]>([]);
 
@@ -123,12 +162,13 @@ function EdgeLayer({ edges, states, reduced }: { edges: EdgeDef[]; states: Recor
     };
   }, [edges, states, reduced]);
 
-  const lanes: string[] = [`M 170 ${BUS_Y} L 2560 ${BUS_Y}`];
+  const audit = PLACE.audit;
+  const lanes: string[] = [`M ${audit.x + audit.w / 2} ${BUS_Y} L 2560 ${BUS_Y}`];
   for (const id of BUS_DROPS) {
     const place = PLACE[id];
     lanes.push(`M ${place.x + place.w / 2} ${place.cy + 30} L ${place.x + place.w / 2} ${BUS_Y}`);
   }
-  lanes.push(`M 1520 ${BUS_Y} L 1520 540`);
+  lanes.push(`M ${audit.x + audit.w / 2} ${BUS_Y} L ${audit.x + audit.w / 2} ${audit.cy - 20}`);
 
   return (
     <svg className="edges" width={WORLD_W} height={WORLD_H} viewBox={`0 0 ${WORLD_W} ${WORLD_H}`} aria-hidden="true">
@@ -137,7 +177,7 @@ function EdgeLayer({ edges, states, reduced }: { edges: EdgeDef[]; states: Recor
         const state = states[edge.id] ?? "idle";
         const d = edgePath(edge);
         return (
-          <g key={edge.id} className={`e e-${state}`}>
+          <g key={edge.id} className={`e e-${state}${dim(edge.from) || dim(edge.to) ? " is-lane-dim" : ""}`}>
             {state === "done" ? <path className="halo" d={d} /> : null}
             <path className="line" d={d} />
             {state === "no" && edge.kind === "main" ? (
@@ -179,6 +219,8 @@ export function Canvas({
   onOpen,
   onFocusCard,
   rehash,
+  lane,
+  installHref,
 }: {
   view: Record<NodeId, NView>;
   edges: EdgeDef[];
@@ -195,6 +237,9 @@ export function Canvas({
   onOpen: (id: NodeId) => void;
   onFocusCard: (id: NodeId) => void;
   rehash: ReactNode;
+  /* The selected gate's lane. Null with nothing selected: both lanes show at rest, none dimmed. */
+  lane: Lane | null;
+  installHref: string;
 }) {
   const ref = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
@@ -271,11 +316,12 @@ export function Canvas({
   }
 
   const activeGroup = journey.outcome ? 7 : journey.step;
+  const dim = (id: NodeId) => lane != null && laneDim(lane, id);
   return (
     <main
       ref={ref}
       className={`canvas${far ? " far" : ""}${dimmed ? " is-dim" : ""}${dragging ? " is-dragging" : ""}`}
-      aria-label="Release workflow"
+      aria-label="Gate workflow"
       hidden={hidden}
       tabIndex={0}
       onPointerDown={down}
@@ -285,29 +331,42 @@ export function Canvas({
       onKeyDown={key}
       style={panelLeft != null ? ({ "--panel-left": `${panelLeft}px` } as CSSProperties) : undefined}
     >
-      <p className="vh">Each card is a link to its own page. Use Tab to move through the cards in the order of the release. Arrow keys pan the view when it has focus.</p>
+      <p className="vh">Two lanes, release and install, share Call, Reason and Go. Each card is a link to its own page. Use Tab to move through the cards. Arrow keys pan the view when it has focus.</p>
       <div
         className={`world${moving && !reduced ? " is-moving" : ""}`}
         style={{ transform: `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`, width: WORLD_W, height: WORLD_H }}
       >
         <div className="grid" aria-hidden="true" />
-        <EdgeLayer edges={edges} states={edgeState} reduced={reduced} />
+        <EdgeLayer edges={edges} states={edgeState} reduced={reduced} dim={dim} />
         {GROUPS.map((group) => {
           const done = group.n < 7 && journey.marks[group.n - 1] === "done";
           const current = group.n === activeGroup;
           return (
             <div className={`glabel${current ? " is-current" : ""}${done ? " is-done" : ""}`} key={group.n} style={{ left: group.x, width: group.w }} aria-hidden="true">
               {group.n < 7 ? <span className="ring">{group.n}</span> : null}
-              <span>{group.name}</span>
+              <span>{group.n === 6 && lane === "install" ? "Allow" : group.name}</span>
             </div>
           );
         })}
-        <p className="bus-note mono" aria-hidden="true" style={{ left: 1400, top: 600 }}>
+        <p className="bus-note mono" aria-hidden="true" style={{ left: 1400, top: PLACE.audit.cy + 40 }}>
           record: every step writes one chained event
+        </p>
+        <p className={`lane-tag${lane === "install" ? " is-lane-dim" : ""}`} aria-hidden="true" style={{ left: PLACE.change.x, top: PLACE.change.cy - 90 }}>
+          Release lane
+        </p>
+        <p className={`lane-tag${lane === "release" ? " is-lane-dim" : ""}`} aria-hidden="true" style={{ left: PLACE.package.x, top: PLACE.package.cy - 90 }}>
+          Install lane
         </p>
         {LAYOUT.map((place) => (
           <div className="nd-slot" key={place.id} onFocusCapture={() => onFocusCard(place.id)}>
-            <NodeCard place={place} view={view[place.id]} onOpen={onOpen}>
+            <NodeCard
+              place={place}
+              view={view[place.id]}
+              title={place.id === "bind" && lane === "install" ? "Allow" : place.title}
+              href={INSTALL_CARDS.has(place.id) ? installHref : `#/node/${place.id}`}
+              dim={dim(place.id)}
+              onOpen={onOpen}
+            >
               {place.id === "rehash" && view.rehash.receipt && view.rehash.active ? rehash : null}
             </NodeCard>
           </div>

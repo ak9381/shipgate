@@ -1,8 +1,10 @@
 /* Page ids and titles for #/node/<id>. */
 
 import type { NodeId } from "../flow";
+import type { InstallNodeId, InstallOutcomeId } from "../lanes";
 
-export type PageId = NodeId | "judges" | "replica";
+/* Install lane cards open Installs and security, not a card page. */
+export type PageId = Exclude<NodeId, InstallNodeId | InstallOutcomeId> | "judges" | "replica";
 
 export const TITLES: Record<PageId, string> = {
   change: "Change",
