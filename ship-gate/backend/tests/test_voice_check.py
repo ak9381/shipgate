@@ -243,7 +243,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_phone_card_renders_label_and_five_stats(tmp_path):
-    src = (ROOT / "shipgate" / "static" / "phone.js").read_text()
+    src = (ROOT / "shipgate" / "static" / "phone.js").read_text(encoding="utf-8")
     start = src.index("/* ---------- voice check card ---------- */")
     end = src.index("/* ---------- end voice check card ---------- */")
     check = vc.tighten({"verdict": "pass", "question": "", "reasons": []}, vc.assess(TWO_HEDGES, delivery(end_slope_st_s=8.0)), 0, 0)["voice_check"]
