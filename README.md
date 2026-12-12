@@ -284,7 +284,7 @@ Every Chai Shop run is public. A run has three jobs: release (the gate), deploy 
 
 Tested on Chai Shop, public runs of 4 to 6 Dec 2026. You need your own Ship Gate service (the public one keeps its pairing key with the owner), its signing key `SHIPGATE_CI_HMAC_SECRET` (the same value on the server and in your CI), and an approver with the phone page open. Step by step: [ship-gate/docs/CONNECT.md](ship-gate/docs/CONNECT.md).
 
-1. **Pair the approver's phone.** With `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY` on the service, the owner clicks **Pair a phone** and gets a one-use code (10 minutes) and a QR code. The approver types the code into **Pair this phone** on `/phone`. Only a paired phone can answer a CI release, and only a CODEOWNERS approver can say go.
+1. **Pair the approver's phone.** With `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY` on the service, the owner clicks **Pair a phone** and gets a one-use code (10 minutes) and a QR code. The approver types the code into **Pair this phone** on `/phone`. Only a paired phone can answer a CI release, and only a CODEOWNERS approver can say go. The paired handle must match a CODEOWNERS entry of the repo being released, or the gate refuses that person's go.
    <table><tr>
    <td width="62%"><img src="docs/images/setup-pair-panel.jpg" alt="The Pair a phone panel: a one-use code for a test handle and a QR code for the phone page"></td>
    <td width="38%"><img src="docs/images/setup-phone-paired.jpg" alt="The phone page after pairing: Paired as the test handle"></td>

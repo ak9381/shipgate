@@ -522,7 +522,7 @@ def test_e2e_unpinned_phone_skips_demo_gates():
 def test_e2e_i3_refused_unpaired_answer_says_why():
     body = _js_function(_phone_js(), "handleUtterance")
     assert "res.status === 401" in body
-    assert "This release needs the paired phone." in body
+    assert 'This ${installGate() ? "install" : "release"} needs the paired phone.' in body
 
 
 def test_e2e_m3_non_ascii_signature_is_401_not_500(client, monkeypatch):
