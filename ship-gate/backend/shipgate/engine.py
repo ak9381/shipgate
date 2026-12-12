@@ -2212,6 +2212,7 @@ def _speak(
         "artefact_sha256": spoken,
         "accepted": accepted,
         "at": _now(),
+        **({"speaker": speaker} if speaker else {}),
     }
     session.decisions.append(decision)
     if accepted and intent == "go":
@@ -2727,6 +2728,11 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
         decision["used"] = True
     if intent == "go":
         _stamp(gate, "t4_hash_verified_release_ns")
+        if gate.kind == "preinstall" and gate.burst and gate.status == "clear":
+            # A shipped go clears an install burst like a spoken allow: approve writes the ledger rows the proxy serves.
+            from shipgate import bursts
+
+            bursts.approve(gate, decision.get("speaker") or "")
     moved = {"percent": int(gate.rollout.get("percent") or 0)} if gate.status in {"rolling_out", "paused"} else {}
     store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True, **moved}, _now())
     _publish_gate(gate)
