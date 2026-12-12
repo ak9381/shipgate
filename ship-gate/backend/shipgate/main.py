@@ -56,6 +56,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Ship Gate", version="0.1.0", lifespan=lifespan)
+
+
+@app.exception_handler(state_store.AuditRefused)
+def audit_refused(_request: Request, exc: state_store.AuditRefused) -> JSONResponse:
+    # Fail closed: a decision that cannot be audited is undone before this is raised (engine._audit_decision).
+    log.error("audit refused: %s", exc)
+    return JSONResponse(status_code=503, content={"detail": "audit unavailable; nothing changed", "reason": str(exc)})
 # Rate limits sit inside CORS, so a 429 still carries the CORS headers the browser needs to read it.
 app.add_middleware(RateLimitMiddleware)
 # CORS is open on purpose: the API keeps no cookies and allow_credentials is off, so another origin cannot

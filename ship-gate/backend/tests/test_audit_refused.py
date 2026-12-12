@@ -47,8 +47,11 @@ def test_a_spoken_decision_that_cannot_be_audited_changes_nothing(client, refuse
     gate = _open_with_reason(client)
     before = _state(gate["id"], gate["session_id"])
     refuse_decisions["refuse"] = True
-    with pytest.raises(state_store.AuditRefused):
-        _say(client, gate, f"{words} {gate['artefact_sha256'][:8]}")
+    refused = client.post(
+        f"/api/v1/voice/{gate['session_id']}/utterance",
+        json={"text": f"{words} {gate['artefact_sha256'][:8]}", "artefact_sha256": gate["artefact_sha256"]},
+    )
+    assert refused.status_code == 503 and "nothing changed" in refused.json()["detail"]
     assert _state(gate["id"], gate["session_id"]) == before
     refuse_decisions["refuse"] = False
     assert _say(client, gate, f"{words} {gate['artefact_sha256'][:8]}")["accepted"] is True
@@ -59,7 +62,7 @@ def test_a_ship_that_cannot_be_audited_does_not_roll_out(client, refuse_decision
     assert _say(client, gate, "go " + gate["artefact_sha256"][:8])["accepted"] is True
     before = _state(gate["id"], gate["session_id"])
     refuse_decisions["refuse"] = True
-    with pytest.raises(state_store.AuditRefused):
-        client.post(f"/api/v1/gates/{gate['id']}/tools/ship", headers={"X-Shipgate-Voice-Session": gate["session_id"]})
+    shipped = client.post(f"/api/v1/gates/{gate['id']}/tools/ship", headers={"X-Shipgate-Voice-Session": gate["session_id"]})
+    assert shipped.status_code == 503
     assert _state(gate["id"], gate["session_id"]) == before
     assert store.get_gate(gate["id"]).status != "rolling_out"

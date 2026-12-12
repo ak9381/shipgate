@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import subprocess
 import sys
 import time
@@ -289,5 +290,58 @@ def test_decisions_are_refused_while_events_are_not_reaching_firestore(fake, mon
         assert one.persist.flush(timeout=5.0)
         one.append_event("g_1", "voice.decision", {"intent": "go"}, "2026-12-12T01:00:02Z", decision=True)
         assert one.chain_report()["ok"] is True and len(fake.data["test_events"]) == 2
+    finally:
+        one.persist.stop()
+
+
+def test_a_forked_instance_that_cannot_reach_firestore_queues_events_and_refuses_decisions(fake, monkeypatch, tmp_path):
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")
+        one.chain_forked = True
+        fake.fail = RuntimeError("firestore down")
+        # Gate open, pause, stop and silence have already changed state: their events are kept, never refused.
+        event = one.append_event("g_1", "voice.silence", {}, "2026-12-12T01:00:01Z")
+        assert one.events[-1] == event and one.persist.event_backlog() >= 1
+        with pytest.raises(state_store.AuditRefused):
+            one.append_event("g_1", "voice.decision", {"intent": "go"}, "2026-12-12T01:00:02Z", decision=True)
+    finally:
+        one.persist.stop()
+
+
+def test_appends_behind_a_backlog_do_not_call_firestore(fake, monkeypatch, tmp_path):
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        fake.fail = RuntimeError("firestore down")
+        one.append_event("g_1", "step", {}, "2026-12-12T01:00:00Z")
+        assert one.persist.event_backlog() >= 1
+
+        calls = []
+
+        def no_call(*args, **_kwargs):
+            if threading.current_thread() is threading.main_thread():  # the writer thread may retry; requests may not
+                calls.append(args)
+            raise RuntimeError("Firestore called while events are queued")
+
+        monkeypatch.setattr(one.persist, "append_event", no_call)
+        monkeypatch.setattr(one.persist, "read_event", no_call)
+        one.append_event("g_1", "step", {"n": 1}, "2026-12-12T01:00:01Z")
+        one.append_event("g_1", "voice.decision", {}, "2026-12-12T01:00:02Z", decision=True)
+        assert len(one.events) == 3 and calls == []
+    finally:
+        one.persist.stop()
+
+
+def test_resync_walk_back_is_capped(fake, monkeypatch, tmp_path):
+    monkeypatch.setattr(state_store, "MAX_RESYNC_WALK", 2)
+    one = _new_container(monkeypatch, tmp_path, "one")
+    try:
+        writer, one.persist = one.persist, None
+        for n in range(4):
+            one.append_event("g_1", "unsaved", {"n": n}, f"2026-12-12T01:00:0{n}Z")
+        one.persist = writer
+        one.chain_forked = True
+        with pytest.raises(state_store.AuditRefused):
+            one.append_event("g_1", "voice.decision", {}, "2026-12-12T01:00:09Z", decision=True)
     finally:
         one.persist.stop()

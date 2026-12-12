@@ -252,15 +252,9 @@ class Store:
         (event, saved). Raises AuditRefused when the event cannot be audited; the action is refused."""
         from shipgate.state_store import MAX_EVENT_BACKLOG, AuditRefused, ChainConflict, dumps
 
-        if self.persist is not None:
-            if self.chain_forked:
-                self._resync_locked()
-            if decision and self.persist.event_backlog() > MAX_EVENT_BACKLOG:
-                raise AuditRefused("audit events are not reaching Firestore; decisions are refused until the queue drains")
-        resyncs = 0
-        for _attempt in range(12):
+        def link() -> dict:
             prev = self.events[-1]["hash"] if self.events else GENESIS
-            event = {
+            return {
                 "gate_id": gate_id,
                 "kind": kind,
                 "payload": payload,
@@ -268,8 +262,33 @@ class Store:
                 "prev_hash": prev,
                 "hash": event_hash(prev, gate_id, kind, payload, ts),
             }
-            if self.persist is None:
-                return event, False
+
+        def resync() -> bool:
+            # Only a decision may be refused. Other events (gate open, pause, stop, silence) record a change
+            # already made, so they are queued (never dropped) when the saved chain cannot be read.
+            try:
+                self._resync_locked()
+                return True
+            except Exception as exc:
+                if decision:
+                    raise AuditRefused(f"audit chain cannot resync ({type(exc).__name__}); decision refused") from exc
+                log.warning("audit resync failed (%s); event queued", type(exc).__name__)
+                return False
+
+        if self.persist is None:
+            return link(), False
+        if self.chain_forked and not resync():
+            return link(), False
+        backlog = self.persist.event_backlog()
+        if decision and backlog > MAX_EVENT_BACKLOG:
+            raise AuditRefused("audit events are not reaching Firestore; decisions are refused until the queue drains")
+        if backlog:
+            # Events are already waiting: queue behind them without a Firestore call under the store lock.
+            return link(), False
+        resyncs = 0
+        for _attempt in range(12):
+            event = link()
+            prev = event["prev_hash"]
             seq = len(self.events)
             try:
                 self.persist.append_event(seq, {"seq": seq, "json": dumps(event)})
@@ -294,8 +313,11 @@ class Store:
                 break
             log.error("audit chain forked at slot %s; resyncing from the saved chain", seq)
             self.chain_forked = True
-            self._resync_locked()
-        raise ChainConflict("audit event could not be saved after retries; action refused")
+            if not resync():
+                return link(), False
+        if not decision:
+            return link(), False  # queued; the writer saves it or a later resync keeps it as an orphan
+        raise ChainConflict("audit event could not be saved after retries; decision refused")
 
     def _resync_locked(self) -> None:
         """Follow the saved chain from the last event both agree on. Local events the saved chain never
@@ -304,11 +326,17 @@ class Store:
         is refused, and the next append tries again) if Firestore cannot be read."""
         from datetime import datetime, timezone
 
+        import time as _time
+
         from shipgate.governance import LocalJsonlSink
+        from shipgate.state_store import MAX_RESYNC_S, MAX_RESYNC_WALK, AuditRefused
 
         self.chain_forked = True
         keep = len(self.events)
+        started = _time.monotonic()
         while keep > 0:
+            if len(self.events) - keep >= MAX_RESYNC_WALK or _time.monotonic() - started > MAX_RESYNC_S:
+                raise AuditRefused("audit resync walk-back limit reached; restart to reload the saved chain")
             row = self.persist.read_event(keep - 1)
             if row is not None and row.get("hash") == self.events[keep - 1].get("hash"):
                 break

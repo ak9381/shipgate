@@ -2296,6 +2296,7 @@ def _speak(
         session.prompt = "Go is bound to this artefact. The ship tool still has to re-check the hash."
     try:
         if accepted and intent == "go":
+            # Written before the decision: a go refused by the audit leaves this record without a decision event.
             _write_review_record(gate, session, (session.review or {}).get("transcript") or text, speaker or "", spoken)
         _audit_decision(
             undo,

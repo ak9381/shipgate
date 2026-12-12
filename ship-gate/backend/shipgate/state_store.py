@@ -55,6 +55,9 @@ TIMEOUT_S = 5.0
 # Audit events waiting for Firestore beyond this: new decisions are refused until the queue drains.
 # A chosen limit, not a measured one.
 MAX_EVENT_BACKLOG = 50
+# A resync walks back at most this many slots, for at most this many seconds. Chosen limits.
+MAX_RESYNC_WALK = 500
+MAX_RESYNC_S = 10.0
 # Session fields that hold time.monotonic() values.
 MONOTONIC_FIELDS = ("deadline", "opened_at", "last_activity")
 
