@@ -40,6 +40,12 @@ function envWithoutShim(env) {
 }
 
 // The gate saved by `shipgate setup` (only an address, never a key), or "".
+/* cli/shipgate.py laptop_label: the hostname's first label, other characters made "-", at most 40. A label only,
+   never auth; the gate drops anything that is not a short plain label. */
+export function laptopLabel(hostname = os.hostname()) {
+  return String(hostname || "").split(".")[0].replace(/[^A-Za-z0-9-]/g, "-").slice(0, 40);
+}
+
 export function configuredApi(home = os.homedir()) {
   try {
     const value = JSON.parse(fs.readFileSync(path.join(home, ".shipgate", "config.json"), "utf8")).api_url;
@@ -224,6 +230,7 @@ export async function run(tool, argv, env = process.env, cwd = process.cwd()) {
     dry_run: parsed,
     description: pkg.description || "",
     requested_by: "install-guard",
+    laptop: laptopLabel(),
     command: `${tool} ${argv.join(" ")}`.trim(),
   };
   let response;

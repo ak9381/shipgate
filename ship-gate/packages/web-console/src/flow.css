@@ -2162,6 +2162,47 @@ summary.pg-row:hover .pg-name {
   font-size: 13px;
   color: var(--muted);
 }
+.ins-src {
+  padding: 1px 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--rule);
+  color: var(--ink-2);
+}
+.ins-list li {
+  display: grid;
+}
+.ins-list a.ins-row-canvas {
+  justify-self: start;
+  margin: -6px 0 6px;
+  padding: 2px 14px;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ins-laptops {
+  margin-bottom: 20px;
+  padding: 16px 24px;
+  border-radius: 24px;
+}
+.ins-laptops h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+.ins-laptops ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ins-laptops li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  overflow-wrap: anywhere;
+}
 .ins-detail {
   display: grid;
   gap: 14px;

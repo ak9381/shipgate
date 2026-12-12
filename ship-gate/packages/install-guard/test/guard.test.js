@@ -3,7 +3,7 @@ import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addedPackages, aliasSpec, configuredApi, partialParse, requestedTarget, toolCommand } from "../lib/guard.js";
+import { addedPackages, aliasSpec, configuredApi, laptopLabel, partialParse, requestedTarget, toolCommand } from "../lib/guard.js";
 
 const dryRun = "add lodahs 0.0.1\nadd left-pad 1.3.0\nchange is-odd 1.0.0 => 3.0.1\n{\"added\":2}\n";
 
@@ -60,4 +60,11 @@ test("test_shim_runs_npm_and_its_npx_sibling_on_posix", () => {
   assert.deepEqual(toolCommand("/usr/local/bin/npm", "npm", "linux", exists), ["/usr/local/bin/npm", []]);
   assert.deepEqual(toolCommand("/usr/local/bin/npm", "npx", "linux", exists), ["/usr/local/bin/npx", []]);
   assert.equal(toolCommand("/usr/local/bin/npm", "npx", "linux", () => false), null);
+});
+
+test("test_shim_sends_the_same_laptop_label_as_the_cli", () => {
+  // cli/shipgate.py laptop_label: the hostname's first label, other characters made "-", at most 40.
+  assert.equal(laptopLabel("Dev Mac_2.local"), "Dev-Mac-2");
+  assert.equal(laptopLabel("x".repeat(60)), "x".repeat(40));
+  assert.equal(laptopLabel(""), "");
 });

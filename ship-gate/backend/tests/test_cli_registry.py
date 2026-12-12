@@ -114,6 +114,26 @@ def test_registry_on_without_a_key_fails_closed_and_writes_nothing(cli, tmp_home
     assert not (tmp_home / ".shipgate").exists()
 
 
+def test_registry_token_prints_the_ci_token_and_nothing_else(cli, tmp_home, monkeypatch, capsys):
+    _team(monkeypatch)
+    assert cli.main(["registry", "token"]) == 0
+    assert capsys.readouterr().out == registry_proxy.token_for("acme", "ci", KEY) + "\n"
+    assert not (tmp_home / ".npmrc").exists()
+
+
+def test_registry_token_refuses_to_print_to_a_terminal(cli, monkeypatch, capsys):
+    _team(monkeypatch)
+    monkeypatch.setattr(cli.sys.stdout, "isatty", lambda: True)
+    assert cli.main(["registry", "token"]) == 1
+    out = capsys.readouterr().out
+    assert "gh secret set" in out and "sgr1." not in out
+
+
+def test_registry_token_without_a_key_fails_closed(cli, capsys):
+    assert cli.main(["registry", "token"]) == 1
+    assert "fail closed" in capsys.readouterr().out
+
+
 def test_registry_on_refuses_plain_http_to_a_remote_gate(cli, tmp_home, monkeypatch, capsys):
     _team(monkeypatch)
     monkeypatch.setenv("SHIPGATE_API_URL", "http://gate.example.test")

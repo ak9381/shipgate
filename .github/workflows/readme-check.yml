@@ -37,6 +37,14 @@ jobs:
         working-directory: ship-gate/backend
         run: uv run pytest -q -p no:warnings
 
+      - name: "Registry proxy: real npm through a local gate, fake upstream"
+        # One process: the gate runs in a thread of the script, so Windows needs no separate server step.
+        # The team key is random per run and never printed.
+        shell: bash
+        working-directory: ship-gate/backend
+        timeout-minutes: 10
+        run: uv run python ../scripts/registry_e2e.py
+
       - name: "Step 7: console tests and build"
         working-directory: ship-gate/packages/web-console
         run: |

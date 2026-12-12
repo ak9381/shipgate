@@ -2,7 +2,7 @@
    and the approver phone on this laptop. Everything on screen is derived from the gate's own fields. */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { postJson, readHealth, readJson, wsUrl, type Health } from "./api";
+import { postJson, readHealth, readJson, readLaptops, wsUrl, type Health } from "./api";
 import { Canvas } from "./Canvas";
 import { clampCam, fitCam, followCam, inView, type Area, type Cam } from "./camera";
 import {
@@ -22,7 +22,7 @@ import { flipTiming, journey, laneCameraIds, laneEdgeList, laneEdgeStates, laneN
 import { laneOf } from "./lanes";
 import { Icon } from "./icons";
 import { InstallsView } from "./InstallsPage";
-import { isInstallGate, tabFromUrl, toneOf } from "./installs";
+import { isInstallGate, tabFromUrl, toneOf, type Laptop } from "./installs";
 import { JudgesView } from "./Judges";
 import { CardPage } from "./nodes/pages";
 import { isPageId, TITLES, type PageId } from "./nodes/meta";
@@ -462,6 +462,7 @@ export default function App() {
   /* Release gates drive the canvas. Install gates live on their own page. */
   const [gates, setGates] = useState<Gate[]>([]);
   const [installGates, setInstallGates] = useState<Gate[]>([]);
+  const [laptops, setLaptops] = useState<{ laptops: Laptop[]; scoped: boolean }>({ laptops: [], scoped: false });
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<Gate | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
@@ -537,6 +538,7 @@ export default function App() {
       const ordered = all.filter((gate) => !isInstallGate(gate));
       setGates(ordered);
       setInstallGates(all.filter(isInstallGate));
+      void readLaptops().then(setLaptops, () => undefined);
       setOffline(false);
       const ids = new Set(ordered.map((gate) => gate.id));
       if (seen.current === null) {
@@ -601,7 +603,8 @@ export default function App() {
     let missing = 0;
     const take = (gate: Gate) => {
       missing = 0;
-      setDetail(gate);
+      /* The socket never carries the laptop label (anonymous sockets must not see it): keep the one the read gave. */
+      setDetail((prev) => (gate.laptop === undefined && prev?.id === gate.id && prev.laptop ? { ...gate, laptop: prev.laptop } : gate));
       const left = gate.session?.silence_remaining_s;
       if (typeof left === "number") setSilence({ gate: gate.id, at: Date.now() + left * 1000 });
     };
@@ -1460,7 +1463,7 @@ export default function App() {
 
       {route.view === "installs" ? (
         <div className="pg-scroll">
-          <InstallsView gates={installGates} selected={route.gate} />
+          <InstallsView gates={installGates} selected={route.gate} laptops={laptops} />
         </div>
       ) : null}
 
