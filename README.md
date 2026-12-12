@@ -395,6 +395,8 @@ Locally the default model is a stub: `SHIPGATE_LLM` defaults to `fake`, labelled
 
 The numbers above are from the recorded runs of 5 and 6 Dec 2026 (Chai Shop releases #45 to #53). The endpoints above give the live numbers, each with its own n.
 
+**Why the video and deck say 1.8 s.** They quote the console's voice latency on 6 Dec, before the snapshot was taken: all Gemini Live turns together, end of speech to first audio, median 1,763 ms, p95 7,630 ms, n = 18. The snapshot splits turns into the two groups above (plain replies and turns that wait for a check), so its medians differ. Both are measured; neither is an estimate.
+
 Live numbers reset on restart; the dated snapshot in `ship-gate/evidence/` keeps the recorded run's numbers (`GET /api/v1/evidence/snapshot`, labelled "Recorded snapshot" in the console), re-verifiable with `ship-gate/scripts/verify_snapshot.py`.
 
 The snapshot's older `latency_cohorts` block still carries the note "No live Gemini Live session has been run". That panel counts pipeline stage timings only, not Live turns; the Live numbers are under `voice_latency` in the same file.
