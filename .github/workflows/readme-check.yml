@@ -72,6 +72,18 @@ jobs:
           $guard = & "$HOME\.shipgate\bin\shipgate.cmd" guard status | Out-String
           $guard
           if ($LASTEXITCODE -or $guard -notmatch "(?m)^guard (on|off): npm is") { throw "shipgate guard status failed after the installer" }
+          # The guard on Windows: npm through the guard (npm-cli.js run by node, no shell), then off again.
+          & "$HOME\.shipgate\bin\shipgate.cmd" guard on --yes
+          if ($LASTEXITCODE) { throw "shipgate guard on failed" }
+          $env:Path = "$HOME\.shipgate\guard\bin;" + $env:Path
+          $npmVia = (Get-Command npm).Source
+          "npm resolves to $npmVia"
+          if ($npmVia -notlike "*\.shipgate\guard\bin\*") { throw "npm does not resolve to the guard" }
+          $v = npm --version
+          if ($LASTEXITCODE -or -not $v) { throw "npm --version failed through the guard" }
+          "npm $v through the guard"
+          & "$HOME\.shipgate\bin\shipgate.cmd" guard off
+          if ($LASTEXITCODE) { throw "shipgate guard off failed" }
           Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
 
       - name: "Step 2: start the server (bash)"

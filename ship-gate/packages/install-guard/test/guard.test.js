@@ -3,7 +3,7 @@ import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { addedPackages, aliasSpec, configuredApi, partialParse, requestedTarget } from "../lib/guard.js";
+import { addedPackages, aliasSpec, configuredApi, partialParse, requestedTarget, toolCommand } from "../lib/guard.js";
 
 const dryRun = "add lodahs 0.0.1\nadd left-pad 1.3.0\nchange is-odd 1.0.0 => 3.0.1\n{\"added\":2}\n";
 
@@ -43,4 +43,21 @@ test("test_shim_reads_the_gate_saved_by_setup", () => {
   assert.equal(configuredApi(home), "https://gate.example.test");
   fs.writeFileSync(path.join(home, ".shipgate", "config.json"), "not json");
   assert.equal(configuredApi(home), "");
+});
+
+test("test_shim_runs_npm_cli_js_with_node_on_windows", () => {
+  const real = "C:\\Program Files\\nodejs\\npm.cmd";
+  const cli = (tool) => `C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\${tool}-cli.js`;
+  const all = (p) => p === cli("npm") || p === cli("npx");
+  assert.deepEqual(toolCommand(real, "npm", "win32", all, "C:\\node.exe"), ["C:\\node.exe", [cli("npm")]]);
+  assert.deepEqual(toolCommand(real, "npx", "win32", all, "C:\\node.exe"), ["C:\\node.exe", [cli("npx")]]);
+  // npm.cmd itself is never the command, and a missing npm-cli.js fails closed.
+  assert.equal(toolCommand(real, "npm", "win32", () => false, "C:\\node.exe"), null);
+});
+
+test("test_shim_runs_npm_and_its_npx_sibling_on_posix", () => {
+  const exists = (p) => p === "/usr/local/bin/npm" || p === "/usr/local/bin/npx";
+  assert.deepEqual(toolCommand("/usr/local/bin/npm", "npm", "linux", exists), ["/usr/local/bin/npm", []]);
+  assert.deepEqual(toolCommand("/usr/local/bin/npm", "npx", "linux", exists), ["/usr/local/bin/npx", []]);
+  assert.equal(toolCommand("/usr/local/bin/npm", "npx", "linux", () => false), null);
 });
