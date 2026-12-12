@@ -82,3 +82,24 @@ def test_key_is_domain_separated(on):
     k = trial.key_for(tid, NOW)
     assert k != device_auth.mint(tid, now=NOW).partition(".")[2]
     assert k != device_auth.proof(tid, int(NOW))
+
+
+def test_trailing_newline_is_malformed(on, monkeypatch):
+    tid = trial.new_team_id("a/b", NOW)
+    assert trial.key_for(tid + "\n", NOW) == ""
+    assert not trial.repo_matches(tid + "\n", "a/b")
+    monkeypatch.setenv("SHIPGATE_TRIAL_DENY", tid)
+    assert trial.key_for(tid + "\n", NOW) == ""
+
+
+def test_expiry_boundary(on):
+    tid = trial.new_team_id("a/b", NOW)
+    exp = int(tid.split("-")[1])
+    assert trial.key_for(tid, exp) != ""
+    assert trial.key_for(tid, exp + 1) == ""
+
+
+def test_repo_matches_is_false_when_trials_off(on, monkeypatch):
+    tid = trial.new_team_id("a/b", NOW)
+    monkeypatch.delenv("SHIPGATE_TRIAL")
+    assert not trial.repo_matches(tid, "a/b")
