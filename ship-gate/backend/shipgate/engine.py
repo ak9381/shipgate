@@ -658,6 +658,7 @@ def _finish(
         fingerprint=fp,
         codeowners=codeowners,
         verdict_pending=pending,
+        verdict_pending_at=time.time() if pending else 0.0,
         team=team,
     )
     _note_tools(gate, tools, tool_calls)
@@ -1982,7 +1983,7 @@ def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str, meta
         floor = triage.route_for(findings)
         draft = evidence.deterministic_verdict(floor, findings)
         gate.verdict_text = draft
-        gate.verdict_pending = True
+        gate.verdict_pending, gate.verdict_pending_at = True, time.time()
         session.prompt = prompt
         gate.page = build_page(gate.id, gate.session_id, prompt)
         store.append_event(gate.id, "burst.refreshed", {"members": len(gate.burst.get("members") or []), "identity_sha256": digest, "nonce": nonce}, _now())
@@ -1992,6 +1993,52 @@ def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str, meta
 
         _ask_verdict(gate.id, text, draft, floor, for_meta(gate.kind, meta or {}), verdict_in_background())
         return True
+
+
+def verdict_recovery_s() -> float:
+    """How long a background verdict may stay pending before it counts as lost (SHIPGATE_VERDICT_RECOVERY_S).
+
+    Default 120 s: twice the 45 s background model deadline plus 30 s. A policy choice, not a measurement."""
+    try:
+        value = float(os.environ.get("SHIPGATE_VERDICT_RECOVERY_S", "") or 120)
+    except ValueError:
+        return 120.0
+    return value if value > 0 else 120.0
+
+
+def recover_lost_verdict(gate: Gate | None) -> bool:
+    """A verdict pending past the deadline was lost (its instance was replaced, 12 Dec 2026). Hold, never allow.
+
+    The person can still give a reason and the reviewer still judges it; only the model's tightening is missing."""
+    if gate is None or not getattr(gate, "verdict_pending", False):
+        return False
+    started = getattr(gate, "verdict_pending_at", 0.0) or 0.0
+    if not started:
+        # A gate saved before verdict_pending_at existed: its opening time is the best start we have.
+        try:
+            started = datetime.fromisoformat(gate.created_at).timestamp()
+        except (TypeError, ValueError):
+            started = 0.0
+    if time.time() - started < verdict_recovery_s():
+        return False
+    with gate_lock(gate.id):
+        if not gate.verdict_pending:
+            return False
+        gate.fail_closed = True
+        if gate.status == "awaiting":
+            gate.status, gate.decision = "held", "hold"
+        gate.verdict_text = (gate.verdict_text or "") + "\nEvidence check lost; held. Give a reason; the reviewer still decides."
+        session = store.get_session(gate.session_id) if gate.session_id else None
+        if session is not None and session.deadline is not None and gate.status in _OPEN_STATUSES:
+            from shipgate.config import silence_seconds
+
+            session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
+        gate.verdict_pending = False
+        store.append_event(gate.id, "verdict.lost", {"provider": "unavailable", "decision": gate.decision,
+                                                     "pending_s": round(time.time() - started, 1)}, _now())
+    log.warning("gate=%s verdict lost after %.0fs; held", gate.id, time.time() - started)
+    _publish_gate(gate)
+    return True
 
 
 def _awaiting_reason(gate: Gate, session: Session) -> bool:
@@ -2104,6 +2151,8 @@ def _speak(
         from shipgate.services import begin_release
 
         return begin_release(arg or text)
+    if intent in DECISION_INTENTS:
+        recover_lost_verdict(gate)
     if intent in DECISION_INTENTS and (getattr(gate, "verdict_pending", False) or gate.status in FINAL_STATES):
         # No decision counts before the Gemini verdict lands, or on a final gate (blocked, rejected, stopped,
         # paused, rolled back): no one-shot grant, no bound go, no Cloud Deploy approval (reviews 3 and 4 Dec 2026).
@@ -2517,6 +2566,8 @@ def _silence_transition(session_id: str, source: str) -> dict | None:
     gate = store.get_gate(session.gate_id)
     if gate is None:
         return None
+    if source == "timeout" and recover_lost_verdict(gate):
+        return None  # recovery gave the person a fresh silence window to give a reason
     if source == "timeout" and getattr(gate, "verdict_pending", False):
         # QA round 2: a go said while the verdict was pending is refused, so silence must not close the call
         # before the verdict lands; the approver could never say go. Push the countdown out instead.
@@ -2577,6 +2628,7 @@ def _advance_refused(gate: Gate, session: Session | None) -> str | None:
         return "gate is blocked"
     if gate.status in FINAL_STATES:
         return f"gate is {gate.status}; {FINAL_REASON}"
+    recover_lost_verdict(gate)
     if getattr(gate, "verdict_pending", False):
         return "Gemini is still checking the evidence; held"
     sandbox = getattr(gate, "sandbox", None) or {}
