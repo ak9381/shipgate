@@ -3747,6 +3747,8 @@ function showPairing(why) {
     deviceToken = r.body.token;
     deviceScope = typeof r.body.scope === "string" ? r.body.scope : "";
     try { localStorage.setItem(DEVICE_KEY, deviceToken); localStorage.setItem(SCOPE_KEY, deviceScope); } catch { /* storage blocked: paired for this visit only */ }
+    // A gate picked before pairing may sit outside the new scope; drop it and let the next poll pick again.
+    if (!PINNED_GATE && state.gate && (deviceScope ? state.gate.team !== deviceScope : String(state.gate.team || "").startsWith("trial-"))) goIdle();
     card.remove();
     toast(`Paired as ${r.body.principal}.`);
     sendHello();

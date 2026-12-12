@@ -651,3 +651,11 @@ def test_unscoped_phone_does_not_pick_a_trial_gate():
 
     phone = (Path(__file__).resolve().parents[1] / "shipgate" / "static" / "phone.js").read_text(encoding="utf-8")
     assert '(deviceScope ? g.team === deviceScope : !String(g.team || "").startsWith("trial-"))' in phone
+
+
+def test_pairing_drops_a_gate_picked_under_the_old_scope():
+    from pathlib import Path
+
+    phone = (Path(__file__).resolve().parents[1] / "shipgate" / "static" / "phone.js").read_text(encoding="utf-8")
+    after = phone.split("localStorage.setItem(SCOPE_KEY, deviceScope)", 1)[1].split("sendHello();", 1)[0]
+    assert "goIdle()" in after and "PINNED_GATE" in after
