@@ -47,6 +47,6 @@ def test_phone_page_says_install_for_install_gates():
     from pathlib import Path
 
     static = Path(live_relay.__file__).parent / "static"
-    js, html = (static / "phone.js").read_text(), (static / "phone.html").read_text()
+    js, html = (static / "phone.js").read_text(encoding="utf-8"), (static / "phone.html").read_text(encoding="utf-8")
     assert 'installGate() ? "An install is held for you." : "A release is held for you."' in js
     assert "No release waiting" not in js + html and ">Nothing waiting<" in html
