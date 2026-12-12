@@ -394,19 +394,33 @@ def _gate_result(result: dict) -> dict:
     raise HTTPException(status_code=result.get("status_code", 409), detail=result.get("reason", "fail closed"))
 
 
+INSTALLED_MAX_BYTES = 512 * 1024
+
+
 @app.post("/api/v1/gates/{gate_id}/install/installed")
-def install_installed(gate_id: str, body: InstalledIn) -> dict:
-    """The CLI ran npm after an allow: the new lockfile hash, its packages and the pre-install snapshot hashes."""
+async def install_installed(gate_id: str, request: Request) -> dict:
+    """The CLI ran npm after an allow: the new lockfile hash, its packages and the pre-install snapshot hashes.
+
+    Signed like rollout/health (unsigned only on loopback with no key set). The signer is bound to the install:
+    only the same team (or the same shared key) may re-check it later."""
+    raw, team = await _signed_json(request, INSTALLED_MAX_BYTES, gate_id)
+    try:
+        body = InstalledIn.model_validate(raw)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="fail closed: lockfile_sha256, packages and snapshot are required") from None
     if set(body.snapshot) != {"package.json", "package-lock.json"} or not all(re.fullmatch(SHA256_HEX, v) for v in body.snapshot.values()):
         raise HTTPException(status_code=400, detail="fail closed: snapshot needs package.json and package-lock.json sha256")
     pairs = list(dict.fromkeys((p.name, p.version) for p in body.packages))
-    return _gate_result(engine.mark_installed(gate_id, body.lockfile_sha256, pairs, body.snapshot))
+    # The OSV baseline read can take seconds; keep it off the event loop.
+    return _gate_result(await asyncio.to_thread(engine.mark_installed, gate_id, body.lockfile_sha256, pairs, body.snapshot, team or ""))
 
 
 @app.post("/api/v1/gates/{gate_id}/install/recheck")
-def install_recheck(gate_id: str) -> dict:
-    """Ask OSV again about an allowed install. A new malicious or critical listing calls the phone."""
-    return _gate_result(engine.install_recheck(gate_id))
+async def install_recheck(gate_id: str, request: Request) -> dict:
+    """Ask OSV again about an allowed install. A new malicious or critical listing calls the phone. Signed by the
+    same team that recorded the install."""
+    _raw, team = await _signed_json(request, 1024, gate_id)
+    return _gate_result(await asyncio.to_thread(engine.install_recheck, gate_id, team or ""))
 
 
 @app.post("/api/v1/install/check")

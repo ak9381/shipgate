@@ -212,7 +212,8 @@ def public_gate(gate: Gate) -> dict:
         # The team whose per-team key signed the CI webhook (SHIPGATE_TEAM_KEYS). "" for the single shared key.
         "team": getattr(gate, "team", "") or "",
         # A laptop install after npm ran: lockfile and snapshot hashes, for the CLI's re-check and restore.
-        "installed": dict(getattr(gate, "installed", None) or {}),
+        # Only what the CLI's restore needs. The package list and the advisory baseline stay on the server.
+        "installed": {k: v for k, v in (getattr(gate, "installed", None) or {}).items() if k in ("snapshot", "lockfile_sha256")},
     }
 
 
@@ -2732,7 +2733,7 @@ def _osv_now(pairs: list[tuple[str, str]]) -> dict[tuple[str, str], list]:
     return {pair: advisories._live_batch([pair]) for pair in pairs}
 
 
-def mark_installed(gate_id: str, lockfile_sha256: str, packages: list[tuple[str, str]], snapshot: dict[str, str]) -> dict:
+def mark_installed(gate_id: str, lockfile_sha256: str, packages: list[tuple[str, str]], snapshot: dict[str, str], team: str = "") -> dict:
     """npm ran after the phone allowed it. Record the lockfile, its packages and the snapshot hashes.
 
     The advisory ids OSV lists right now are the baseline: a re-check calls only for a listing that is new.
@@ -2742,6 +2743,8 @@ def mark_installed(gate_id: str, lockfile_sha256: str, packages: list[tuple[str,
         gate = store.get_gate(gate_id)
         if gate is None:
             return {"ok": False, "status_code": 404, "reason": "unknown gate"}
+        if (getattr(gate, "team", "") or "") not in {"", team}:
+            return {"ok": False, "status_code": 401, "reason": "fail closed: this gate belongs to another team"}
         if gate.kind not in INSTALL_KINDS or gate.status != "clear" or gate.decision != "allow" or gate.installed:
             return {"ok": False, "status_code": 409, "reason": "only an allowed install not yet recorded can be marked installed"}
         found = _osv_now(packages)
@@ -2753,6 +2756,8 @@ def mark_installed(gate_id: str, lockfile_sha256: str, packages: list[tuple[str,
             "packages": [list(pair) for pair in packages],
             "snapshot": dict(snapshot),
             "known": known,
+            # The signer that recorded the install ("" for the shared key or local mode). Only it may re-check.
+            "team": team,
             "at": _now(),
         }
         store.append_event(gate.id, "install.installed", {"lockfile_sha256": lockfile_sha256, "packages": len(packages), "snapshot": dict(snapshot)}, _now())
@@ -2792,7 +2797,7 @@ def install_recheck_prompt(gate: Gate, hits: list[dict]) -> str:
     return f"Since you installed {gate.installed.get('package')}, OSV {listed}.{more} Roll it back? Silence rolls it back."
 
 
-def install_recheck(gate_id: str) -> dict:
+def install_recheck(gate_id: str, team: str = "") -> dict:
     """Ask OSV again about an allowed install. A new MAL- or critical listing calls the phone: roll it back, or
     silence rolls it back. Never through allow-once or triage: only this gate's own lockfile packages."""
     with gate_lock(gate_id):
@@ -2800,6 +2805,8 @@ def install_recheck(gate_id: str) -> dict:
         if gate is None:
             return {"ok": False, "status_code": 404, "reason": "unknown gate"}
         session = store.get_session(gate.session_id) if gate.session_id else None
+        if gate.installed and gate.installed.get("team", "") != team:
+            return {"ok": False, "status_code": 401, "reason": "fail closed: another signer recorded this install"}
         if gate.status != "installed" or not gate.installed:
             return {"ok": True, "alerted": False, "status": gate.status}
         if session is not None and session.alert_reason == "install_recheck" and not session.silence_consumed:

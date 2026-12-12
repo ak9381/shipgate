@@ -663,6 +663,8 @@ def dry_run_packages(npm: str, spec: str, npm_args: list[str]) -> tuple[list[dic
 # ---------------------------------------------------------------- install snapshot, re-check and restore
 
 SNAP_ROOT = ".shipgate"
+GATE_ID = re.compile(r"g_[0-9a-f]{12}")  # engine._gid("g_"): ids name snapshot folders, so nothing else is used
+RESOLVED_MARK = ".resolved"
 SNAP_FILES = ("package.json", "package-lock.json")
 RESTORED_MARK = ".restored"
 
@@ -682,9 +684,29 @@ def lock_pairs(raw: bytes) -> list[dict]:
     return out
 
 
-def take_snapshot(gate_id: str) -> tuple[Path | None, dict]:
+def signed_post(api: str, path: str, body: dict, timeout: float = 60) -> tuple[int, dict]:
+    """POST a body signed like the CI webhook (team key or shared key). Unsigned only when no key is set:
+    the server accepts that on loopback alone."""
+    raw = json.dumps(body).encode()
+    team, secret = credentials()
+    headers = {}
+    if secret:
+        headers["x-shipgate-signature"] = sign(secret, raw)
+        if team:
+            headers["x-shipgate-team"] = team
+    return call("POST", f"{api}{path}", raw, headers, timeout=timeout)
+
+
+def take_snapshot(gate_id: str, api: str = "") -> tuple[Path | None, dict]:
     """Copy package.json and package-lock.json to .shipgate/pre-<gate_id>/ before npm runs. (dir, {file: sha256})."""
     here = Path.cwd()
+    if not GATE_ID.fullmatch(gate_id or ""):
+        say("the gate id is not a Ship Gate id: no snapshot, so Ship Gate cannot roll this install back.")
+        return None, {}
+    if api and not is_loopback(api) and not credentials()[1]:
+        say("no signing key: no snapshot, so Ship Gate cannot re-check or roll this install back. "
+            "Set SHIPGATE_CI_HMAC_SECRET, or SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY.")
+        return None, {}
     if not all((here / name).is_file() for name in SNAP_FILES):
         say("no package.json and package-lock.json here: no snapshot, so Ship Gate cannot roll this install back.")
         return None, {}
@@ -711,9 +733,13 @@ def report_installed(api: str, gate_id: str, hashes: dict) -> None:
         say(f"could not read package-lock.json after the install ({type(exc).__name__}): re-check is off for it.")
         return
     body = {"lockfile_sha256": hashlib.sha256(raw).hexdigest(), "packages": pairs, "snapshot": hashes}
-    status, reply = call("POST", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}/install/installed", json.dumps(body).encode(), timeout=60)
+    status, reply = signed_post(api, f"/api/v1/gates/{gate_id}/install/installed", body)
     if status != 200:
         say(f"the gate did not record the install (HTTP {status}): re-check is off for it. The snapshot is kept.")
+
+
+def resolve_hint(gate_id: str) -> str:
+    return f"When you have dealt with it by hand, run: shipgate recheck --resolved {gate_id}"
 
 
 def restore_snapshot(snap: Path, gate: dict, npm: str) -> int:
@@ -721,20 +747,26 @@ def restore_snapshot(snap: Path, gate: dict, npm: str) -> int:
     installed = gate.get("installed") or {}
     want = installed.get("snapshot") or {}
     here = Path.cwd()
+    gate_id = snap.name[len("pre-") :]
     problem = ""
+    saved: dict[str, bytes] = {}
     for name in SNAP_FILES:
-        if not (snap / name).is_file():
+        # Read each file once: the bytes hashed are the bytes written back.
+        try:
+            saved[name] = (snap / name).read_bytes()
+        except OSError:
             problem = f"the snapshot of {name} is missing"
-        elif not want.get(name) or sha256_file(snap / name) != want.get(name):
+            break
+        if not want.get(name) or hashlib.sha256(saved[name]).hexdigest() != want.get(name):
             problem = f"the snapshot of {name} does not match the hash the gate recorded"
-        if problem:
             break
     if not problem:
         lock = here / "package-lock.json"
         if not lock.is_file() or sha256_file(lock) != installed.get("lockfile_sha256"):
             problem = "package-lock.json changed since the install, and restoring would lose that change"
     if problem:
-        say(f"held: {problem}. Nothing was restored. Snapshot folder: {snap}")
+        say(f"held: gate {gate_id}: {problem}. Nothing was restored. Snapshot folder: {snap}")
+        say(resolve_hint(gate_id))
         return REFUSED_EXIT
     try:
         # Keep what is replaced, next to the snapshot. Exclusive create: never overwrite an earlier copy.
@@ -743,10 +775,11 @@ def restore_snapshot(snap: Path, gate: dict, npm: str) -> int:
                 with open(snap / f"replaced-{name}", "xb") as handle:
                     handle.write((here / name).read_bytes())
         for name in SNAP_FILES:
-            (here / name).write_bytes((snap / name).read_bytes())
+            (here / name).write_bytes(saved[name])
         (snap / RESTORED_MARK).write_text(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "\n", encoding="utf-8")
     except OSError as exc:
-        say(f"held: could not restore ({type(exc).__name__}). Check {snap} by hand.")
+        say(f"held: gate {gate_id}: could not restore ({type(exc).__name__}). Check {snap} by hand.")
+        say(resolve_hint(gate_id))
         return ERROR
     say("restored package.json and package-lock.json from before the install. Running npm ci.")
     try:
@@ -778,16 +811,22 @@ def recheck_installs(api: str, wait_s: float, poll_s: float, npm: str) -> int:
     """Ask the gate to re-check each install snapshotted here. 0 when nothing needs attention."""
     root = Path.cwd() / SNAP_ROOT
     code = OK
+    if root.is_symlink():
+        say(f"{root} is a symlink: not re-checked.")
+        return ERROR
     for snap in sorted(root.glob("pre-*")) if root.is_dir() else []:
-        if not snap.is_dir() or (snap / RESTORED_MARK).exists():
-            continue
         gate_id = snap.name[len("pre-") :]
-        status, result = call("POST", f"{api}/api/v1/gates/{urllib.parse.quote(gate_id)}/install/recheck", b"", timeout=60)
+        if snap.is_symlink() or not snap.is_dir() or not GATE_ID.fullmatch(gate_id):
+            continue
+        if (snap / RESTORED_MARK).exists() or (snap / RESOLVED_MARK).exists():
+            continue
+        status, result = signed_post(api, f"/api/v1/gates/{gate_id}/install/recheck", {})
         if status == 404:
             say(f"re-check {gate_id}: the gate is gone (state is in memory); not re-checked.")
             continue
         if status != 200:
             say(f"re-check {gate_id}: {result.get('detail') or f'HTTP {status}'}. Not re-checked.")
+            say(resolve_hint(gate_id))
             code = code or ERROR
             continue
         if result.get("alerted"):
@@ -803,7 +842,23 @@ def recheck_installs(api: str, wait_s: float, poll_s: float, npm: str) -> int:
     return code
 
 
+def mark_resolved(gate_id: str) -> int:
+    """The person dealt with a held install by hand. Mark its snapshot handled here and log it. Deletes nothing."""
+    snap = Path.cwd() / SNAP_ROOT / f"pre-{gate_id}"
+    if not GATE_ID.fullmatch(gate_id) or snap.is_symlink() or not snap.is_dir():
+        say(f"no snapshot for gate {gate_id!r} here. Nothing changed.")
+        return ERROR
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    (snap / RESOLVED_MARK).write_text(f"{stamp} resolved by hand\n", encoding="utf-8")
+    with open(Path.cwd() / SNAP_ROOT / "resolved.log", "a", encoding="utf-8") as log:
+        log.write(f"{stamp} {gate_id} resolved by hand; snapshot kept at {snap}\n")
+    say(f"marked {gate_id} resolved by hand. Its snapshot stays at {snap}. Re-check no longer covers it.")
+    return OK
+
+
 def cmd_recheck(args) -> int:
+    if args.resolved:
+        return mark_resolved(args.resolved)
     api, problem = _api(args)
     if problem:
         say(f"fail closed: {problem}")
@@ -898,7 +953,7 @@ def cmd_install(args) -> int:
         return REFUSED_EXIT
     say(f"allowed on the phone: {name}@{version}. Running npm install.")
     say("Install scripts will now run.")
-    snap, hashes = take_snapshot(gate_id)
+    snap, hashes = take_snapshot(gate_id, api)
     try:
         code = subprocess.call([args.npm, "install", f"{name}@{version}", *args.npm_args])
     except OSError as exc:
@@ -1017,6 +1072,7 @@ def build_parser() -> argparse.ArgumentParser:
     recheck.add_argument("--wait", type=float, default=300, help="seconds to wait for the phone (default 300)")
     recheck.add_argument("--poll", type=float, default=1.0, help=argparse.SUPPRESS)
     recheck.add_argument("--npm", default="npm", help="npm binary for npm ci after a rollback (default npm)")
+    recheck.add_argument("--resolved", default="", metavar="GATE_ID", help="you dealt with this held install by hand: stop re-checking it (keeps the snapshot)")
     recheck.set_defaults(func=cmd_recheck)
 
     status = sub.add_parser("status", help="show one gate")

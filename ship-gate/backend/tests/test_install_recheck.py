@@ -73,9 +73,11 @@ def setup(client, monkeypatch, tmp_path):
         """Stub npm: install writes the new manifest and lockfile; ci only records the call."""
         npm_calls.append(list(argv))
         if argv[1] == "install":
-            (tmp_path / "package.json").write_bytes(AFTER_PKG)
-            (tmp_path / "package-lock.json").write_bytes(AFTER_LOCK)
+            (tmp_path / "package.json").write_bytes(npm.writes[0])
+            (tmp_path / "package-lock.json").write_bytes(npm.writes[1])
         return 0
+
+    npm.writes = (AFTER_PKG, AFTER_LOCK)
 
     monkeypatch.setattr(cli.subprocess, "call", npm)
     (tmp_path / "package.json").write_bytes(BEFORE_PKG)
@@ -157,7 +159,7 @@ def test_alert_words_are_plain_and_the_live_call_fences_them(setup, client, monk
     cli, _npm_calls, _project = setup
     gid = _install(cli, client, monkeypatch)
     monkeypatch.setattr("shipgate.advisories.httpx.post", _osv({"evil-dep": [{"id": "MAL-2026-4242"}]}))
-    result = client.post(f"/api/v1/gates/{gid}/install/recheck").json()
+    result = client.post(f"/api/v1/gates/{gid}/install/recheck", content=b"{}").json()
     assert result["alerted"] is True
     gate = store.get_gate(gid)
     session = store.get_session(gate.session_id)
@@ -169,7 +171,7 @@ def test_alert_words_are_plain_and_the_live_call_fences_them(setup, client, monk
     head, _, data = text.partition("\n")
     assert "evil-dep" not in head and "evil-dep" in data and "n0nce" in data
     # A repeat recheck does not page again.
-    assert client.post(f"/api/v1/gates/{gid}/install/recheck").json()["alerted"] is True
+    assert client.post(f"/api/v1/gates/{gid}/install/recheck", content=b"{}").json()["alerted"] is True
     assert len(_rechecks(gid)) == 1
 
 
@@ -177,7 +179,7 @@ def test_spoken_roll_it_back_rolls_back_and_nothing_else_keeps_it(setup, client,
     cli, _npm_calls, _project = setup
     gid = _install(cli, client, monkeypatch)
     monkeypatch.setattr("shipgate.advisories.httpx.post", _osv({"evil-dep": [{"id": "MAL-2026-4242"}]}))
-    client.post(f"/api/v1/gates/{gid}/install/recheck")
+    client.post(f"/api/v1/gates/{gid}/install/recheck", content=b"{}")
     gate = store.get_gate(gid)
     sid = gate.session_id
     said = client.post(f"/api/v1/voice/{sid}/utterance", json={"text": "allow", "artefact_sha256": gate.announced_sha256}).json()
@@ -233,7 +235,7 @@ def test_missing_snapshot_holds_and_restores_nothing(setup, client, monkeypatch,
     gid = _install(cli, client, monkeypatch)
     (project / f".shipgate/pre-{gid}/package.json").unlink()
     monkeypatch.setattr("shipgate.advisories.httpx.post", _osv({"evil-dep": [{"id": "MAL-2026-4242"}]}))
-    client.post(f"/api/v1/gates/{gid}/install/recheck")
+    client.post(f"/api/v1/gates/{gid}/install/recheck", content=b"{}")
     client.post(f"/api/v1/voice/{store.get_gate(gid).session_id}/utterance", json={"text": "roll it back"})
     runs = len(npm_calls)
     assert cli.main(["recheck", "--wait", "5"]) != 0
@@ -242,9 +244,113 @@ def test_missing_snapshot_holds_and_restores_nothing(setup, client, monkeypatch,
     assert "Nothing was restored" in capsys.readouterr().out
 
 
-def test_only_an_allowed_install_can_be_marked_installed(client):
+def test_only_an_allowed_install_can_be_marked_installed(client, monkeypatch):
     store.reset()
     body = {"lockfile_sha256": "a" * 64, "packages": [], "snapshot": {"package.json": "b" * 64, "package-lock.json": "c" * 64}}
     assert client.post("/api/v1/gates/nope/install/installed", json=body).status_code == 404
     opened = client.post("/api/v1/preinstall", json={"package_name": "left-pad", "version": "1.3.0", "ecosystem": "npm", "phase": "install"}).json()
     assert client.post(f"/api/v1/gates/{opened['gate_id']}/install/installed", json=body).status_code == 409
+
+
+KEYS = {"team-a": "a" * 64, "team-b": "b" * 64}
+
+
+def _signed(team: str) -> dict:
+    import hmac
+
+    return {"x-shipgate-team": team, "x-shipgate-signature": "sha256=" + hmac.new(KEYS[team].encode(), b"{}", hashlib.sha256).hexdigest()}
+
+
+def test_install_routes_are_signed_and_bound_to_the_signer(setup, client, monkeypatch):
+    cli, _npm_calls, _project = setup
+    monkeypatch.setenv("SHIPGATE_TEAM_KEYS", json.dumps(KEYS))
+    monkeypatch.setenv("SHIPGATE_TEAM_ID", "team-a")
+    monkeypatch.setenv("SHIPGATE_TEAM_KEY", KEYS["team-a"])
+    gid = _install(cli, client, monkeypatch)
+    path = f"/api/v1/gates/{gid}/install/recheck"
+    # Another team's key, a bad signature, or no signature at all: refused, nothing re-checked.
+    assert client.post(path, content=b"{}", headers=_signed("team-b")).status_code == 401
+    assert client.post(path, content=b"{}", headers={**_signed("team-a"), "x-shipgate-signature": "sha256=" + "0" * 64}).status_code == 401
+    assert client.post(path, content=b"{}").status_code == 401
+    assert client.post(path, content=b"{}", headers=_signed("team-a")).status_code == 200
+    # Off loopback with a shared key set, an unsigned record is refused.
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", "s" * 64)
+    body = {"lockfile_sha256": "a" * 64, "packages": [], "snapshot": {"package.json": "b" * 64, "package-lock.json": "c" * 64}}
+    assert client.post(f"/api/v1/gates/{gid}/install/installed", json=body).status_code == 401
+
+
+def test_install_routes_share_the_gate_rate_bucket():
+    from shipgate.limits import bucket_for
+
+    assert bucket_for("POST", "/api/v1/gates/g_0123456789ab/install/installed") == "gate"
+    assert bucket_for("POST", "/api/v1/gates/g_0123456789ab/install/recheck") == "gate"
+
+
+def test_public_gate_shows_only_what_the_restore_needs(setup, client, monkeypatch):
+    cli, _npm_calls, _project = setup
+    gid = _install(cli, client, monkeypatch)
+    shown = client.get(f"/api/v1/gates/{gid}").json()["installed"]
+    assert set(shown) == {"snapshot", "lockfile_sha256"}
+    listed = client.get("/api/v1/gates").json()
+    assert "evil-dep" not in json.dumps(listed) and "evil-dep" not in json.dumps(client.get(f"/api/v1/gates/{gid}").json())
+
+
+def test_refused_restore_holds_until_resolved_by_hand(setup, client, monkeypatch, capsys):
+    """Install A, then B changes the lockfile. A gets a MAL- listing: the restore is refused (it would lose B), and
+    installs stay held until the person runs the named command. The snapshot is never deleted."""
+    cli, npm_calls, project = setup
+    gid_a = _install(cli, client, monkeypatch)
+    # B moves esbuild's dependency off evil-dep, so only A's install is called about.
+    lock_b = AFTER_LOCK.replace(b'"node_modules/esbuild/node_modules/evil-dep": {"version": "1.2.0"}', b'"node_modules/other": {"version": "2.0.0"}')
+    assert lock_b != AFTER_LOCK
+    cli.subprocess.call.writes = (AFTER_PKG, lock_b)
+    gid_b = _install(cli, client, monkeypatch)
+    assert gid_b != gid_a
+
+    monkeypatch.setattr("shipgate.advisories.httpx.post", _osv({"evil-dep": [{"id": "MAL-2026-4242"}]}))
+    _on_poll(cli, monkeypatch, lambda: _silence(gid_a))
+    runs = len(npm_calls)
+    assert cli.main(["install", "esbuild@0.28.2", "--no-warm", "--wait", "5"]) != 0
+    out = capsys.readouterr().out
+    assert gid_a in out and "package-lock.json changed since the install" in out
+    assert f"shipgate recheck --resolved {gid_a}" in out
+    assert (project / "package-lock.json").read_bytes() == lock_b and len(npm_calls) == runs
+    # Still held on the next try.
+    assert cli.main(["recheck", "--wait", "5"]) != 0
+
+    assert cli.main(["recheck", "--resolved", gid_a]) == 0
+    out = capsys.readouterr().out
+    assert f"marked {gid_a} resolved by hand" in out
+    snap = project / f".shipgate/pre-{gid_a}"
+    assert (snap / "package.json").read_bytes() == BEFORE_PKG and (snap / "package-lock.json").read_bytes() == BEFORE_LOCK
+    assert gid_a in (project / ".shipgate/resolved.log").read_text(encoding="utf-8")
+    assert cli.main(["recheck", "--wait", "5"]) == 0
+    assert (project / "package-lock.json").read_bytes() == lock_b
+
+
+def test_resolved_needs_a_real_gate_id_and_snapshot(setup, capsys):
+    cli, _npm_calls, project = setup
+    assert cli.main(["recheck", "--resolved", "../../etc"]) != 0
+    assert cli.main(["recheck", "--resolved", "g_0123456789ab"]) != 0
+    assert not (project / ".shipgate").exists()
+
+
+def test_snapshot_refuses_a_gate_id_that_is_not_one(setup):
+    cli, _npm_calls, project = setup
+    for bad in ("../evil", "g_../../x", "g_0123456789AB", "g_0123456789ab/..", ""):
+        assert cli.take_snapshot(bad) == (None, {})
+    assert not (project / ".shipgate").exists() and not (project.parent / "evil").exists()
+
+
+def test_recheck_skips_symlinked_snapshot_folders(setup, monkeypatch, tmp_path_factory):
+    cli, _npm_calls, project = setup
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (project / ".shipgate").mkdir()
+    try:
+        (project / ".shipgate" / "pre-g_0123456789ab").symlink_to(elsewhere, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks need extra rights here")
+    posts = []
+    monkeypatch.setattr(cli, "call", lambda *a, **k: posts.append(a) or (200, {}))
+    assert cli.recheck_installs("http://127.0.0.1:8741", 5, 1, "npm") == 0
+    assert posts == []
