@@ -56,6 +56,29 @@ The app is a native Android shell around the phone page at `<base>/phone`. `EXPO
 
 `ship-gate/packages/install-guard/bin/` holds `npm` and `npx` shims. Put that folder first on `PATH`, or set `SHIPGATE_REAL_NPM` to the real npm. `SHIPGATE_API_URL` tells the shim where the gate is (default the local API). If the API is down, resolution fails, or the answer is anything but an exact `allow`, nothing is installed.
 
+### Point npm at the gate
+
+The gate's registry proxy (`SHIPGATE_REGISTRY=live` on the server) serves a package version only after a person voiced it. The first install of a new version answers 403 `held: answer on your phone, then run the install again`; after the reviewer accepts the spoken reason and you say allow, the retry is served. A malicious version is blocked and never allowable.
+
+- **Laptop:** `shipgate registry on` (with `SHIPGATE_TEAM_ID` and `SHIPGATE_TEAM_KEY` set). It asks first, then adds two lines to `~/.npmrc`: `registry=<gate>/registry/npm/` and `//<host>/registry/npm/:_authToken=<token>`. The token is a signature for this laptop's name, never the team key. `shipgate registry status` shows where npm points; `shipgate registry off` puts the file back byte for byte.
+- **CI runner:** make a runner token once with `shipgate registry token | gh secret set SHIPGATE_REGISTRY_TOKEN` (stdin, so it is never shown), then add this step before the install:
+
+```yaml
+      - name: Point npm at the gate
+        shell: bash
+        env:
+          SHIPGATE_API_URL: ${{ vars.SHIPGATE_API_URL }}
+          SHIPGATE_REGISTRY_TOKEN: ${{ secrets.SHIPGATE_REGISTRY_TOKEN }}
+        run: |
+          npm config set registry "$SHIPGATE_API_URL/registry/npm/"
+          npm config set "//${SHIPGATE_API_URL#*://}/registry/npm/:_authToken" "$SHIPGATE_REGISTRY_TOKEN"
+```
+
+- **Company:** push the same two settings to each laptop's `~/.npmrc` through your device management tool, or have it run `shipgate registry on --yes`. Each laptop's token comes from its own name.
+- **What skips the gate:** a project `.npmrc` that sets `registry`, `npm --registry <url>`, or an `npm_config_registry` variable. The gate cannot see installs that never reach it.
+
+The CI check `ship-gate/scripts/registry_e2e.py` runs real npm through a local gate on all three systems, with a fake upstream: a clean install is held, a voiced allow lets the retry through, a malicious and a tampered package never install.
+
 ## 3. Tests
 
 ```bash
