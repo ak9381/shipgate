@@ -209,3 +209,102 @@ def test_webhook_signed_with_original_key_under_tampered_id_is_refused(client, l
     _, expiry, rest = tid.split("-", 2)
     tampered = f"trial-{int(expiry) + 86400}-{rest}"
     assert _post(client, _ci_body(), tampered, key).status_code == 401
+
+
+# Gate-scoped signed routes: a trial key acts only on the gate its own team opened.
+def _signed(client, path: str, body: dict, team: str | None, key: str):
+    import hashlib
+    import hmac
+    import json
+
+    raw = json.dumps(body).encode()
+    headers = {"content-type": "application/json", "x-shipgate-signature": "sha256=" + hmac.new(key.encode(), raw, hashlib.sha256).hexdigest()}
+    if team:
+        headers["x-shipgate-team"] = team
+    return client.post(path, content=raw, headers=headers)
+
+
+def _trial_gate(client) -> tuple[str, str, str]:
+    """Team A (ak9381/chai-shop) opens a gate. Returns (gate id, team A, key A)."""
+    import time
+
+    tid = trial.new_team_id("ak9381/chai-shop", time.time())
+    key = trial.key_for(tid)
+    response = _post(client, _ci_body(), tid, key)
+    assert response.status_code == 200, response.text
+    return response.json()["id"], tid, key
+
+
+def _other_team() -> tuple[str, str]:
+    import time
+
+    tid = trial.new_team_id("someone/else", time.time())
+    return tid, trial.key_for(tid)
+
+
+def _route_bodies(gate_id: str) -> dict[str, dict]:
+    from tests.test_sandbox import clean_report
+
+    return {
+        f"/api/v1/gates/{gate_id}/sandbox-events": {"run_id": "sbx_x", "events": [{"seq": 1, "type": "stage.start", "stage": "install", "text": "install"}]},
+        f"/api/v1/gates/{gate_id}/sandbox-report": clean_report("sbx_x"),
+        f"/api/v1/gates/{gate_id}/rollout/health": {"error_rate": 0.9, "baseline_error_rate": 0.0},
+        f"/api/v1/gates/{gate_id}/fleet/report": {"target": "edge-01", "digest": "x"},
+    }
+
+
+@pytest.mark.parametrize("route", ["sandbox-events", "sandbox-report", "rollout/health", "fleet/report"])
+def test_another_trial_team_is_refused_on_a_gate_it_did_not_open(client, live, route):
+    from shipgate.store import store
+
+    gate_id, _, _ = _trial_gate(client)
+    before = len(store.events_for(gate_id))
+    path = f"/api/v1/gates/{gate_id}/{route}"
+    other, other_key = _other_team()
+    response = _signed(client, path, _route_bodies(gate_id)[path], other, other_key)
+    assert response.status_code == 401
+    assert response.json()["detail"] == "fail closed: this key is for another gate"
+    assert len(store.events_for(gate_id)) == before
+
+
+def test_another_trial_team_cannot_move_a_rollout(client, live):
+    from shipgate.store import store
+
+    gate_id, _, _ = _trial_gate(client)
+    gate = store.get_gate(gate_id)
+    status, rollout, events = gate.status, repr(getattr(gate, "rollout", None)), len(store.events_for(gate_id))
+    other, other_key = _other_team()
+    response = _signed(client, f"/api/v1/gates/{gate_id}/rollout/health", {"error_rate": 0.9, "baseline_error_rate": 0.0}, other, other_key)
+    assert response.status_code == 401
+    gate = store.get_gate(gate_id)
+    assert (gate.status, repr(getattr(gate, "rollout", None)), len(store.events_for(gate_id))) == (status, rollout, events)
+
+
+def test_own_trial_team_sandbox_report_still_passes(client, live):
+    gate_id, tid, key = _trial_gate(client)
+    path = f"/api/v1/gates/{gate_id}/sandbox-report"
+    response = _signed(client, path, _route_bodies(gate_id)[path], tid, key)
+    assert response.status_code == 200, response.text
+
+
+def test_trial_key_on_unknown_gate_keeps_the_404(client, live):
+    other, other_key = _other_team()
+    response = _signed(client, "/api/v1/gates/g_nope/rollout/health", {"error_rate": 0.1, "baseline_error_rate": 0.0}, other, other_key)
+    assert response.status_code == 404
+
+
+def test_legacy_shared_secret_still_signs_gate_routes(client, live, monkeypatch):
+    gate_id, _, _ = _trial_gate(client)
+    monkeypatch.setenv("SHIPGATE_CI_HMAC_SECRET", "legacy-secret")
+    path = f"/api/v1/gates/{gate_id}/sandbox-report"
+    assert _signed(client, path, _route_bodies(gate_id)[path], None, "legacy-secret").status_code == 200
+
+
+def test_ci_ping_trial_key_only_for_its_own_repo(client, live):
+    import time
+
+    tid = trial.new_team_id("ak9381/chai-shop", time.time())
+    key = trial.key_for(tid)
+    other = _signed(client, "/api/v1/setup/ci-ping", {"repo": "someone/else"}, tid, key)
+    assert other.status_code == 401
+    assert _signed(client, "/api/v1/setup/ci-ping", {"repo": "ak9381/chai-shop"}, tid, key).status_code == 200

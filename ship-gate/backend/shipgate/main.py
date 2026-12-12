@@ -428,8 +428,12 @@ async def ci_webhook(request: Request) -> dict:
         raise HTTPException(status_code=503, detail="gate error; fail closed") from None
 
 
-async def _signed_json(request: Request, limit: int) -> object:
-    """Read, size-cap and HMAC-check a body, then parse it. Every failure is a refusal."""
+async def _signed_json(request: Request, limit: int, gate_id: str | None = None) -> tuple[object, str | None]:
+    """Read, size-cap and HMAC-check a body, then parse it. Returns (body, verified team). Every failure is a refusal.
+
+    With gate_id, a trial team may only sign for a gate its own team opened. An unknown gate passes
+    here so the route keeps its usual 404.
+    """
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > limit:
         raise HTTPException(status_code=413, detail="fail closed: body over the size cap")
@@ -437,9 +441,13 @@ async def _signed_json(request: Request, limit: int) -> object:
     if len(raw) > limit:
         raise HTTPException(status_code=413, detail="fail closed: body over the size cap")
     host = request.client.host if request.client else None
-    _require_hmac(raw, request.headers.get("x-shipgate-signature"), host, request.headers.get("x-shipgate-team"))
+    team = _require_hmac(raw, request.headers.get("x-shipgate-signature"), host, request.headers.get("x-shipgate-team"))
+    if gate_id is not None and team and team.startswith("trial-"):
+        gate = store.get_gate(gate_id)
+        if gate is not None and gate.team != team:
+            raise HTTPException(status_code=401, detail="fail closed: this key is for another gate")
     try:
-        return json.loads(raw)
+        return json.loads(raw), team
     except ValueError:
         raise HTTPException(status_code=400, detail="fail closed: body is not JSON") from None
 
@@ -449,7 +457,7 @@ async def sandbox_events(gate_id: str, request: Request) -> dict:
     """Live sandbox observations, HMAC signed, batched. Deduped by (run_id, seq)."""
     from shipgate import sandbox_gate
 
-    body = await _signed_json(request, sandbox_gate.MAX_EVENTS_BYTES)
+    body, _ = await _signed_json(request, sandbox_gate.MAX_EVENTS_BYTES, gate_id)
     try:
         run_id, events = sandbox_gate.validate_events(body)
     except sandbox_gate.Invalid as exc:
@@ -465,7 +473,7 @@ async def sandbox_report(gate_id: str, request: Request) -> dict:
     """The final sandbox report, HMAC signed. It can only tighten the gate."""
     from shipgate import sandbox_gate
 
-    body = await _signed_json(request, sandbox_gate.MAX_REPORT_BYTES)
+    body, _ = await _signed_json(request, sandbox_gate.MAX_REPORT_BYTES, gate_id)
     try:
         result = engine.sandbox_report(gate_id, body)
     except sandbox_gate.Invalid as exc:
@@ -511,10 +519,15 @@ async def setup_ci_ping(request: Request) -> dict:
     """CI proves it holds the signing secret. Signed exactly like the gate webhook (so, like the webhook, a loopback call is accepted unsigned when no secret is set)."""
     from shipgate import setup_checks
 
-    body = await _signed_json(request, limit=2048)
+    body, team = await _signed_json(request, limit=2048)
     repo = body.get("repo") if isinstance(body, dict) else None
     if not isinstance(repo, str) or not setup_checks.REPO_RE.fullmatch(repo):
         raise HTTPException(status_code=400, detail="fail closed: repo must look like owner/name")
+    if team and team.startswith("trial-"):
+        from shipgate import trial
+
+        if not trial.repo_matches(team, repo):
+            raise HTTPException(status_code=401, detail="fail closed: trial key is for another repo")
     setup_checks.record_ci_ping(repo)
     return {"ok": True}
 
@@ -685,7 +698,7 @@ async def rollout_health(gate_id: str, request: Request) -> dict:
     Signed like the fleet report (unsigned only on loopback with no key set). Extra probe fields
     are ignored. A repeat spike updates the numbers but does not page again (engine.rollout_health).
     """
-    raw = await _signed_json(request, HEALTH_REPORT_MAX_BYTES)
+    raw, _ = await _signed_json(request, HEALTH_REPORT_MAX_BYTES, gate_id)
     try:
         body = HealthIn.model_validate(raw)
     except ValueError:
@@ -719,7 +732,7 @@ async def fleet_report(gate_id: str, request: Request) -> dict:
     """
     from shipgate.fleet import report_body_for
 
-    body = await _signed_json(request, FLEET_REPORT_MAX_BYTES)
+    body, _ = await _signed_json(request, FLEET_REPORT_MAX_BYTES, gate_id)
     result = report_body_for(gate_id, body)
     if result.get("status_code") == 404:
         raise HTTPException(status_code=404, detail="unknown gate")
