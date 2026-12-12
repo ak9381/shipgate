@@ -27,6 +27,18 @@ import {
   type Gate,
 } from "./derive";
 import { sandboxRows, type SandboxEvent } from "./Sandbox";
+import {
+  INSTALL_CHECK_IDS,
+  INSTALL_DOES,
+  INSTALL_OUTCOME_IDS,
+  installNodes,
+  installOutcome,
+  installOutcomeNodes,
+  laneDim,
+  laneOf,
+  type InstallNodeId,
+  type InstallOutcomeId,
+} from "./lanes";
 
 export const STEP_NAMES = ["Change", "Checks", "Sandbox", "Call", "Reason", "Go"] as const;
 
@@ -465,7 +477,9 @@ export type NodeId =
   | "cloud"
   | "latency"
   | "cost"
-  | "approvers";
+  | "approvers"
+  | InstallNodeId
+  | InstallOutcomeId;
 
 export type NState = "todo" | "run" | "ok" | "warn" | "held" | "no" | "skip";
 export type Row = { k: string; v: string; m?: string; denied?: boolean };
@@ -508,6 +522,7 @@ export const DOES: Record<NodeId, string> = {
   latency: "How long each part took.",
   cost: "What this decision cost.",
   approvers: "How each answer was given.",
+  ...INSTALL_DOES,
 };
 
 type Check = NonNullable<Gate["checks"]>[number] & { source?: string };
@@ -907,4 +922,82 @@ export function flipTiming(gate: Gate | null): "after" | "before" | null {
 
 export function firstTs(gate: Gate | null, kind: string): string | undefined {
   return firstEvent(gate, kind)?.ts;
+}
+
+/* ---------------------------------------------------------------- the two lanes */
+
+const ALLOW_INTENTS = new Set(["allow_install", "allow_once", "load_it"]);
+
+/* Every card on the Gate canvas. The selected gate's lane is live; the other lane rests on what it does. */
+export function laneNodes(gate: Gate | null, pending: boolean, j: Journey, lens: Lens): Record<NodeId, NView> {
+  const view = nodes(gate, pending, j, lens);
+  const lane = laneOf(gate);
+  const install = lane === "install" ? gate : null;
+  const checks = installNodes(install);
+  const blocking = INSTALL_CHECK_IDS.find((id) => checks[id].state === "no");
+  Object.assign(view, checks, installOutcomeNodes(install, blocking ? checks[blocking].line : undefined));
+  if (!install) return view;
+  for (const id of Object.keys(view) as NodeId[]) {
+    if (laneDim("install", id)) view[id] = { state: "todo", word: "", line: DOES[id], active: false };
+  }
+  /* An install is allowed, not shipped: Go reads as Allow, bound to the same digest. */
+  const allow = events(install).find((event) => event.kind === "voice.decision" && payload(event).accepted === true && ALLOW_INTENTS.has(String(payload(event).intent)));
+  const h = shortSha(install);
+  if (allow) view.bind = { ...view.bind, state: "ok", word: "Allowed", line: `Spoken allow, bound to ${h}.`, fact: clock(allow.ts) };
+  else if (view.bind.state === "held" && view.bind.word === "Waiting") view.bind = { ...view.bind, line: `Say allow. It binds to ${h}.` };
+  const outcome = installOutcome(install);
+  if (outcome === "blocked_install" && blocking) view[blocking].active = true;
+  else if (outcome) view[middleReached(view)].active = true;
+  else if (!(["call", "reason", "bind"] as NodeId[]).some((id) => view[id].active)) view.call.active = true;
+  return view;
+}
+
+function middleReached(view: Record<NodeId, NView>): NodeId {
+  return view.bind.state !== "todo" && view.bind.state !== "skip" ? "bind" : view.reason.state !== "todo" && view.reason.state !== "skip" ? "reason" : "call";
+}
+
+/* Where the camera looks on the install lane. */
+export function laneCameraIds(gate: Gate | null, j: Journey, view: Record<NodeId, NView>, wide = true): NodeId[] {
+  /* Wide screens frame both lanes' full rows, the outcome column included; the other lane shows dimmed. */
+  if (laneOf(gate) === "release") return wide ? [...new Set<NodeId>(["package", "blocked", ...cameraIds(j, view)])] : cameraIds(j, view);
+  /* The package and the checks that held or blocked it stay in frame, so the install lane is on screen with the middle.
+     A phone has room for one row: it follows the active cards only. */
+  const flagged: NodeId[] = wide ? ["package", ...INSTALL_CHECK_IDS.filter((id) => view[id].state === "held" || view[id].state === "no"), "blocked_install"] : [];
+  return [...new Set([...flagged, ...(Object.keys(view) as NodeId[]).filter((id) => view[id].active)])];
+}
+
+export function laneEdgeList(gate: Gate | null, j: Journey, view: Record<NodeId, NView>): EdgeDef[] {
+  /* An install gate never takes a release ending, so the release lane draws no jump to one. */
+  const list = edgeList(gate, j, view).filter((edge) => !(laneOf(gate) === "install" && edge.kind === "taken"));
+  const add = (from: NodeId, to: NodeId, kind: EdgeDef["kind"] = "main") => list.push({ id: `${from}>${to}`, from, to, kind });
+  for (const id of INSTALL_CHECK_IDS) add("package", id);
+  for (const id of INSTALL_CHECK_IDS) add(id, "call");
+  for (const id of INSTALL_OUTCOME_IDS) add("bind", id);
+  if (installOutcome(laneOf(gate) === "install" ? gate : null) === "blocked_install") {
+    const blocking = INSTALL_CHECK_IDS.find((id) => view[id].state === "no");
+    if (blocking) add(blocking, "blocked_install", "taken");
+  }
+  return list;
+}
+
+export function laneEdgeStates(list: EdgeDef[], j: Journey, view: Record<NodeId, NView>, gate: Gate | null): Record<string, EState> {
+  const out = edgeStates(list, j, view, gate);
+  const lane = laneOf(gate);
+  const outcomes = new Set<string>(INSTALL_OUTCOME_IDS);
+  const decided = INSTALL_OUTCOME_IDS.some((id) => view[id].state !== "todo");
+  const viaTaken = new Set(list.filter((edge) => edge.kind === "taken").map((edge) => edge.to));
+  for (const edge of list) {
+    if (laneDim(lane, edge.from) || laneDim(lane, edge.to)) out[edge.id] = "idle";
+    /* A check that ran feeds Call: solid once Call is reached, never the dashed waiting line. */
+    else if (edge.to === "call" && view[edge.from].state !== "todo" && (INSTALL_CHECK_IDS as readonly string[]).includes(edge.from)) {
+      if (out[edge.id] === "act") out[edge.id] = "done";
+    } else if (outcomes.has(edge.to)) {
+      const b = view[edge.to];
+      const taken = b.state !== "todo" && b.state !== "skip";
+      if (edge.kind === "taken") out[edge.id] = "no";
+      else if (taken && !viaTaken.has(edge.to)) out[edge.id] = b.state === "no" ? "no" : "done";
+      else out[edge.id] = decided ? "skip" : "idle";
+    }
+  }
+  return out;
 }

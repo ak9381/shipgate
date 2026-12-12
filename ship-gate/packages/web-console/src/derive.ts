@@ -41,7 +41,10 @@ export type Gate = {
   /* The deps check carries one item per dependency finding, grouped by kind (preinstall.advisory_items). */
   checks?: { id: string; name: string; decision: string; reason: string; items?: { kind?: string; package?: string; id?: string; text?: string }[] }[];
   /* An install after npm ran: only the snapshot and the lockfile hash are public. */
-  installed?: { snapshot?: Record<string, string>; lockfile_sha256?: string };
+  installed?: { snapshot?: Record<string, string>; lockfile_sha256?: string; alert?: { id?: string }[] };
+  /* Where an install came from (the registry proxy, the install guard) and which laptop asked. */
+  source?: string;
+  laptop?: string;
   tier?: { tier?: string; reason?: string };
   image_digest?: string;
   attestation?: { sent?: boolean; transport?: string; principal?: string; resourceUri?: string };
