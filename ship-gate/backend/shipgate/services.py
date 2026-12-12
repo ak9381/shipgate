@@ -367,6 +367,27 @@ def _headline(checks: list[dict]) -> str:
     return ""
 
 
+def report_findings(report: dict, registry_label: str) -> tuple[list, dict]:
+    """Findings for every check that did not allow, and the source label of each finding."""
+    from shipgate.models import Finding
+
+    sources = {f"preinstall-{item['id']}": item.get("source", FIXTURE_SOURCE) for item in report["checks"]}
+    findings = [
+        Finding(
+            "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}",
+            "block" if item["decision"] == "block" else "high",
+            item["reason"],
+            item["name"],
+            # A check that carries its own cited excerpt (check 8) gets its own E-id in the bundle.
+            excerpt_text=str((item.get("excerpt") or {}).get("text") or "") if isinstance(item.get("excerpt"), dict) else "",
+        )
+        for item in report["checks"]
+        if item["decision"] != "allow"
+    ]
+    sources["registry-lookup"] = registry_label
+    return findings, sources
+
+
 def _open_gate(
     *,
     service: str,
@@ -385,22 +406,8 @@ def _open_gate(
     from shipgate import change_kinds
     from shipgate.chain import sha256_hex
     from shipgate.engine import _finish, _publish_gate, public_gate
-    from shipgate.models import Finding
 
-    sources = {f"preinstall-{item['id']}": item.get("source", FIXTURE_SOURCE) for item in report["checks"]}
-    findings = [
-        Finding(
-            "registry-lookup" if item["id"] == "registry" else f"preinstall-{item['id']}",
-            "block" if item["decision"] == "block" else "high",
-            item["reason"],
-            item["name"],
-            # A check that carries its own cited excerpt (check 8) gets its own E-id in the bundle.
-            excerpt_text=str((item.get("excerpt") or {}).get("text") or "") if isinstance(item.get("excerpt"), dict) else "",
-        )
-        for item in report["checks"]
-        if item["decision"] != "allow"
-    ]
-    sources["registry-lookup"] = source["label"]
+    findings, sources = report_findings(report, source["label"])
     headline = _headline(report["checks"])
     gate = _finish(
         kind=gate_kind,

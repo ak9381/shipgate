@@ -87,7 +87,7 @@ def test_blocked_version_leaves_the_burst_and_does_not_block_it(client, live):
     assert gate.status == "awaiting"
     assert [m["name"] for m in gate.burst["members"]] == ["demo-clean-0"]
     assert gate.burst["blocked"][0]["name"] == "demo-mal"
-    assert _prompt(gate).endswith(" 1 was blocked and will not install.")
+    assert _prompt(gate).endswith(" 1 was blocked and will not install (demo-mal@1.0.0).")
 
 
 def test_burst_freezes_when_the_reason_step_starts(client, live):
@@ -185,3 +185,118 @@ def test_burst_words_singular():
     assert bursts.prompt(1, 1, "why.", 0) == "npm wants 1 new package; 1 is held: why."
     assert bursts.prompt(2, 0, "", 0) == "npm wants 2 new packages; none are held: every check passed, and each new version still needs your voice."
     assert bursts.prompt(3, 2, "why.", 2) == "npm wants 3 new packages; 2 are held: why. 2 were blocked and will not install."
+
+
+def test_burst_words_name_the_held_and_blocked_versions_up_to_the_cap():
+    held = [f"demo-{i}@1.0.0" for i in range(7)]
+    text = bursts.prompt(9, 7, "why.", 2, held_names=held, blocked_names=["demo-mal@1.0.0", "demo-old@1.0.0"])
+    assert text == ("npm wants 9 new packages; 7 are held (demo-0@1.0.0, demo-1@1.0.0, demo-2@1.0.0, demo-3@1.0.0, demo-4@1.0.0"
+                    " and 2 more): why. 2 were blocked and will not install (demo-mal@1.0.0, demo-old@1.0.0).")
+
+
+scripted = registry_fakes.npm_package("demo-hooks", "1.0.0", scripts={"postinstall": "node setup.js"})
+
+
+def test_words_name_held_members_and_malicious_blocks_first(client, live):
+    old = registry_fakes.npm_package("demo-old", "1.0.0")
+    registry_fakes.install([clean, scripted, mal], osv={"demo-mal": [MAL_RECORD]})
+    _decide(clean)
+    _decide(scripted)
+    gate = _only_gate()
+    gate.burst["blocked"].append({"name": "demo-old", "version": "1.0.0", "reason": "blocked for this team", "malicious": False})
+    _decide(mal)
+    words = _prompt(gate)
+    assert "demo-hooks@1.0.0" in words
+    assert "(demo-mal@1.0.0, demo-old@1.0.0)" in words
+    assert old  # a fixture name only
+
+
+def test_member_added_after_open_is_in_the_evidence_and_findings_the_reviewer_sees(client, live):
+    from shipgate import engine
+
+    registry_fakes.install([clean, scripted])
+    _decide(clean)
+    gate = _only_gate()
+    nonce = gate.evidence_nonce
+    assert "demo-hooks" not in gate.evidence_text
+    _decide(scripted)
+    assert gate.evidence_nonce != nonce
+    assert "demo-hooks@1.0.0" in gate.evidence_text  # fenced registry facts of every member
+    summaries = [f["summary"] for f in engine._gate_view(gate)["findings"]]
+    assert any("postinstall" in text for text in summaries), summaries
+    assert gate.status == "awaiting" and not gate.verdict_pending  # the fake verdict re-ran over the full set
+
+
+def test_allow_before_the_refreshed_verdict_lands_is_refused(client, live, monkeypatch):
+    from shipgate import engine
+
+    jobs: list = []
+    monkeypatch.setenv("SHIPGATE_ASYNC_VERDICT", "1")
+    monkeypatch.setattr(engine, "_spawn", lambda fn, *args: jobs.append((fn, args)))
+    registry_fakes.install([clean, scripted])
+    _decide(clean)
+    gate = _only_gate()
+    fn, args = jobs.pop(0)
+    fn(*args)  # the opening verdict lands
+    assert not gate.verdict_pending
+    _decide(scripted)
+    assert gate.verdict_pending  # the evidence changed, so the verdict must be asked again
+    assert _say(client, gate.session_id, NATURAL)["reviewer"]["verdict"] == "pass"
+    refused = _say(client, gate.session_id, "allow", gate.identity_sha256)
+    assert refused["accepted"] is False and "still checking" in refused["reason"]
+    assert ledger.by_version("acme", "npm", "demo-clean-0", "1.0.0") == []
+    fn, args = jobs.pop(0)
+    fn(*args)
+    assert not gate.verdict_pending and gate.status == "awaiting"
+    assert _say(client, gate.session_id, "allow", gate.identity_sha256)["accepted"] is True
+
+
+def test_a_stale_verdict_does_not_land_over_new_evidence(client, live, monkeypatch):
+    from shipgate import engine
+
+    jobs: list = []
+    monkeypatch.setenv("SHIPGATE_ASYNC_VERDICT", "1")
+    monkeypatch.setattr(engine, "_spawn", lambda fn, *args: jobs.append((fn, args)))
+    registry_fakes.install([clean, scripted])
+    _decide(clean)
+    _decide(scripted)
+    gate = _only_gate()
+    fn, args = jobs.pop(0)
+    fn(*args)  # the verdict over member 1 only
+    assert gate.verdict_pending and gate.status == "awaiting"
+    fn, args = jobs.pop(0)
+    fn(*args)
+    assert not gate.verdict_pending
+
+
+def test_a_version_in_a_finished_burst_opens_a_new_burst(client, live):
+    registry_fakes.install([clean])
+    first = _decide(clean)
+    gate = store.get_gate(first.gate_id)
+    gate.status = "installed"  # finished without a ledger row (for example go and ship, then npm ran)
+    again = _decide(clean)
+    assert again.action == "held" and again.gate_id != first.gate_id
+
+
+def test_approve_writes_nothing_when_the_bound_hash_differs(client, live):
+    registry_fakes.install([clean])
+    _decide(clean)
+    gate = _only_gate()
+    assert _say(client, gate.session_id, NATURAL)["reviewer"]["verdict"] == "pass"
+    gate.review_record["exact_hash"] = "0" * 64
+    assert _say(client, gate.session_id, "allow", gate.identity_sha256)["accepted"] is True
+    assert ledger.by_version("acme", "npm", "demo-clean-0", "1.0.0") == []
+    assert any(e["kind"] == "burst.ledger_refused" for e in store.events_for(gate.id))
+
+
+def test_ledger_rows_name_the_allow_speaker(client, live):
+    registry_fakes.install([clean])
+    _decide(clean)
+    gate = _only_gate()
+    assert _say(client, gate.session_id, NATURAL)["reviewer"]["verdict"] == "pass"
+    from shipgate import engine
+
+    with engine.gate_lock(gate.id):
+        engine._speak(gate.session_id, "allow", gate.identity_sha256, speaker="phone:alice")
+    row = ledger.by_version("acme", "npm", "demo-clean-0", "1.0.0")[0]
+    assert row["state"] == "approved" and row["allowed_by"] == "phone:alice" and row["who"]

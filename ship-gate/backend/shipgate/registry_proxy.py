@@ -180,7 +180,7 @@ def decide(team: str, laptop: str, ecosystem: str, name: str, version: str, file
                 ledger.put(row_key, {"team": team, "ecosystem": ecosystem, "name": name, "version": version,
                                      "file_hash": file_hash, "state": "blocked", "gate_id": "", "who": "OSV",
                                      "reason": facts.reason, "at": _stamp(), "releases": []})
-            bursts.note_blocked(team, laptop, name, version, facts.reason)
+            bursts.note_blocked(team, laptop, name, version, facts.reason, malicious=facts.ledger_block)
             return facts
         blocked = next((row for row in ledger.by_version(team, ecosystem, name, version) if row.get("state") == "blocked"), None)
         if blocked is not None:
