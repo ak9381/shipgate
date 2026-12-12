@@ -548,3 +548,43 @@ def test_phone_labels_trial_gates():
     js = _phone_js()
     assert 'startsWith("trial-")' in _js_function(js, "renderHeader")
     assert "Trial · repo not verified" in js
+
+
+def test_stale_open_gate_never_steals_the_idle_phone():
+    """12 Dec 2026: a gate stuck with an open session kept taking the idle phone, even during a newer gate's alert."""
+    import shutil
+    import subprocess
+
+    if shutil.which("node") is None:
+        pytest.skip("node not installed")
+    js = _phone_js()
+    stale = js[js.index("const STALE_GATE_MS") : js.index("\n", js.index("const STALE_GATE_MS"))]
+    source = "\n".join(
+        [
+            "let PINNED_GATE = null; const deviceScope = ''; const state = {};",
+            js[js.index("const urgent =") : js.index("\n", js.index("const SETTLED_STATUS"))],
+            stale,
+            _js_function(js, "alertLive"),
+            _js_function(js, "personHeld"),
+            _js_function(js, "pickGate"),
+            """
+const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+const stuck = { id: 'old', status: 'held', session_id: 's1', session: { state: 'awaiting_decision' }, created_at: ago(120) };
+const fresh = { id: 'new', status: 'awaiting', session_id: 's2', session: { state: 'awaiting_decision' }, created_at: ago(1) };
+const alert = { id: 'alert', status: 'rolling_out', session_id: 's3', session: { state: 'awaiting_decision', alert_reason: 'health_spike' }, created_at: ago(90) };
+const out = {
+  alone: (pickGate([stuck]) || {}).id || null,
+  withFresh: pickGate([stuck, fresh]).id,
+  withAlert: pickGate([stuck, alert]).id,
+};
+PINNED_GATE = 'old';
+out.pinned = (pickGate([stuck, fresh]) || {}).id || null;
+console.log(JSON.stringify(out));
+""",
+        ]
+    )
+    done = subprocess.run(["node", "-e", source], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr
+    import json
+
+    assert json.loads(done.stdout) == {"alone": None, "withFresh": "new", "withAlert": "alert", "pinned": "old"}
