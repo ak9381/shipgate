@@ -114,6 +114,26 @@ def _listed(items: list[str], limit: int = 3) -> str:
     return ", ".join(items[:limit]) + more
 
 
+def advisory_items(findings: list, pairs: list) -> list[dict]:
+    """One item per advisory finding, for the phone list and the grouped spoken risks.
+
+    "package" is a (name, version) pair matched exactly to a word of the summary, and only a valid package
+    name; otherwise it stays empty and nothing untrusted is named."""
+    known = {f"{n}@{v}" for n, v in pairs if DEP_NAME.match(str(n)) and DEP_VERSION.match(str(v))}
+    items = []
+    for finding in findings:
+        words = [word.strip(".,;()") for word in finding.summary.split()]
+        cve = re.search(r"CVE-\d{4}-\d+", finding.summary)
+        kind = "malicious" if finding.rule_id.startswith("MAL-") else "unknown" if finding.rule_id == "advisory-unknown" else "advisory"
+        items.append({
+            "kind": kind,
+            "package": next((word for word in words if word in known), ""),
+            "id": cve.group(0) if cve else finding.rule_id,
+            "text": finding.summary.rstrip(".") + ".",
+        })
+    return items
+
+
 def check_dependencies(body: dict, now: datetime) -> dict:
     """The packages npm would add with this one (from the CLI's dry run): OSV advisories and publish age."""
     from shipgate import advisories, registry_live, triage
@@ -133,13 +153,10 @@ def check_dependencies(body: dict, now: datetime) -> dict:
     # Every finding, uncapped, for the phone screen and the grouped spoken risks. "package" is a validated pair.
     items: list[dict] = []
     live = registry_live.enabled()
-    for finding in advisories.package_advisories([{"name": name, "version": version} for name, version in pairs], live=live):
-        text = finding.summary.rstrip(".") + "."
-        (block if finding.severity == "block" else hold).append(text)
-        named = [f"{n}@{v}" for n, v in pairs if f"{n}@{v}" in finding.summary]
-        cve = re.search(r"CVE-\d{4}-\d+", finding.summary)
-        kind = "malicious" if finding.rule_id.startswith("MAL-") else "unknown" if finding.rule_id == "advisory-unknown" else "advisory"
-        items.append({"kind": kind, "package": max(named, key=len, default=""), "id": cve.group(0) if cve else finding.rule_id, "text": text})
+    found = advisories.package_advisories([{"name": name, "version": version} for name, version in pairs], live=live)
+    for finding in found:
+        (block if finding.severity == "block" else hold).append(finding.summary.rstrip(".") + ".")
+    items += advisory_items(found, pairs)
     times = registry_live.publish_times(pairs) if live else {}
     ages = {pair: _age_hours(stamp, now) for pair, stamp in times.items()}
     young = [f"{name}@{version}" for (name, version), hours in ages.items() if hours is not None and hours < 72]

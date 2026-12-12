@@ -823,7 +823,8 @@ def check_install(body: dict) -> dict:
     if scanned:
         findings.extend(scanned.findings)
     findings.extend(triage.triage_metadata({**body, "package_name": name}, dependencies))
-    findings.extend(advisories.package_advisories(dependencies, name, body.get("version")))
+    advised = advisories.package_advisories(dependencies, name, body.get("version"))
+    findings.extend(advised)
     marks["t1"] = time.perf_counter()
     t1_ns = time.time_ns()
     one_shot = store.consume_one_shot(announced)
@@ -843,6 +844,16 @@ def check_install(body: dict) -> dict:
         t0_client_ns=body.get("t0_ci_trigger_ns"),
         t1_ns=t1_ns,
     )
+    from shipgate.preinstall import advisory_items
+
+    # Dependency advisories are grouped into at most five spoken risks. The package's own stay as they are.
+    own = f"{name}@{body.get('version') or ''}"
+    pairs = [(str(dep.get("name") or ""), str(dep.get("version") or "")) for dep in dependencies] + [(name, str(body.get("version") or ""))]
+    items = [item for item in advisory_items(advised, pairs) if item["package"] != own]
+    if items:
+        blocks = any(item["kind"] in ("malicious", "unknown") for item in items)
+        gate.checks = [{"id": "deps", "name": "dependencies", "decision": "block" if blocks else "hold",
+                        "reason": " ".join(item["text"] for item in items[:4]), "items": items}]
     if one_shot:
         store.append_event(gate.id, "allow_once.consumed", {"artefact_sha256": announced}, _now())
     if scanned:
