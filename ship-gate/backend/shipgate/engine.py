@@ -168,6 +168,8 @@ def public_gate(gate: Gate) -> dict:
         "live_gemini": gate.live_gemini,
         "fail_closed": gate.fail_closed,
         "verdict_pending": gate.verdict_pending,
+        "tool_calls": list(gate.tool_calls or []),
+        "hold_words": gate.hold_words,
         "session_id": gate.session_id,
         "session": _public_session(
             store.get_session(gate.session_id) if gate.session_id else None,
@@ -312,21 +314,51 @@ def _spawn(fn, *args) -> None:
     threading.Thread(target=fn, args=args, daemon=True, name="verdict").start()
 
 
-def _investigate(text: str, draft: str) -> tuple[str, str, str, bool, bool]:
-    """One investigator call. Returns (verdict, provider, label, live, failed). Never raises."""
+def _investigate(text: str, draft: str, tools=None) -> tuple:
+    """One investigator call. Returns (verdict, provider, label, live, failed, evidence_text, tool_calls). Never raises.
+
+    tools: an install_tools.ToolBox for an install gate with live facts. evidence_text is then the bundle with the
+    tool excerpts, and the verdict's citations are checked against it."""
     try:
-        completed = llm.investigate(text, draft)
-        return completed["text"], completed["provider"], completed["label"], completed["live_gemini"], False
+        completed = llm.investigate(text, draft) if tools is None else llm.investigate(text, draft, tools)
+        return (completed["text"], completed["provider"], completed["label"], completed["live_gemini"], False,
+                completed.get("evidence_text") or text, list(completed.get("tool_calls") or []))
     except llm.PaidCallsDisabled as exc:
         provider = "gemini-disabled" if llm_mode_is_gemini() else "unavailable"
         log.warning("model unavailable, fail closed: %s", exc)
-        return draft + "\n" + str(exc), provider, provider, False, True
+        return draft + "\n" + str(exc), provider, provider, False, True, text, []
     except Exception as exc:
         # Timeout, 403, quota or anything else from the model: hold the gate, never a 500, never an allow.
         reason = str(exc) if isinstance(exc, llm.ModelFailed) else f"model failed ({type(exc).__name__}). Fail closed."
         provider = "gemini-failed" if llm_mode_is_gemini() else "unavailable"
         log.warning("model failed, fail closed: %s", type(exc).__name__)
-        return draft + "\n" + reason, provider, provider, False, True
+        return draft + "\n" + reason, provider, provider, False, True, text, []
+
+
+def _results(result: tuple, text: str) -> tuple:
+    """The seven fields of an _investigate result; a five-field one (older stubs) keeps the base bundle."""
+    return tuple(result[:5]) + ((result[5], result[6]) if len(result) > 5 else (text, []))
+
+
+def _with_reason(gate: Gate, words: str) -> str:
+    """The words, then the investigation's fixed words (gate.hold_words) once the verdict landed on an open gate.
+
+    Never the model's own text: a package can talk a model round, and these words reach the phone and Live."""
+    line = gate.hold_words
+    if not line or gate.verdict_pending or gate.status not in _OPEN_STATUSES:
+        return words
+    # A re-run replaces the earlier investigator line (always last, always our fixed opening) instead of adding one.
+    return _EARLIER_WORDS.sub("", words) + " " + line
+
+
+_EARLIER_WORDS = re.compile(r" (?:Gemini|fake-LLM) checked (?:OSV|the registry|install scripts|the file list)\b.*\Z", re.S)
+
+
+def _note_tools(gate: Gate, tools, tool_calls: list) -> None:
+    from shipgate.install_tools import hold_words
+
+    gate.tool_calls = tool_calls
+    gate.hold_words = hold_words(tools, tool_calls, gate.provider, gate.status)
 
 
 def _cohort(provider: str) -> str:
@@ -338,7 +370,7 @@ def _cohort(provider: str) -> str:
     return "local-scripted-fake"
 
 
-def _investigate_hedged(text: str, draft: str) -> tuple[str, str, str, bool, bool]:
+def _investigate_hedged(text: str, draft: str, tools=None) -> tuple:
     """The background verdict with one hedged request (see tests/test_verdict_hedge.py).
 
     If the first call has not answered after SHIPGATE_VERDICT_HEDGE_S (default 8 s; 0 turns it off), a second
@@ -349,19 +381,19 @@ def _investigate_hedged(text: str, draft: str) -> tuple[str, str, str, bool, boo
     except ValueError:
         hedge_after = 8.0
     if hedge_after <= 0:
-        return _investigate(text, draft)
+        return _investigate(text, draft, tools)
     import contextvars
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="verdict")
     try:
         # copy_context keeps the background deadline (a contextvar) inside the worker threads.
-        first = pool.submit(contextvars.copy_context().run, _investigate, text, draft)
+        first = pool.submit(contextvars.copy_context().run, _investigate, text, draft, tools)
         done, _ = wait({first}, timeout=hedge_after)
         if done:
             return first.result()
         log.info("verdict slower than %.1f s; one hedged request", hedge_after)
-        second = pool.submit(contextvars.copy_context().run, _investigate, text, draft)
+        second = pool.submit(contextvars.copy_context().run, _investigate, text, draft, tools)
         pending = {first, second}
         failure = None
         while pending:
@@ -400,10 +432,45 @@ def _tightened_event(gate_id: str, source: str, before: str, after: str, verdict
     )
 
 
-def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
+_VERDICT_NEXT: dict[str, tuple | None] = {}
+_VERDICT_LOCK = _threading.Lock()
+
+
+def _ask_verdict(gate_id: str, text: str, draft: str, floor: str, tools=None, background: bool = True) -> None:
+    """At most one investigator call in flight per gate. Asks while one runs keep only the newest evidence, and one
+    re-run covers them when it returns (a burst growing fast costs two calls, not one per member)."""
+    with _VERDICT_LOCK:
+        if gate_id in _VERDICT_NEXT:
+            _VERDICT_NEXT[gate_id] = (text, draft, floor, tools)
+            return
+        _VERDICT_NEXT[gate_id] = None
+    if background:
+        _spawn(_verdict_runs, gate_id, text, draft, floor, tools)
+    else:
+        _verdict_runs(gate_id, text, draft, floor, tools)
+
+
+def _verdict_runs(gate_id: str, text: str, draft: str, floor: str, tools=None) -> None:
+    args: tuple | None = (text, draft, floor, tools)
+    error: Exception | None = None
+    while args is not None:
+        try:
+            _complete_verdict(gate_id, *args)
+        except Exception as exc:
+            # _complete_verdict already held the gate. The newest evidence still gets its run; the error is raised after.
+            error = error or exc
+        with _VERDICT_LOCK:
+            args = _VERDICT_NEXT.pop(gate_id, None)
+            if args is not None:
+                _VERDICT_NEXT[gate_id] = None
+    if error is not None:
+        raise error
+
+
+def _complete_verdict(gate_id: str, text: str, draft: str, floor: str, tools=None) -> None:
     """The background verdict lands. It can only tighten: block blocks, a failure holds."""
     try:
-        _land_verdict(gate_id, text, draft, floor)
+        _land_verdict(gate_id, text, draft, floor, tools)
     finally:
         gate = store.get_gate(gate_id)
         if gate is not None and getattr(gate, "verdict_pending", False) and gate.evidence_text == text:
@@ -417,14 +484,16 @@ def _complete_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
             _publish_gate(gate)
 
 
-def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
+def _land_verdict(gate_id: str, text: str, draft: str, floor: str, tools=None) -> None:
+    from shipgate.page import build_page
     from shipgate.policy_floor import suggested_route, tighten_route
 
     with llm.background_deadline():
-        verdict, provider, label, live, failed = _investigate_hedged(text, draft)
+        verdict, provider, label, live, failed, extended, tool_calls = _results(_investigate_hedged(text, draft, tools), text)
     route = tighten_route(floor, suggested_route(verdict))
     model_route, model_text = route, verdict
-    ok, problems = evidence.validate_citations(text, verdict)
+    # Citations count only against the bundle the model saw, tool excerpts included.
+    ok, problems = evidence.validate_citations(extended, verdict)
     if not ok:
         verdict = verdict + "\nCitation check failed (" + "; ".join(problems) + "). Fail closed."
         route = "block" if route == "block" else "voice"
@@ -460,7 +529,13 @@ def _land_verdict(gate_id: str, text: str, draft: str, floor: str) -> None:
             session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
         # Status first, then the pending flag: a ship racing this sees either pending or the final status.
         gate.verdict_pending = False
-        store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": gate.decision, "background": True}, _now())
+        gate.evidence_text = extended
+        _note_tools(gate, tools, tool_calls)
+        if session is not None and tool_calls:
+            session.prompt = _with_reason(gate, session.prompt)
+            gate.page = build_page(gate.id, gate.session_id, session.prompt)
+        store.append_event(gate.id, "verdict.ready", {"provider": provider, "live_gemini": live, "decision": gate.decision, "background": True,
+                                                      "tool_calls": tool_calls}, _now())
     log.info("gate=%s verdict landed provider=%s route=%s status=%s fail_closed=%s", gate.id, provider, route, gate.status, gate.fail_closed)
     _publish_gate(gate)
 
@@ -500,12 +575,16 @@ def _finish(
     floor = route
     draft = evidence.deterministic_verdict(route, findings)
     pending = (not one_shot) and verdict_in_background()
+    from shipgate.install_tools import for_meta
+
+    tools = None if one_shot else for_meta(kind, meta)
+    base_text, tool_calls = text, []
     if pending:
         # The phone rings now with the fixed plain reasons; the model verdict lands later and can only tighten.
         pending_label = "gemini-pending" if llm_mode_is_gemini() else "model-pending"
         verdict, provider, label, live, provider_failed = draft, pending_label, pending_label, False, False
     else:
-        verdict, provider, label, live, provider_failed = _investigate(text, draft)
+        verdict, provider, label, live, provider_failed, text, tool_calls = _results(_investigate(text, draft, tools), text)
     if not one_shot:
         from shipgate.policy_floor import suggested_route, tighten_route
 
@@ -580,6 +659,7 @@ def _finish(
         verdict_pending=pending,
         team=team,
     )
+    _note_tools(gate, tools, tool_calls)
     from shipgate.risk import tier_from_signals
 
     gate.tier = tier_from_signals(
@@ -632,6 +712,8 @@ def _finish(
         )
         store.append_event(gate.id, "voice.alerted", {"session_id": gate.session_id, "reason": gate.tier.get("level")}, ts)
     opened = store.get_session(gate.session_id) if gate.session_id else None
+    if opened is not None:
+        opened.prompt = _with_reason(gate, opened.prompt)
     if opened is not None and silence_starts_on() == "spoken":
         # The countdown starts when the phone says the prompt finished speaking, not at gate open.
         opened.deadline = None
@@ -651,7 +733,7 @@ def _finish(
     )
     _publish_gate(gate)
     if pending:
-        _spawn(_complete_verdict, gate.id, text, draft, floor)
+        _ask_verdict(gate.id, base_text, draft, floor, tools)
     return gate
 
 
@@ -1888,10 +1970,9 @@ def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str, meta
         store.append_event(gate.id, "burst.refreshed", {"members": len(gate.burst.get("members") or []), "identity_sha256": digest, "nonce": nonce}, _now())
         store.append_event(gate.id, "verdict.pending", {"provider": "investigator", "decision": gate.decision, "evidence": "refreshed"}, _now())
         _publish_gate(gate)
-        if verdict_in_background():
-            _spawn(_complete_verdict, gate.id, text, draft, floor)
-        else:
-            _complete_verdict(gate.id, text, draft, floor)
+        from shipgate.install_tools import for_meta
+
+        _ask_verdict(gate.id, text, draft, floor, for_meta(gate.kind, meta or {}), verdict_in_background())
         return True
 
 

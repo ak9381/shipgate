@@ -4,7 +4,7 @@
 import { clock, type Gate } from "./derive";
 import { Hash } from "./Receipt";
 import { CopyLine } from "./Setup";
-import { allFindings, findingGroups, laptopLine, packageLabel, sourceLabel, spokenRisks, statusWord, timeline, TONE_WORD, toneOf, verdictLine, type Laptop, type Tone } from "./installs";
+import { allFindings, findingGroups, laptopLine, packageLabel, sourceLabel, spokenRisks, statusWord, timeline, TONE_WORD, toneOf, toolsLine, verdictLine, type Laptop, type Tone } from "./installs";
 
 function Chip({ tone, children }: { tone: Tone; children: string }) {
   return <span className={`sev sev-${tone}`}>{children}</span>;
@@ -92,6 +92,7 @@ function Detail({ gate }: { gate: Gate }) {
             {spoken.more ? <p className="ins-fine">{`${spoken.more} more on the phone screen.`}</p> : null}
             <p className="ins-fine">The call is given these reasons, most serious first. Gemini Live puts them in its own words.</p>
             {liveRan ? <p className="ins-fine">A Gemini Live call ran on this install.</p> : null}
+            {toolsLine(gate) ? <p className="ins-fine">{toolsLine(gate)}</p> : null}
           </>
         ) : (
           <p className="ins-fine">Nothing to say. No check held this install.</p>

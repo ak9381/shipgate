@@ -21,8 +21,8 @@ READ_AT = datetime(2026, 12, 12, 6, 0, tzinfo=timezone.utc)
 REGISTRY = registry_live.REGISTRY
 
 
-def _tarball(name: str, version: str, scripts: dict) -> bytes:
-    files = {"package/package.json": json.dumps({"name": name, "version": version, "scripts": scripts})}
+def _tarball(name: str, version: str, scripts: dict, extra: dict | None = None) -> bytes:
+    files = {"package/package.json": json.dumps({"name": name, "version": version, "scripts": scripts}), **(extra or {})}
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w:gz", format=tarfile.PAX_FORMAT) as tar:
         for path, text in files.items():
@@ -34,9 +34,10 @@ def _tarball(name: str, version: str, scripts: dict) -> bytes:
     return out.getvalue()
 
 
-def npm_package(name, version, *, published_at="2026-01-05T00:00:00Z", scripts=None, provenance=True, tamper=False, deps=None) -> dict:
-    """{packument, version_doc, tarball, served_bytes, integrity}. tamper=True serves other bytes than the integrity names."""
-    tarball = _tarball(name, version, scripts or {})
+def npm_package(name, version, *, published_at="2026-01-05T00:00:00Z", scripts=None, provenance=True, tamper=False, deps=None, files=None) -> dict:
+    """{packument, version_doc, tarball, served_bytes, integrity}. tamper=True serves other bytes than the integrity names.
+    files: more tarball members, {"package/<path>": text}."""
+    tarball = _tarball(name, version, scripts or {}, files)
     integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode()
     base = name.rsplit("/", 1)[-1]
     dist = {
