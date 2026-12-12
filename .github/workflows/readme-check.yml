@@ -1,0 +1,36 @@
+name: README setup check (Windows, macOS, Linux)
+
+# Runs the README's "Setup and run" commands on all three OSes, so the steps judges copy are known to work.
+on:
+  push:
+    branches: [main, readme-crossplatform]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Backend tests (stub model, no key, no network to Google)
+        working-directory: ship-gate/backend
+        run: |
+          uv sync
+          uv run pytest -q -p no:warnings
+      - name: Console build and tests
+        working-directory: ship-gate/packages/web-console
+        run: |
+          npm ci
+          npm run build
+          npm test
