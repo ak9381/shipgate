@@ -475,10 +475,11 @@ export const STAGE_KEY: Record<string, string> = { resolve: "resolve", vulns: "v
 export const STAGE_IDS = ["resolve", "vulns", "behave", "build", "react"] as const;
 export const CHECK_IDS = ["npm", "osv", "install", "kind"] as const;
 export const OUTCOME_IDS = ["released", "canary", "refused", "held", "blocked"] as const;
-/* The Releases canvas. The install-only cards (npm, osv, install, behave, react) are off it: installs have
-   their own page. Their card pages stay, so old links still open. The one checks card sums every check. */
+/* The Releases canvas. The install-only check cards (npm, osv, install) are off it: installs have their own
+   page. Their card pages stay, so old links still open. The one checks card sums every check. All five sandbox
+   stages stay: they are the CI release sandbox sections (sandbox_gate.SECTIONS). */
 export const CANVAS_CHECKS = ["kind"] as const;
-export const CANVAS_STAGES = ["resolve", "vulns", "build"] as const;
+export const CANVAS_STAGES = STAGE_IDS;
 
 /* What each card does, in one line. Shown while it has nothing to report. */
 export const DOES: Record<NodeId, string> = {

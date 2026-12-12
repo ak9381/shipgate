@@ -11,18 +11,18 @@ const SPAN_BOTTOM = 600;
 export type Size = "main" | "child" | "lens";
 export type Place = { id: NodeId; group: number; x: number; cy: number; w: number; size: Size; title: string; icon: string };
 
-const STAGE_TITLES = ["Resolve", "Vulnerabilities", "Build and tests"];
+const STAGE_TITLES = ["Resolve", "Vulnerabilities", "Install behaviour", "Build and tests", "React security"];
 
 export const LAYOUT: Place[] = [
   { id: "change", group: 1, x: 60, cy: 300, w: 220, size: "main", title: "Change", icon: "branch" },
-  /* npm registry, OSV.dev, Install code, Install behaviour and React security live on Installs and security. */
+  /* npm registry, OSV.dev and Install code live on Installs and security. */
   { id: "kind", group: 2, x: 380, cy: 300, w: 230, size: "child", title: "Checks", icon: "tag" },
   { id: "sandbox", group: 3, x: 690, cy: 300, w: 300, size: "main", title: "Sandbox", icon: "flask" },
-  ...(["resolve", "vulns", "build"] as const).map((id, index) => ({
+  ...(["resolve", "vulns", "behave", "build", "react"] as const).map((id, index) => ({
     id,
     group: 3,
     x: 1070,
-    cy: 232 + index * 68,
+    cy: 164 + index * 68,
     w: 256,
     size: "child" as Size,
     title: STAGE_TITLES[index],
@@ -66,7 +66,9 @@ export function fitCam(area: Area): Cam {
   const width = area.right - area.left;
   const height = area.bottom - area.top;
   const z = Math.max(0.2, Math.min((width - 64) / WORLD_W, (height - 24) / (SPAN_BOTTOM - SPAN_TOP)));
-  return { z, x: area.left + (width - WORLD_W * z) / 2, y: area.top + (height - (SPAN_BOTTOM - SPAN_TOP) * z) / 2 - SPAN_TOP * z };
+  /* Spare height goes mostly below the map, so it sits near the heading, not in the middle of an empty band. */
+  const spare = Math.max(0, height - (SPAN_BOTTOM - SPAN_TOP) * z);
+  return { z, x: area.left + (width - WORLD_W * z) / 2, y: area.top + Math.min(spare / 2, 64) - SPAN_TOP * z };
 }
 
 export function followZoom(area: Area): number {
