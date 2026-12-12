@@ -87,7 +87,7 @@ def test_blocked_version_leaves_the_burst_and_does_not_block_it(client, live):
     assert gate.status == "awaiting"
     assert [m["name"] for m in gate.burst["members"]] == ["demo-clean-0"]
     assert gate.burst["blocked"][0]["name"] == "demo-mal"
-    assert _prompt(gate).endswith(" 1 was blocked and will not install (demo-mal@1.0.0).")
+    assert " 1 was blocked and will not install (demo-mal@1.0.0)." in _prompt(gate)  # then the investigator's reason
 
 
 def test_burst_freezes_when_the_reason_step_starts(client, live):
@@ -261,12 +261,12 @@ def test_a_stale_verdict_does_not_land_over_new_evidence(client, live, monkeypat
     _decide(clean)
     _decide(scripted)
     gate = _only_gate()
+    assert len(jobs) == 1  # one investigator call in flight per gate; the join waits for it
     fn, args = jobs.pop(0)
-    fn(*args)  # the verdict over member 1 only
-    assert gate.verdict_pending and gate.status == "awaiting"
-    fn, args = jobs.pop(0)
-    fn(*args)
-    assert not gate.verdict_pending
+    fn(*args)  # the verdict over member 1 is dropped, then one re-run covers both members
+    kinds = [e["kind"] for e in store.events_for(gate.id)]
+    assert kinds.count("verdict.stale") == 1 and kinds[-1] == "verdict.ready"
+    assert not gate.verdict_pending and gate.status == "awaiting" and "demo-hooks@1.0.0" in gate.evidence_text
 
 
 def test_a_version_in_a_finished_burst_opens_a_new_burst(client, live):

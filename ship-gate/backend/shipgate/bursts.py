@@ -114,7 +114,9 @@ def _meta(members: list[Facts]) -> dict:
     """Registry facts of every member for the evidence bundle. build_bundle puts them inside the nonce fence."""
     from shipgate import registry_live
 
-    return {"service": "developer install", "phase": "release", "registry": [registry_live.fenced_facts(f.body) for f in members]}
+    # "held" lets the investigator's tools read a held member (install_tools.for_meta).
+    rows = [{**registry_live.fenced_facts(f.body), "held": f.report.get("decision") != "allow"} for f in members]
+    return {"service": "developer install", "phase": "release", "registry": rows}
 
 
 def _member(facts: Facts) -> dict:
@@ -127,8 +129,8 @@ def _say_words(gate: Gate, words: str) -> None:
 
     session = store.get_session(gate.session_id) if gate.session_id else None
     if session is not None:
-        session.prompt = words
-        gate.page = build_page(gate.id, gate.session_id, words)
+        session.prompt = engine._with_reason(gate, words)  # keep the investigator's spoken hold reason
+        gate.page = build_page(gate.id, gate.session_id, session.prompt)
         engine._publish_gate(gate)
 
 

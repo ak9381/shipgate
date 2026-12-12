@@ -35,6 +35,10 @@ def hash_ok(gate, decision: dict) -> tuple[bool, str]:
     return True, recomputed
 
 
+def note_run(runtime: str) -> None:
+    """Stub on this branch: Task 10 (real-adk) records which runtime ran the investigator's tool step here."""
+
+
 def adk_registration() -> dict:
     """Register blocking tools when google-adk imports. Never construct a paid model client."""
     local = [SHIP_SPEC, WIDEN_SPEC]

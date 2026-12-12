@@ -86,6 +86,8 @@ class Gate:
     team: str = ""
     # True while the Gemini investigator runs after the gate opened (engine.verdict_in_background).
     verdict_pending: bool = False
+    # The investigator tools run for this verdict (install_tools.TOOL_NAMES), in the order they ran.
+    tool_calls: list = field(default_factory=list)
     # A laptop install the person allowed, after npm ran: {"package", "lockfile_sha256", "packages": [[name, version]],
     # "snapshot": {file: sha256}, "known": [advisory ids at install time]}. Empty until the CLI reports it.
     installed: dict = field(default_factory=dict)

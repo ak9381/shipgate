@@ -388,6 +388,7 @@ def fenced_facts(body: dict) -> dict:
         "published_at": body.get("published_at"),
         "publisher": body.get("publisher"),
         "previous_publisher": body.get("previous_publisher"),
+        "previous_version": body.get("previous_version"),
         "install_scripts": body.get("scripts"),
         "provenance": body.get("provenance"),
         "description": body.get("description"),
