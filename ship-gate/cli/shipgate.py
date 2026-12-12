@@ -11,7 +11,7 @@
   shipgate connect https://github.com/owner/name [--dry-run] [--trial] [--pair <handle>]
   shipgate setup --api-url <gate> [--path]   (saves the gate address in ~/.shipgate/config.json, never a key)
   shipgate guard on|off|status              (npm and npx ask the gate before an install)
-  shipgate registry on|off|status           (npm downloads every package through the gate)
+  shipgate registry on|off|status|token     (npm downloads every package through the gate)
   shipgate uninstall                        (removes ~/.shipgate and the PATH lines it added)
 
 Environment:
@@ -1466,12 +1466,15 @@ def cmd_registry(args) -> int:
         line_edit(path, block, False)
         say_line("ok", f"registry off: npm uses its own registry again ({path} is back as it was)")
         return OK
-    if problem:
-        say_line("FAIL", f"fail closed: {problem}")
-        return ERROR
     team, key = credentials()
     if not key:
         say_line("FAIL", "fail closed: set SHIPGATE_TEAM_ID and SHIPGATE_TEAM_KEY, or SHIPGATE_CI_HMAC_SECRET")
+        return ERROR
+    if args.action == "token":
+        print(registry_token(team, key, "ci"))  # for a CI secret: npm on a runner sends it as laptop "ci"
+        return OK
+    if problem:
+        say_line("FAIL", f"fail closed: {problem}")
         return ERROR
     laptop = laptop_label()
     if "." in team or not LAPTOP_RE.fullmatch(laptop):
@@ -1648,8 +1651,8 @@ def build_parser() -> argparse.ArgumentParser:
     guard.add_argument("--yes", action="store_true", help="do not ask before changing your PATH")
     guard.set_defaults(func=cmd_guard)
 
-    registry = sub.add_parser("registry", help="on, off or status: npm downloads every package through the gate")
-    registry.add_argument("action", choices=("on", "off", "status"))
+    registry = sub.add_parser("registry", help="on, off or status: npm downloads every package through the gate; token prints a CI runner token")
+    registry.add_argument("action", choices=("on", "off", "status", "token"))
     registry.add_argument("--yes", action="store_true", help="do not ask before changing ~/.npmrc")
     registry.set_defaults(func=cmd_registry)
 
