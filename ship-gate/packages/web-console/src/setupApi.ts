@@ -160,7 +160,7 @@ export const TEMPLATE_URL = "https://github.com/ak9381/chai-shop";
 /* The numbered steps under a trial. Built from the server's answer, never from the key. */
 export function trialSteps(r: TrialResult): string[] {
   return [
-    "Use the Chai Shop template: github.com/ak9381/chai-shop → Use this template.",
+    "Make your own copy of Chai Shop: open github.com/ak9381/chai-shop, press Fork, then turn on workflows in the Actions tab of your copy.",
     "In your copy, add the secret SHIPGATE_TEAM_KEY and the variables SHIPGATE_TEAM_ID and SHIPGATE_API_URL.",
     `In your copy, replace the line in .github/CODEOWNERS with: * @${r.principal}, and commit it to main.`,
     `Open the phone page on your phone or laptop and enter the code ${r.code} (10 minutes).`,
