@@ -1,3 +1,4 @@
+// Legacy: used only by legacy/ScriptedPrototype.tsx, not by the app. The app is the web-view shell in App.tsx.
 export function readEnv(name: string): string | undefined {
   const holder = globalThis as { process?: { env?: Record<string, string | undefined> } };
   return holder.process?.env?.[name];

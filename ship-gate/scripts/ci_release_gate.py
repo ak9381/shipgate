@@ -3,7 +3,8 @@
 
 1. Builds a tiny demo artefact for demo-payments from ship-gate/demo-release (package.json with
    esbuild pinned to 0.28.2, its package-lock.json, index.js, and the commit). Same bytes for the
-   same commit. Nothing is installed here: npm ci runs in a later job step, only after BOUND.
+   same commit. With --artefact (or --artefact-digest) it binds that file or digest instead.
+   Nothing is installed here: npm ci runs in a later job step, only after BOUND.
 2. Computes its sha256.
 3. Calls the deployed CI webhook, HMAC signed, to open a gate bound to that digest.
 4. Polls the gate. When a person's spoken go for this digest is on the gate, calls the ship

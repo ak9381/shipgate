@@ -1,4 +1,4 @@
-/* Installs and security: every install the gate checked, newest first, and one install in detail.
+/* Installs and security: the install gates in the console's gate list (the newest 20), newest first, and one in detail.
    Package names and finding text come from npm and OSV: untrusted, so they are only ever text nodes. */
 
 import { clock, type Gate } from "./derive";
