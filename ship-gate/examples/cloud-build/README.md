@@ -45,7 +45,10 @@ with main's packer and check the digest, build and push the image, deploy a new 
 10 percent, then follow the gate (widen, freeze, roll back) and report canary health each round.
 `cloud-run-canary.sh` holds the deploy and follow logic, moved from that workflow.
 
-Status: first real run on Cloud Build, 12 Dec 2026 (build d0106678, project ship-gate): checkout, runner image, plan and pack, gate open and the sandbox passed; the gate held the release, nobody answered, and the build failed closed after the 180 s wait with nothing deployed. The deploy, canary and follow steps have not run on Cloud Build yet.
+Status: real runs on Cloud Build, project ship-gate, 12 and 13 Dec 2026.
+- Build d0106678 (12 Dec): checkout, runner image, plan and pack, gate open and the sandbox passed; the gate held the release, nobody answered, and the build failed closed after the 180 s wait with nothing deployed.
+- Go and 409 run (13 Dec IST): the Gemini reviewer passed the spoken reason, the go was bound to build 5b84fb8d, the pipeline sent a different digest and got HTTP 409, and the gate was rejected. Nothing deployed.
+- Canary rehearsal (13 Dec IST): deploy, canary and follow ran. The new revision took 10 percent, a test fault gave 20 percent errors against 0 on stable, and the gate rolled the canary back to 0 percent. Build 47b50f44 found unsigned health reports, fixed in PR #13. The phone alert during a moving rollout was fixed on 13 Dec (PR #14).
 <!-- REAL RUN STATUS (chai-shop-release.yaml): the maintainer updates the line above after the first real run. -->
 
 ```bash
