@@ -826,7 +826,7 @@ def _laptop_viewer(request: Request) -> set[str] | None | bool:
 
 def _shown_gate(gate, viewer: set[str] | None | bool) -> dict:
     """public_gate plus the laptop label, only for the owner (non-trial gates) or the gate's own trial."""
-    engine.recover_lost_verdict(gate)  # every poll (phone, console, CI gate-wait) heals a verdict lost with its instance
+    engine.recover_lost_verdict(gate)  # each gate a poll shows (phone, console, CI gate-wait) heals a verdict lost with its instance
     body = engine.public_gate(gate)
     if (viewer is None and not _is_trial(gate)) or (isinstance(viewer, set) and gate.team in viewer):
         body["laptop"] = getattr(gate, "laptop", "") or ""
@@ -841,6 +841,7 @@ GATES_LIST_CHECKS = 60
 
 @app.get("/api/v1/gates")
 def list_gates(request: Request, status: str | None = None, limit: int | None = Query(None, ge=1, le=1000)) -> dict:
+    """Newest gates first, at most `limit` (default GATES_LIST_DEFAULT), each with its first GATES_LIST_CHECKS checks."""
     # A trial gate names a judge's repo: only that trial's phone or key lists it.
     mine = _trial_teams(request)
     viewer = _laptop_viewer(request)

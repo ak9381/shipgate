@@ -3897,7 +3897,7 @@ function newestUnseen(gates) {
   return best;
 }
 
-// The gate list is large and slow on a busy instance. One poll at a time and a pause after a failed one, so slow
+// The gate list can be slow on a busy instance. One poll at a time and a pause after a failed one, so slow
 // replies never stack into a burst that rate-limits this address, and with it the ship call (13 Dec 2026).
 let polling = false;
 let pollPauseUntil = 0;
