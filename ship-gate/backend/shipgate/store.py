@@ -390,18 +390,29 @@ class Store:
 
     def chain_report(self) -> dict:
         with self._lock:
-            report = verify_events(list(self.events))
-            if self.chain_forked:
-                report["ok"] = False
-                report["note"] = "This instance's chain forked from the saved one; it resyncs on the next append"
-                report["unverified_count"] = 0
-            elif self.chain_needs_look:
-                report["ok"] = False
-                report["note"] = "Chain needs a look"
-                report["unverified_count"] = len(_read_jsonl(unverified_path()))
-            else:
-                report["unverified_count"] = 0
+            # Verifying re-hashes every event, and each listed gate asks: verify once per chain change, hand out copies.
+            key = (id(self.events), len(self.events), self.events[-1].get("hash") if self.events else "", self.chain_forked, self.chain_needs_look)
+            cached = getattr(self, "_chain_cache", None)
+            if cached is not None and cached[0] == key:
+                return copy.deepcopy(cached[1])
+            report = self._chain_report_locked()
+            # Not cached while the chain needs a look: its count is read from a file that changes on its own.
+            self._chain_cache = None if self.chain_needs_look else (key, copy.deepcopy(report))
             return report
+
+    def _chain_report_locked(self) -> dict:
+        report = verify_events(list(self.events))
+        if self.chain_forked:
+            report["ok"] = False
+            report["note"] = "This instance's chain forked from the saved one; it resyncs on the next append"
+            report["unverified_count"] = 0
+        elif self.chain_needs_look:
+            report["ok"] = False
+            report["note"] = "Chain needs a look"
+            report["unverified_count"] = len(_read_jsonl(unverified_path()))
+        else:
+            report["unverified_count"] = 0
+        return report
 
     def events_for(self, gate_id: str) -> list[dict]:
         with self._lock:
