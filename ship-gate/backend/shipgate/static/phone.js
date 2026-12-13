@@ -2468,16 +2468,25 @@ async function refuse(reason, r = {}, status = 0) {
   speakThenListen(line, { listen: false });
 }
 
+// A 429 (rate limit) or 503 (audit unavailable) changed nothing on the server, so the same call is safe to send
+// again; a repeat ship after one that landed only re-checks the digest. Without this one 429 after a bound go left
+// an install gate awaiting forever (13 Dec 2026). Still fails closed once the tries run out.
+const TOOL_RETRY_MS = [1000, 2000, 4000, 8000, 15000];
+
 async function callTool(path) {
   let res;
   state.toolBusy = true;
-  try {
-    res = await api(`/api/v1/gates/${state.gateId}/tools/${path}`, {
-      method: "POST",
-      headers: { "X-Shipgate-Voice-Session": state.sessionId },
-    });
-  } catch {
-    res = { ok: false, status: 0, body: null };
+  for (let tryNo = 0; ; tryNo++) {
+    try {
+      res = await api(`/api/v1/gates/${state.gateId}/tools/${path}`, {
+        method: "POST",
+        headers: { "X-Shipgate-Voice-Session": state.sessionId },
+      });
+    } catch {
+      res = { ok: false, status: 0, body: null };
+    }
+    if (![0, 429, 503].includes(res.status) || tryNo >= TOOL_RETRY_MS.length) break;
+    await new Promise((resolve) => setTimeout(resolve, TOOL_RETRY_MS[tryNo]));
   }
   state.toolBusy = false;
   mark("t4_ship_or_hold_ns");
@@ -3886,7 +3895,17 @@ function newestUnseen(gates) {
   return best;
 }
 
+// The gate list is large and slow on a busy instance. One poll at a time and a pause after a failed one, so slow
+// replies never stack into a burst that rate-limits this address, and with it the ship call (13 Dec 2026).
+let polling = false;
+let pollPauseUntil = 0;
 async function poll() {
+  if (polling || performance.now() < pollPauseUntil) return;
+  polling = true;
+  try { await pollOnce(); } finally { polling = false; }
+}
+
+async function pollOnce() {
   try {
     if (PINNED_GATE) { await pollPinned(); return; }
     const r = await api("/api/v1/gates");
@@ -3925,6 +3944,7 @@ async function poll() {
       renderHeader();
     }
   } catch {
+    pollPauseUntil = performance.now() + 5000;
     if (!unreachable) {
       unreachable = true;
       toast("Gate unreachable. Nothing ships.", "red");
