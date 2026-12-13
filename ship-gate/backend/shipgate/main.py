@@ -13,7 +13,7 @@ import os
 import re
 import time
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -833,14 +833,26 @@ def _shown_gate(gate, viewer: set[str] | None | bool) -> dict:
     return body
 
 
+# Newest gates only: every gate carries its audit trail, so the full list grew to megabytes and filled the instance.
+GATES_LIST_DEFAULT = 60
+
+
 @app.get("/api/v1/gates")
-def list_gates(request: Request, status: str | None = None) -> dict:
+def list_gates(request: Request, status: str | None = None, limit: int | None = Query(None, ge=1, le=1000)) -> dict:
     # A trial gate names a judge's repo: only that trial's phone or key lists it.
     mine = _trial_teams(request)
     viewer = _laptop_viewer(request)
-    gates = [_shown_gate(gate, viewer) for gate in store.list_gates() if not _is_trial(gate) or gate.team in mine]
-    if status:
-        gates = [gate for gate in gates if gate["status"] == status]
+    cap = limit or GATES_LIST_DEFAULT
+    gates: list[dict] = []
+    for gate in store.list_gates():
+        if _is_trial(gate) and gate.team not in mine:
+            continue
+        shown = _shown_gate(gate, viewer)
+        if status and shown["status"] != status:
+            continue
+        gates.append(shown)
+        if len(gates) >= cap:
+            break
     return {"gates": gates, "chain": store.chain_report()}
 
 
