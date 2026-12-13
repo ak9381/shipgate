@@ -1,3 +1,4 @@
+// Legacy: used only by legacy/ScriptedPrototype.tsx and checks/deviceVoice.check.ts, not by the app. The app is the web-view shell in App.tsx.
 /** Device microphone path for an EAS dev build. No Google credential is read here. */
 
 const AUDIO_MODULE = "expo-audio";
