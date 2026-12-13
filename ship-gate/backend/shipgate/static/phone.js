@@ -70,6 +70,8 @@ const deviceHeaders = () => (deviceToken ? { "x-shipgate-device": deviceToken } 
 // Sockets carry the token as a subprotocol, never in the URL (URLs land in request logs).
 const openWs = (url) => (deviceToken ? new WebSocket(url, ["shipgate", `sgt.${deviceToken}`]) : new WebSocket(url));
 const POLL_MS = 1500;
+// The phone only rings for the newest gates; asking for a few keeps each poll light on the one instance.
+const GATE_LIST_LIMIT = 5;
 // A final screen stays this long before the next waiting gate takes over: long enough to read, short enough that a
 // new call is never missed (QA round 3: 5 s plus the poll left a new gate unseen for 10 to 15 s).
 const SETTLE_HOLD_MS = 2000;
@@ -3704,7 +3706,7 @@ function showOnHold() {
 async function switchToNewer() {
   if (PINNED_GATE) return false;
   try {
-    const r = await api("/api/v1/gates");
+    const r = await api(`/api/v1/gates?limit=${GATE_LIST_LIMIT}`);
     const gates = r.ok && r.body && Array.isArray(r.body.gates) ? r.body.gates : [];
     const next = pickGate(gates);
     if (next && next.id !== state.gateId && !personHeld(next)) { lockOn(next); return true; }
@@ -3908,7 +3910,7 @@ async function poll() {
 async function pollOnce() {
   try {
     if (PINNED_GATE) { await pollPinned(); return; }
-    const r = await api("/api/v1/gates");
+    const r = await api(`/api/v1/gates?limit=${GATE_LIST_LIMIT}`);
     if (!r.ok || !r.body) throw new Error("gates");
     if (unreachable) { unreachable = false; hideToast(); }
     const gates = Array.isArray(r.body.gates) ? r.body.gates : [];
