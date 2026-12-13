@@ -1,76 +1,157 @@
 # Ship Gate
 
-**A voice gate for risky releases, built on Gemini Live and Gemini on Vertex AI.**
+**A voice gate for installs and releases, built on Gemini Live and Gemini on Vertex AI.**
 
-Risky releases often ship on a click, with no reason given and no proof that the approved bytes are the bytes that ship. Ship Gate holds the release in CI, rings the approver's phone, and Gemini Live says why it is held and asks why you need it. A Gemini reviewer checks the spoken reason, and only then does "go" count, bound to that build's SHA-256.
+Installing a package or shipping a release usually takes one click, and nobody asks why. Ship Gate adds a phone call. A new npm package or a release is held, the approver's phone rings, and Gemini Live says why it is held and asks why you need it. A Gemini reviewer checks the spoken reason. Only then does a spoken "go" count, and it is bound to the SHA-256 of that exact build. A changed bit gets HTTP 409. Entry for Build with Google Gemini, problem statement 04 (Real-World Voice AI).
 
-**Live:** https://ship-gate-387831123481.us-central1.run.app · **Demo video (13 Dec 2026 update):** VIDEO_LINK_TBD · **First video (1:58):** https://youtu.be/DkFJewOEcpc · Build with Google Gemini, problem statement 04, Real-World Voice AI.
+- **Demo video (2 minutes):** VIDEO_LINK_TBD
+- **Live service:** https://ship-gate-387831123481.us-central1.run.app (health: [/api/v1/health](https://ship-gate-387831123481.us-central1.run.app/api/v1/health))
+- **First video (6 Dec, 1:58):** https://youtu.be/DkFJewOEcpc
 
 ## Contents
 
-- [Setup and run](#setup-and-run): install, open a gate with no key, rebuild the data, Gemini with your own key, the site, the API, the tests
-- [Links](#links): the live site, the demo, the phone page, the video, the public CI runs
-- [For judges](#for-judges): a 2-minute look, the [walk-through](#walkthrough), [live or recorded](#live-or-recorded), [connect your own repo](#connect-your-own-repo)
-- [Why it matters](#why-it-matters) · [How it works](#how-it-works) · [Use case](#use-case) · [How it uses Gemini](#how-it-uses-gemini) · [How Ship Gate uses Google Cloud](#how-ship-gate-uses-google-cloud)
-- [Where the data lives](#where-the-data-lives) · [Results](#results) · [Limits](#limits)
-- [Licence](#licence)
+1. [The story](#the-story)
+2. [System design](#system-design): diagram, Google products, invariants
+3. [Voice check](#voice-check)
+4. [Setup and run](#setup-and-run): local, your own Google Cloud, guard a laptop, add the gate to CI
+5. [Links](#links)
+6. [Platforms](#platforms)
+7. [Rate limits and safety](#rate-limits-and-safety)
+8. [What the judges asked for, and what we did](#what-the-judges-asked-for-and-what-we-did)
+9. [What works today, and what does not](#what-works-today-and-what-does-not)
+10. [Honesty notes, licence and credits](#honesty-notes-licence-and-credits)
 
 [![Watch the demo video](docs/images/hero.jpg)](https://youtu.be/DkFJewOEcpc)
 
+## The story
+
+Chai Shop is a small fictional test shop on Cloud Run. Today it adds card payments.
+
+- **The install is held.** A developer runs `npm install` for the new payment package. npm points at Ship Gate, so the new version is held and the approver's phone rings once for the whole install.
+- **The phone asks why.** Gemini Live says what the checks found and asks why the package is needed.
+- **The voice check catches a hesitant answer.** "I think it should be fine, maybe." The words might pass, but the gate measured the hedge words and the rising end, so it asks one more question: what exactly did you check?
+- **The reason and the go are bound to the build.** A clear reason passes the Gemini reviewer. The spoken "go" is bound to the package's digest, and only those exact bytes are served.
+- **The release runs on Cloud Build.** The new code runs in a sandbox with the network cut. The phone rings again. "Just ship it" is refused. A real reason and a go let the pipeline re-hash the bytes and deploy a 10 percent canary on Cloud Run.
+- **The canary goes bad, and a sentence rolls it back.** A test fault raises checkout errors on the new revision. Ship Gate sees the spike and calls back. "Roll it back" moves all traffic to the previous revision.
+
+## System design
+
+```mermaid
+flowchart LR
+    subgraph LAPTOP["Developer laptop"]
+        NPM["npm install"]
+    end
+    subgraph CB["Cloud Build pipeline"]
+        SBX["sandbox<br/>network cut"]
+        WAIT["gate-wait<br/>holds for a spoken go"]
+        RPK["repack-and-check<br/>re-hash, 409 on a change"]
+        CAN["deploy-canary<br/>10 percent"]
+        FOL["follow<br/>widen or roll back"]
+        SBX --> WAIT --> RPK --> CAN --> FOL
+    end
+    subgraph SG["Ship Gate on Cloud Run"]
+        PROXY["npm registry proxy"]
+        ENG["gate engine<br/>plain code decides"]
+        REL["Gemini Live relay<br/>7 tools, no ship tool"]
+        AUD["audit hash chain"]
+    end
+    subgraph G["Google Cloud"]
+        INV["Gemini on Vertex AI<br/>investigator, via Google ADK"]
+        REV["Gemini on Vertex AI<br/>reviewer"]
+        LIVE["Gemini Live API"]
+        FS[("Firestore<br/>gate state")]
+        LOG[("Cloud Logging<br/>shipgate-audit")]
+        RUN["Cloud Run<br/>Chai Shop revisions"]
+    end
+    PHONE["Android app or /phone page"]
+
+    NPM -->|"every download"| PROXY --> ENG
+    SBX -->|"signed report"| ENG
+    WAIT <-->|"signed webhook"| ENG
+    RPK -->|"digest"| ENG
+    FOL <-->|"signed health reports"| ENG
+    CAN --> RUN
+    FOL --> RUN
+    ENG --> INV
+    ENG -->|"spoken reason"| REV
+    ENG <--> REL
+    REL <-->|"audio and tool calls"| LIVE
+    PHONE <-->|"WebSocket audio"| REL
+    ENG <--> FS
+    ENG --> AUD --> LOG
+```
+
+The gate engine decides, in plain code. Gemini explains, asks and judges the reason; it has no tool that ships. The pipeline moves traffic; Ship Gate holds no Cloud Run permission on the app it guards.
+
+| Google product | What it does here | Where to check |
+| --- | --- | --- |
+| Gemini on Vertex AI (investigator) | Writes the hold reasons, each citing an evidence line such as `[E1:3]` | `shipgate/llm.py`; health `"llm": "gemini"` |
+| Google ADK | Runs the investigator's tool step in Gemini mode | `shipgate/tools.py`; health `agent_runtime.mode: "adk"` |
+| Gemini on Vertex AI (reviewer) | Judges the spoken reason: pass, or a follow-up question | `shipgate/reviewer.py`; health `"reviewer_label": "gemini-reviewer"` |
+| Gemini Live API | The voice call, through a server relay; the phone holds no key | `shipgate/live_relay.py`; health `"live_model"` |
+| Cloud Run | Hosts Ship Gate; in the Cloud Build release it also runs the 10 percent canary | the live URL; `ship-gate/examples/cloud-build/cloud-run-canary.sh` |
+| Cloud Build | The release pipeline: sandbox, gate-wait, repack-and-check, image, canary, follow | `ship-gate/examples/cloud-build/chai-shop-release.yaml` |
+| Firestore | Gates, sessions, audit events and the approvals ledger survive a restart | `shipgate/state_store.py`; health `"state_backend": "firestore"` |
+| Cloud Logging | A copy of every audit event, insertId = event hash | `shipgate/audit_sink.py`; log `shipgate-audit` |
+| Secret Manager | The CI signing key `shipgate-ci-hmac` for Cloud Build | `availableSecrets` in both Cloud Build files |
+| Artifact Registry | Holds the release image built from the approved bytes | step `image` in `chai-shop-release.yaml` |
+
+Paths are under `ship-gate/backend/`. The health values were read from the live service on 13 Dec 2026.
+
+**Invariants.** Each one has tests in `ship-gate/backend/tests`.
+
+- **Voice on every install and every release.** No auto-pass. Risk changes the words the phone speaks, never whether it asks. An install burst makes one call; only versions a person voiced are served again without a call.
+- **The reviewer must pass the reason first.** A go before a reviewer pass is refused. Two failed answers escalate to a second approver.
+- **The go is bound to the digest.** The ship step re-hashes the bytes. A different digest gets HTTP 409 and the gate is rejected.
+- **The model can only tighten.** `policy_floor.tighten_route` keeps the stricter of the rules and the model. A model cannot loosen a route, set a price or pick a time.
+- **Fail closed.** An unknown provider, a parse error, a timeout, an unreachable API or silence holds or blocks. Silence during a moving rollout rolls it back.
+
+## Voice check
+
+Code: [`ship-gate/backend/shipgate/voice_check.py`](ship-gate/backend/shipgate/voice_check.py).
+
+The phone measures how an answer was said and sends numbers only, never audio: speech span, pauses, median pitch, mean loudness, and the pitch slope over the last 600 ms (the inflection). The server adds pace (words a minute) and hedge words from the transcript ("I think", "maybe", "probably", "not sure" and others). It then labels the answer's certainty with a fixed rule, no model:
+
+| Label | Rule (first match wins) |
+| --- | --- |
+| Hedging | 2 or more hedge words |
+| Not measured | delivery data missing or invalid (never Confident by default) |
+| Unsure | 1 hedge word, and a rising end (above +3 semitones a second) or more than 1.5 s of pauses |
+| Rushed | over 210 words a minute in an answer under 6 s |
+| Confident | anything else |
+
+A tone (Calm, Confident, Hesitant, Tense, Rushed) is estimated from pitch, loudness and pace. It is shown on the card and never used for a decision.
+
+**Why the call asks a follow-up.** A reason can read well and still sound unsure. If the reviewer passed the reason but the answer was Unsure or Hedging, the gate turns that pass into one more question: "You sounded unsure. What exactly did you check?" The call speaks it with the measured facts ("you said 'maybe' twice, and your voice rose at the end"). Those words are fixed in code, never model text. At most two such questions in a gate.
+
+**It can only tighten.** `voice_check.tighten` can turn a pass into a question. It never turns a follow-up, a fail or an escalation into a pass. Voice is not identity: identity comes from the paired phone.
+
 ## Setup and run
 
-[![README setup check](https://github.com/ak9381/shipgate/actions/workflows/readme-check.yml/badge.svg?branch=main)](https://github.com/ak9381/shipgate/actions/workflows/readme-check.yml)
+**Tested on macOS, 13 Dec 2026,** in a fresh copy of this branch with the default fake model: steps 1, 2, 3, 5 and 6, the one-line installer and the registry proxy check. Each step says what was not tested and why. The workflow `.github/workflows/readme-check.yml` runs steps 1, 2, 3 and 6 on Linux, macOS and Windows on every push and pull request (see [Platforms](#platforms)).
 
-**Tested on macOS by hand on 12 Dec 2026, and on macOS, Windows and Linux by the GitHub Actions workflow `.github/workflows/readme-check.yml` (the badge shows its latest run). You need git, Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and Node 22. Steps 1, 2, 3, 5, 6 and 7 need no key.**
+You need git, Python 3.11 or newer, [uv](https://docs.astral.sh/uv/) and Node 22.
 
-**Real Gemini needs your own Google Cloud project (or a Gemini API key) and paid calls: see step 4.** On the public site, pairing a phone and the owner's device key are for the owner only, so judges cannot pair a phone there. The public site's demo release needs neither (see [For judges](#for-judges)).
+### a. Local in 5 minutes, no key
 
-Commands that differ are given twice, labelled **bash** (macOS, Linux) and **PowerShell** (Windows). Paths with `/` work in both.
+The model defaults to a stub: `SHIPGATE_LLM=fake`, labelled `fake-LLM`. The stub reviewer says "Not Gemini". Nothing calls Google.
 
-**Fastest way: the `shipgate` command on your laptop.** Any Ship Gate server hands out a one-line installer: the public site, or your own from step 2 at `http://127.0.0.1:8741`. It needs Python 3.10 or newer. It checks every file against the server's SHA-256 manifest, writes only to `~/.shipgate`, and asks before it adds itself to your PATH. `connect` uses your own `gh`, signed in.
-
-bash:
-```bash
-curl -fsSL https://ship-gate-387831123481.us-central1.run.app/install.sh | sh
-# then, in a new terminal, so the shipgate command is on your PATH:
-shipgate connect https://github.com/OWNER/REPO --dry-run     # prints every change, makes none
-```
-PowerShell:
-```powershell
-irm https://ship-gate-387831123481.us-central1.run.app/install.ps1 | iex
-# then, in a new terminal, so the shipgate command is on your PATH:
-shipgate connect https://github.com/OWNER/REPO --dry-run
-```
-Without `--dry-run` it opens a pull request with the workflow and, unless a rule already covers it, a CODEOWNERS line, and sets the Actions variable and secret (the key goes to `gh` on stdin, never on the command line). `shipgate guard on` makes npm and npx ask the gate first; `shipgate uninstall` removes it all. The CI check runs the installer on all three systems against a local server.
-
-**Point npm at the gate.** On a laptop, `shipgate registry on` writes two lines to `~/.npmrc` (the gate as npm's registry, and a token for this laptop), so every npm download goes through the gate; `shipgate registry off` puts the file back. A CI runner sets the same two settings in its workflow, and a company can push them through device management. A project `.npmrc` or `npm --registry` skips the gate. Details: [SETUP.md](SETUP.md#point-npm-at-the-gate).
-
-**1. Install.** Get uv first if you do not have it.
-
-bash:
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-```
-PowerShell:
-```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-Then, the same in bash and PowerShell:
+**1. Install.**
 ```bash
 git clone https://github.com/ak9381/shipgate
 cd shipgate/ship-gate/backend
-uv sync                                     # makes .venv and installs the backend
+uv sync
 cd ../packages/web-console
-npm ci                                      # "found 0 vulnerabilities", about 2 s on this Mac
+npm ci
 cd ../../backend
 ```
 
-**2. Open one gate end to end, with no key.** The model defaults to a stub (`SHIPGATE_LLM=fake`, labelled `fake-LLM`, never Gemini). Start the server in one terminal (same in both shells):
+**2. Open one gate end to end, with no key.** Start the server in one terminal:
 ```bash
 uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741
 # log line: SHIPGATE_LLM=fake provider=fake-LLM live_gemini=false. This is not live Gemini.
 ```
-In a second terminal, open the fictional `demo-payments` release, try "go" too early, give a vague reason, a real one, then "go", then ship. This is the same path the phone takes.
+In a second terminal, open the fictional `demo-payments` release, say "go" too early, give a vague reason, a real one, then "go", then ship. This is the same path the phone takes.
 
 bash:
 ```bash
@@ -99,7 +180,7 @@ Say "I need tzdata-lite for the timezone fix in demo-payments. It is a new packa
 Say "go"
 Invoke-RestMethod -Method Post "$B/api/v1/gates/$G/tools/ship" -Headers @{"X-Shipgate-Voice-Session" = $V; "X-Shipgate-Artefact-Sha256" = $H} | ConvertTo-Json -Compress
 ```
-Output from the bash block on this Mac, 12 Dec 2026 (PowerShell prints the same values):
+Output of the bash block on macOS, 13 Dec 2026. The PowerShell block was not run on this Mac; CI runs it on Windows.
 ```text
 fake fake-LLM fake-reviewer. Not Gemini.
 go False reviewer has not passed awaiting
@@ -108,33 +189,21 @@ reason True None held
 go True None held
 {"accepted":true,"status_code":200,"status":"rolling_out","rollout":{"percent":10,"paused":false,"error_rate":null,"baseline_error_rate":null},"artefact_sha256":"e3dac0fe1f10c8592b3f267de66bffe4398632659a0a90e8086493984dcf8723"}
 ```
-Open a new gate the same way and ship it with a different digest (bash: `-H "X-Shipgate-Artefact-Sha256: $(printf '0%.0s' {1..64})"`; PowerShell: `"X-Shipgate-Artefact-Sha256" = ("0" * 64)`). It returns HTTP 409, `"The artefact the pipeline is about to deploy is not the approved build."`, and the gate is `rejected`. PowerShell shows the 409 as an error. A "go" sent without the digest is also refused and rejects the gate.
+Ship a new gate with a different digest and it returns HTTP 409, `"The artefact the pipeline is about to deploy is not the approved build."`, and the gate is `rejected`.
 
-![The local console with the stub model: demo-payments HELD at step 4 of 6, the call ringing, "Phone with you?" on the right, and the footer saying model and reviewer are fake, not Gemini](docs/images/local-held.jpg)
-
-*The local console after `ship demo-payments` (12 Dec 2026, stub model). The footer says what is fake.*
-
-**3. Rebuild the data from what is in the repo.** The fixtures in `ship-gate/fixtures/` are committed. These replay them, the package eval and the recorded evidence. Same in both shells, from `ship-gate/backend`, with the server from step 2 still up. The eval and the snapshot check need no network. The replays go through the server, which asks OSV.dev about the lodahs@9.9.9 lookalike. OSV lists it as malicious (MAL-2025-25502), so that gate is blocked and takes no voice decision. With no network the lookup fails closed and blocks it too:
+**3. Rebuild the data from the repo.** From `ship-gate/backend`, with the server still up. The replays ask OSV.dev about the `lodahs` lookalike; with no network that lookup fails closed and blocks it.
 ```bash
-uv run python ../scripts/seed_replays.py           # 0.99 s on this Mac
-# - poisoned npm: decision block status blocked chain True block recorded True
-# - fleet canary: decision hold status held chain True voice.decision True
-# - mismatched transaction: decision hold status held chain True voice.decision True
-# - jdk image: decision hold status held chain True voice.decision True
-# replays: 7
-uv run python ../eval/run_eval.py --no-write       # 0.41 s, replays 51 recorded npm cases
-# Corpus: 51 npm cases. Passed: 51 of 51.
-# Threat cases (vulnerable, malicious, lookalike): 37 of 37 detected as expected.
+uv run python ../scripts/seed_replays.py
+uv run python ../eval/run_eval.py --no-write
 uv run python ../scripts/verify_snapshot.py ../evidence/snapshot-2026-12-06.json
-# {"count": 499, "index": null, "ok": true}         the recorded audit chain, 499 events
 ```
-`--no-write` keeps the results folder as it is. Without it the eval writes `ship-gate/eval/results/<date>-offline.json`.
+On 13 Dec 2026: the poisoned npm replay was blocked and the others held; the eval printed `Passed: 51 of 51` and 37 of 37 threat cases; the snapshot chain printed `{"count": 499, "index": null, "ok": true}`.
 
-**4. Real Gemini with your own key** (paid calls on your account). Not run in this check: no paid call was made for this README. Stop the step 2 server, set the variables, then start it again.
+**4. Real Gemini with your own project** (paid calls on your account). **Not tested here:** this README run made no paid call. Stop the step 2 server, set the variables, start it again.
 
 bash:
 ```bash
-gcloud auth application-default login                  # Vertex AI uses your gcloud sign-in
+gcloud auth application-default login
 export SHIPGATE_LLM=gemini SHIPGATE_ALLOW_PAID_CALLS=1 SHIPGATE_REVIEWER=gemini SHIPGATE_LIVE=gemini
 export SHIPGATE_GCP_PROJECT=your-project-id SHIPGATE_GCP_REGION=us-central1
 uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741
@@ -146,338 +215,177 @@ $env:SHIPGATE_LLM = "gemini"; $env:SHIPGATE_ALLOW_PAID_CALLS = "1"; $env:SHIPGAT
 $env:SHIPGATE_GCP_PROJECT = "your-project-id"; $env:SHIPGATE_GCP_REGION = "us-central1"
 uv run uvicorn shipgate.main:app --host 127.0.0.1 --port 8741
 ```
-Then rerun the step 2 block first (the command line), then open the app (step 5). What to expect, from the code, not from a run here: `/api/v1/health` shows `"llm": "gemini"` and `"reviewer_label": "gemini-reviewer"`; the hold reasons come from `gemini-3.8-flash` with evidence citations; a reason is judged by the Gemini reviewer, so the exact sentence in step 2 may get a follow-up question instead of a pass. With `SHIPGATE_LLM=gemini` and no `SHIPGATE_ALLOW_PAID_CALLS=1`, the gate fails closed and says `gemini-disabled`. Without a project, `GEMINI_API_KEY` is used for the investigator and Live; the Gemini reviewer needs a project and region. Every variable, the daily caps and the Cloud Run deploy: [SETUP.md](SETUP.md).
+With `SHIPGATE_LLM=gemini` and no `SHIPGATE_ALLOW_PAID_CALLS=1`, the gate fails closed and says `gemini-disabled`. Keep the project id in your shell; the app reads no `.env` file.
 
-**Where a key goes.** Three parts call a model: the investigator (writes the hold reasons) and the reviewer (judges your reason), both `gemini-3.8-flash`, and the voice call, `gemini-3.8-live` through the server relay. Nothing else needs a key, and the phone never holds one. Keep the project id and any key in your shell. The app does not read a `.env` file; if you keep one, `.gitignore` already covers `.env` and `.env.*`, so it is never committed.
-
-**5. Open the site locally.** With the backend from step 2 or 4 running, start the console in another terminal (same in both shells):
+**5. The console and the phone page.** With the server running, in another terminal:
 ```bash
 cd ../packages/web-console
-npm run dev                  # Local: http://127.0.0.1:8742/
+npm run dev
 ```
-Open `http://127.0.0.1:8742` for the console (it proxies `/api` to 8741) and `http://127.0.0.1:8741/phone` for the phone page. Both answered 200 on this Mac on 12 Dec 2026. Type `ship demo-payments` on the canvas, or open a gate from step 2 at `http://127.0.0.1:8742/?gate=<gate id>`.
+Open `http://127.0.0.1:8742` for the console (Vite proxies `/api` to 8741) and `http://127.0.0.1:8741/phone` for the phone page. Type `ship demo-payments` on the canvas. Both answered HTTP 200 on 13 Dec 2026.
 
-![The local Setup page: Connect your repo, See the chai-shop demo, the three steps not checked, and the label "fake model, not Gemini"](docs/images/local-setup.jpg)
-
-![The local phone page for demo-payments: HELD, "Needs your voice", tzdata-lite 1.0.0, build e3dac0fe, Hear why](docs/images/local-phone.jpg)
-
-*Local Setup page and local phone page, 12 Dec 2026, stub model.*
-
-**6. The API.** FastAPI, 60 paths; the interactive docs are at `http://127.0.0.1:8741/docs`. The routes a judge needs:
-
-| Route | What it does |
-| --- | --- |
-| `GET /api/v1/health` | The model, the labels (`fake-LLM` or `gemini`), the caps and the flags |
-| `GET /api/v1/setup/status?principal=<handle>&repo=<owner/name>` | The three setup checks: phone, repo, CI. Never green on an unknown |
-| `POST /api/v1/talk` | Opens a release gate from a line such as `ship demo-payments` |
-| `GET /api/v1/gates`, `GET /api/v1/gates/{id}` | The gates and their findings |
-| `POST /api/v1/voice/{session}/utterance` | One spoken or typed answer |
-| `POST /api/v1/gates/{id}/tools/ship` | Ship after a bound go; a different digest gets 409 |
-| `GET /api/v1/gates/{id}/audit-verify` | Re-walks the hash chain, read only |
-| `POST /api/v1/ci/webhook` | The signed CI call that opens a gate from a pipeline |
-| `GET /api/v1/latency/decisions`, `/api/v1/cost`, `/api/v1/economics`, `/api/v1/evidence/snapshot` | The judges' numbers, each with its n |
-
-There is no MCP server. Pipelines call the API through the GitHub Action or the `shipgate` CLI (`ship-gate/cli/shipgate.py`: release, install, status, warm, ping, connect, setup, guard, uninstall).
-
-**7. Rerun the tests.**
+**6. Tests.** From `ship-gate/backend`, then the console:
 ```bash
-uv run pytest -q -p no:warnings          # from ship-gate/backend: 1065 passed, 1 skipped on this Mac, 12 Dec 2026
+uv run pytest
 cd ../packages/web-console
-npm test                                 # tests 5, pass 5
+npm test
 npm run build
 ```
-`tests/test_docs.py` checks this README: section order, the commands, both shells, the length and no secrets.
+On 13 Dec 2026: 1532 passed, 3 skipped; console tests 35 of 35; the build passed.
+
+The API is FastAPI; interactive docs are at `http://127.0.0.1:8741/docs`. There is no MCP server. Pipelines call the API through the GitHub Action, the `shipgate` CLI (`ship-gate/cli/shipgate.py`) or the Cloud Build steps.
+
+### b. Deploy to your own Google Cloud
+
+**Not tested here:** this README run deployed nothing. These are the steps behind the live service; every flag and role is in [SETUP.md](SETUP.md#5-google-cloud).
+
+1. Enable Cloud Run, Vertex AI, Firestore (Native mode), Cloud Logging, Secret Manager, Cloud Build and Artifact Registry in your project.
+2. Deploy from the repo root (the Dockerfile is in `ship-gate/`). Keep one instance; gate state lives in one process:
+   ```bash
+   gcloud run deploy ship-gate --region=us-central1 --source=ship-gate --allow-unauthenticated --max-instances=1 --set-env-vars=SHIPGATE_LLM=fake
+   ```
+3. Turn on Gemini, Live, Firestore state and the Cloud Logging copy. The service account needs `roles/aiplatform.user`, `roles/datastore.user` and `roles/logging.logWriter`:
+   ```bash
+   gcloud run services update ship-gate --region=us-central1 --max-instances=1 \
+     --update-env-vars=SHIPGATE_LLM=gemini,SHIPGATE_ALLOW_PAID_CALLS=1,SHIPGATE_REVIEWER=gemini,SHIPGATE_LIVE=gemini,SHIPGATE_GCP_PROJECT=your-project-id,SHIPGATE_GCP_REGION=us-central1,SHIPGATE_STATE=firestore,SHIPGATE_AUDIT_SINK=cloud-logging
+   ```
+4. Put the CI signing key in Secret Manager and give it to the service, never on a command line or in a file: `--update-secrets=SHIPGATE_CI_HMAC_SECRET=<secret-name>:latest`. Phone pairing needs `SHIPGATE_DEVICE_AUTH=1` and a `SHIPGATE_DEVICE_KEY` of at least 32 bytes, also from Secret Manager.
+5. Check: `curl -s <your-service-url>/api/v1/health` shows `"llm": "gemini"`, `"state_backend": "firestore"` and `agent_runtime.mode`.
+
+### c. Guard a laptop
+
+The `shipgate` CLI has two switches. The installer writes only to `~/.shipgate`, checks every file against the server's SHA-256 manifest, and asks before it touches your PATH.
+
+bash (macOS, Linux):
+```bash
+curl -fsSL https://<your-gate>/install.sh | sh
+shipgate registry on        # npm downloads every package through the gate (edits ~/.npmrc, asks first)
+shipgate guard on           # npm and npx ask the gate before an install (edits your shell profile, asks first)
+```
+PowerShell (Windows):
+```powershell
+irm https://<your-gate>/install.ps1 | iex
+shipgate registry on
+shipgate guard on
+```
+`shipgate registry off` puts `~/.npmrc` back byte for byte; `shipgate uninstall` removes it all. `registry on` needs `SHIPGATE_TEAM_ID` and `SHIPGATE_TEAM_KEY` from your server's `SHIPGATE_TEAM_KEYS`; the token it writes is a signature for this laptop's name, never the team key. A project `.npmrc`, `npm --registry` or `npm_config_registry` skips the gate. Details: [SETUP.md](SETUP.md#point-npm-at-the-gate).
+
+**Pair a phone.** The server's owner does this, with their own secrets. With pairing on, the owner clicks **Pair a phone** in the console and gets a one-use code (10 minutes) and a QR code. The approver opens `/phone` and types the code. Only a paired phone can answer a CI release, and only a CODEOWNERS approver can say go. Step by step: [ship-gate/docs/CONNECT.md](ship-gate/docs/CONNECT.md).
+
+**Tested on macOS, 13 Dec 2026, with a temporary home folder:** the installer from a local server, `shipgate --help` and `guard status`; and `ship-gate/scripts/registry_e2e.py`, which runs real npm through a local gate with a fake upstream. All 7 checks passed: a new install held, a voiced allow served, a malicious and a tampered package never installed, `registry off` restored `.npmrc`. **Not re-tested today on a real home folder:** `guard on` and `registry on` change the user's own npm and shell setup, which this run must not touch. **Pairing: not tested here,** it needs the owner's device key.
+
+### d. Add the gate to CI
+
+**Cloud Build.** [ship-gate/examples/cloud-build/README.md](ship-gate/examples/cloud-build/README.md) has the one-time setup (secret `shipgate-ci-hmac`, roles) and two files: `cloudbuild.yaml` (build, gate, deploy) and `chai-shop-release.yaml` (the full release with sandbox and canary):
+```bash
+gcloud builds submit --config ship-gate/examples/cloud-build/cloudbuild.yaml \
+  --substitutions=_SHIPGATE_API_URL=https://<your-gate>,_SERVICE=demo-payments
+```
+**GitHub Actions.** With `gh` signed in, `shipgate connect https://github.com/OWNER/REPO --dry-run` prints every change. Without `--dry-run` it opens a pull request with the workflow and sets the Actions variable `SHIPGATE_API_URL` and secret `SHIPGATE_CI_HMAC_SECRET`. Or add the step by hand:
+```yaml
+- uses: ak9381/shipgate/ship-gate/gate-action@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853
+  with:
+    api-url: ${{ vars.SHIPGATE_API_URL }}
+    hmac-secret: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
+    service: my-service
+    artefact: dist/my-service.tgz
+```
+**Not tested here:** both need a running gate, a secret and a phone. The real runs are in [What works today](#what-works-today-and-what-does-not). GitLab CI, Jenkins and CircleCI: [docs/CONNECT.md](docs/CONNECT.md).
 
 ## Links
 
 | Link | What it is |
 | --- | --- |
-| **[ship-gate-387831123481.us-central1.run.app](https://ship-gate-387831123481.us-central1.run.app)** | The live service on Cloud Run. Opens the Setup page |
-| **[/#/demo](https://ship-gate-387831123481.us-central1.run.app/#/demo)** | The chai-shop demo: the three setup steps done on a real repo, and a release you can answer |
-| **[/phone](https://ship-gate-387831123481.us-central1.run.app/phone)** | The phone page. Pairing needs a code from the owner |
-| **[Video (1:58)](https://youtu.be/DkFJewOEcpc)** | The demo film. The presenter is an AI avatar of Akash with an AI voice, labelled on screen; the phone and console are real recordings |
-| **[Chai Shop Actions](https://github.com/ak9381/chai-shop/actions)** | Every public pipeline run that went through Ship Gate |
-| **[docs/CONNECT.md](docs/CONNECT.md)**, **[ship-gate/docs/CONNECT.md](ship-gate/docs/CONNECT.md)** | Plug the gate into your pipeline: full reference, and step by step |
-| **[SETUP.md](SETUP.md)** | Every variable, the deploy, the Gemini switches |
-| **[ship-gate/docs/unit-economics.md](ship-gate/docs/unit-economics.md)** | The cost arithmetic |
+| [Live service](https://ship-gate-387831123481.us-central1.run.app) | Opens the Setup page; [/#/demo](https://ship-gate-387831123481.us-central1.run.app/#/demo) is the Chai Shop demo |
+| [/phone](https://ship-gate-387831123481.us-central1.run.app/phone) | The phone page. Pairing needs a code from the owner |
+| [Chai Shop Actions](https://github.com/ak9381/chai-shop/actions) | Public pipeline runs that went through Ship Gate |
+| [SETUP.md](SETUP.md) | Every variable, the deploy, the Gemini switches |
+| [docs/CONNECT.md](docs/CONNECT.md) | Plug the gate into your pipeline |
+| [ship-gate/docs/unit-economics.md](ship-gate/docs/unit-economics.md) | The cost arithmetic |
 
-## For judges
+**Try it with no install.** Open the live service, click **See the chai-shop demo**, then **Try a release now (no phone needed)**. Choose **No, answer on this laptop** and allow the microphone. Gemini Live says why the release is held. Say `just ship it` (refused), a real reason, then `go`. The demo release moves no real traffic and is audited as `voice.unpaired_demo`.
 
-**About 2 minutes, nothing to install, no key.**
+## Platforms
 
-1. Open https://ship-gate-387831123481.us-central1.run.app. The **Setup** page shows the three steps to connect a repo.
-   ![The live Setup page: Connect your repo, the handle and repo fields, Test all three, and the three steps](docs/images/setup-landing.jpg)
-2. Click **See the chai-shop demo**, then **Test all three**. Repo and CI go green from real data. The phone stays waiting unless the owner's paired phone is online, and the page says so.
-   ![The chai-shop demo page after Test all three: repo and CI connected from real data, the phone waiting](docs/images/setup-demo.jpg)
-3. Click **Try a release now (no phone needed)**. The canvas opens on a held release and asks **Phone with you?**
-   ![The live canvas: the whole gate on one page, from Change through Checks, Sandbox, Call, Reason and Go](docs/images/console.jpg)
-4. Choose **No, answer on this laptop** and allow the microphone. Gemini Live says why it is held and asks why you need it. Say or type `just ship it` (refused), then a real reason, then `go`. It shows RELEASED.
-   ![Chai Shop run #51: the phone shows HELD and Gemini Live asks why](docs/images/demo-held-call.jpg)
-5. Click **See the proof**. The Judges' evidence page gives latency, audit and cost, each with its n.
-   ![The live Judges' evidence page: Live CI/CD run with measured voice latency, median 1763 ms, p95 7630 ms, n=18, with the Chai Shop run links](docs/images/live-proof.jpg)
+| Part | Linux | macOS | Windows | What proves it |
+| --- | --- | --- | --- | --- |
+| Backend and console | yes | yes | yes | `readme-check.yml` on `ubuntu-latest`, `macos-latest` and `windows-latest`: install, backend tests, console tests and build, step 2 (the bash block, or the PowerShell block on Windows) against a real local server, and step 3. Its last run on `main` passed on 13 Dec 2026 |
+| Laptop guard and registry | bash or zsh | bash or zsh | PowerShell 7 and Windows PowerShell 5.1 | The same workflow runs the installer and `guard status` on all three, `guard on` and `guard off` in PowerShell on Windows, and `registry_e2e.py` (real npm through the gate) on all three. `guard on` on Linux and macOS is not run in CI. Other shells, such as fish: not supported |
+| Phone | Android app (Expo test build, debug-signed) | | | `ship-gate/packages/mobile-expo`; not built or installed in this README run. iOS: not built. The app shows the `/phone` web page; the recorded runs used it in Chrome on Android |
+| CI step | Cloud Build and GitHub Actions, Linux runners | | | Real runs on Linux only. macOS and Windows runners: not tested. The GitHub Action steps are bash |
 
-The label at the top left reads **gemini · not Live** until a call starts, then **Gemini Live**. Live calls have caps: 3 minutes a call, 3 calls per 10 minutes, 30 minutes a day; when a cap is hit the gate holds. The step 4 picture is a frame from the video, on a paired Android phone; on a laptop the same panel opens beside the canvas.
+## Rate limits and safety
 
-<a id="walkthrough"></a>
+Every default below is from the code: `ship-gate/backend/shipgate/limits.py`, `llm.py` and `live_relay.py`. The live service sets some of them higher; its `/api/v1/health` shows the values it uses.
 
-<details>
-<summary><b>Walk-through by screen, with a screenshot for each</b></summary>
-
-#### The Setup page
-
-A plain visit opens **Connect your repo**: the approver's GitHub handle, the repo, and three steps (Approver's phone, Your repo, CI/CD pipeline). Each **Test connection** runs on the server and turns green only on real evidence. **Go to the live canvas** unlocks at 3 of 3; **Skip to canvas** is always there.
-
-<table>
-<tr>
-<td width="72%"><img src="docs/images/setup-landing.jpg" alt="The Setup page: Connect your repo, the handle and repo fields, Test all three, the three steps and 0 of 3 connected"></td>
-<td width="28%"><img src="docs/images/setup-mobile.jpg" alt="The Setup page at phone width"></td>
-</tr>
-<tr><td colspan="2"><sub>The live service, 6 Dec 2026, on a laptop and at phone width.</sub></td></tr>
-</table>
-
-#### The chai-shop demo
-
-The same three steps, already done on Chai Shop (`ak9381/chai-shop`), a small fictional shop on Cloud Run whose release workflow has one Ship Gate step. **Test all three** reads the real repo and its signed CI calls.
-
-![The chai-shop demo page: Try a release now, the three steps, and Your repo connected from real data](docs/images/setup-demo.jpg)
-
-#### The canvas
-
-The whole gate on one page: Change, Checks, Sandbox, Call, Reason, Go, then the outcome. `ship demo-payments` reads live npm and OSV.dev data. The Audit chain and Cloud Logging cards list the entries written for your release.
-
-![The Ship Gate canvas from Change through Checks, Sandbox, Call, Reason and Go](docs/images/console.jpg)
-
-#### The call and the alert
-
-On a held release, Gemini Live says why and asks why you need it. After a go, the pipeline deploys a 10 percent canary; if errors rise, Ship Gate calls back and "roll it back" or silence moves traffic back.
-
-| The call | The alert |
-| --- | --- |
-| [![Run #51: the phone shows HELD and Gemini Live says the package comes from a file in the repo, not from npm](docs/images/demo-held-call.jpg)](docs/images/demo-held-call.jpg) | [![Run #52: the phone shows ALERT, the new build's error rate is twenty percent against zero on the baseline](docs/images/demo-rollback-alert.jpg)](docs/images/demo-rollback-alert.jpg) |
-| Chai Shop run #51, phone page on Android and the console. | Chai Shop run #52, a test fault on a branch. |
-
-<sub>Frames from the demo video. The figure on the left is an AI avatar of Akash, labelled on screen.</sub>
-
-#### The proof
-
-The Judges' evidence page holds the three asks with their numbers. The same audit entries are in Cloud Logging, log `shipgate-audit`, each insertId the event hash.
-
-![Logs Explorer: the shipgate-audit log, one entry per gate event, each with its hash and the hash before it](docs/images/cloud-logging-audit.jpg)
-
-#### The public runs
-
-Every Chai Shop run is public. A run has three jobs: release (the gate), deploy (re-hash, 10 percent canary) and follow (traffic follows what the approver says).
-
-![Chai Shop run #51: release, deploy and follow all passed](docs/images/connect-5-pipeline-graph.jpg)
-
-![Chai Shop's Actions page: runs of Release, with Ship Gate, passed and failed](docs/images/actions-runs.jpg)
-
-</details>
-
-### Live or recorded
-
-**Live now:** the Gemini Live call, the Gemini investigator and reviewer on Vertex AI, the live npm and OSV.dev lookups for `ship demo-payments` and `install <name>@<version>`, the refusal of an early go, the bound go and the re-hash, and the audit chain with its Cloud Logging copy. The demo release moves no real traffic and is audited as `voice.unpaired_demo`.
-
-**Recorded:** the latency and cost numbers in `ship-gate/evidence/snapshot-2026-12-06.json` (Chai Shop runs of 5 and 6 Dec 2026, labelled "Recorded snapshot" in the console); the package eval recordings of 2 Dec 2026. **Fixtures:** the other console lines (`install lodahs`, `push config bot-features`, `push content sensor-rules`, `ship web-checkout`) replay fictional data and are labelled. Chai Shop is fictional, `chai-pay-sdk` 1.4.1 is our own never-published test package, and the canary fault is a test branch. Some rehearsal runs on 4 Dec 2026 used a laptop's synthetic voice as the approver.
-
-### Connect your own repo
-
-Tested on Chai Shop, public runs of 4 to 6 Dec 2026. You need your own Ship Gate service (the public one keeps its pairing key with the owner), its signing key `SHIPGATE_CI_HMAC_SECRET` (the same value on the server and in your CI), and an approver with the phone page open. Step by step: [ship-gate/docs/CONNECT.md](ship-gate/docs/CONNECT.md).
-
-1. **Pair the approver's phone.** With `SHIPGATE_DEVICE_AUTH=1` and `SHIPGATE_DEVICE_KEY` on the service, the owner clicks **Pair a phone** and gets a one-use code (10 minutes) and a QR code. The approver types the code into **Pair this phone** on `/phone`. Only a paired phone can answer a CI release, and only a CODEOWNERS approver can say go. The paired handle must match a CODEOWNERS entry of the repo being released, or the gate refuses that person's go.
-   <table><tr>
-   <td width="62%"><img src="docs/images/setup-pair-panel.jpg" alt="The Pair a phone panel: a one-use code for a test handle and a QR code for the phone page"></td>
-   <td width="38%"><img src="docs/images/setup-phone-paired.jpg" alt="The phone page after pairing: Paired as the test handle"></td>
-   </tr></table>
-2. **Connect the repo.** With `gh` signed in: `shipgate connect https://github.com/owner/name` after the installer above, or `python ship-gate/scripts/shipgate_connect.py --repo owner/name` from a clone (add `--dry-run` to check first). It opens a pull request that adds the workflow and sets the Actions variable `SHIPGATE_API_URL` and secret `SHIPGATE_CI_HMAC_SECRET`. Or add the step by hand:
-   ```yaml
-   - uses: ak9381/shipgate/ship-gate/gate-action@c4d22e2cbf2b5e459d5ce32d7c233e43d1b52853
-     with:
-       api-url: ${{ vars.SHIPGATE_API_URL }}
-       hmac-secret: ${{ secrets.SHIPGATE_CI_HMAC_SECRET }}
-       service: my-service
-       artefact: dist/my-service.tgz
-   ```
-   ![The Ship Gate step in Chai Shop's release.yml](docs/images/connect-1-workflow-step.jpg)
-   ![GitHub Actions secrets and variables: SHIPGATE_API_URL and SHIPGATE_CI_HMAC_SECRET, names only](docs/images/connect-2-secrets-and-variables.jpg)
-3. **Connect CI/CD.** Run the workflow once, or send one signed ping: `python ship-gate/cli/shipgate.py ping --repo owner/name`. The CI check is green after one signed call. GitLab CI, Jenkins, CircleCI and Cloud Build: [docs/CONNECT.md](docs/CONNECT.md). Cloud Build example and its real runs: `ship-gate/examples/cloud-build` (see [How Ship Gate uses Google Cloud](#how-ship-gate-uses-google-cloud)).
-   ![Run workflow on Chai Shop's Release, with Ship Gate](docs/images/connect-4-run-workflow.jpg)
-
-## Why it matters
-
-A release that goes out while one server still runs old code can cost a firm fast. In Knight Capital's 2012 case, the SEC order says the firm "lost more than $460 million" after about forty-five minutes of orders from a partial deploy ([SEC order 34-70694](https://www.sec.gov/litigation/admin/2013/34-70694.pdf), read 12 Dec 2026). Other classes Ship Gate is built for: package hijacks and known flaws ([CISA on the Sep 2025 npm compromise](https://www.cisa.gov/news-events/alerts/2025/09/23/widespread-supply-chain-compromise-impacting-npm-ecosystem), [CISA on Log4j](https://www.cisa.gov/news-events/news/apache-log4j-vulnerability-guidance)), a config file that grew past its limit ([post mortem](https://blog.cloudflare.com/18-november-2025-outage/)), and a content update that reached every machine at once ([root cause analysis](https://www.crowdstrike.com/wp-content/uploads/2024/08/Channel-File-291-Incident-Root-Cause-Analysis-08.06.2024.pdf)). None of this claims a past incident would have gone differently.
-
-The approver is often away from the desk, so approval becomes a tap with no reason and no proof that the approved bytes ship. Ship Gate asks why, by voice, and binds the answer to the build.
-
-## How it works
-
-```mermaid
-sequenceDiagram
-    autonumber
-    actor You as Approver (paired phone)
-    participant CI as GitHub Actions
-    participant SG as Ship Gate (Cloud Run)
-    participant GL as Gemini Live
-    participant GR as Gemini reviewer
-    participant CR as Cloud Run canary
-
-    You->>CI: Run workflow
-    CI->>SG: Signed webhook: artefact, SHA-256, CODEOWNERS
-    SG->>SG: Checks: npm registry, OSV.dev, change type
-    CI->>SG: Signed sandbox report (new package run with the network cut)
-    SG-->>You: Held. The phone rings
-    GL->>You: Why it is held, and why do you need it?
-    You->>GL: Your spoken reason
-    SG->>GR: Reason plus findings
-    GR-->>SG: Accepted, or a follow-up question
-    You->>GL: Go
-    SG->>SG: Go bound to the artefact's SHA-256
-    CI->>SG: Re-hash of the bytes about to deploy
-    alt digest differs
-        SG-->>CI: HTTP 409. Gate rejected. Nothing ships
-    else same bytes
-        SG-->>CI: Bound. Deploy job may run
-        CI->>CR: New revision, 10 percent
-        You->>GL: Widen (50, 90, 100)
-        loop about every 10 s
-            CI->>SG: Signed health report
-        end
-        SG-->>You: Error spike. Ship Gate calls the phone
-        GL->>You: The error rates. Roll back, or silence rolls back
-        CI->>CR: All traffic on the previous revision
-    end
-```
-
-```mermaid
-flowchart LR
-    subgraph CI["Your pipeline (GitHub Actions)"]
-        STEP["Ship Gate step<br/>signed webhook, waits"]
-        SBX["Sandbox on the runner<br/>network cut"]
-        DEP["deploy and follow jobs<br/>re-hash, canary, health probe"]
-    end
-    subgraph SG["Ship Gate (FastAPI on Cloud Run)"]
-        CHK["Checks<br/>npm registry, OSV.dev, change type"]
-        ENG["Gate engine<br/>state machine, go bound to SHA-256"]
-        REL["Gemini Live relay<br/>7 tools, no ship tool"]
-        AUD["Audit chain<br/>hash-chained events"]
-    end
-    subgraph G["Google Cloud"]
-        LIVE["Gemini Live API<br/>gemini-3.8-live, Vertex AI"]
-        REV["Gemini reviewer<br/>gemini-3.8-flash, Vertex AI"]
-        FS[("Firestore<br/>gate state")]
-        LOG[("Cloud Logging")]
-        RUN["Cloud Run service<br/>10% canary, widen, roll back"]
-    end
-    PHONE["Phone<br/>paired, rings, you speak"]
-
-    STEP --> CHK
-    SBX -->|"signed report"| CHK
-    CHK --> ENG
-    ENG <--> REL
-    REL <-->|"audio + tool calls"| LIVE
-    PHONE <-->|"WebSocket audio"| REL
-    ENG -->|"spoken reason"| REV
-    ENG --> AUD --> LOG
-    ENG --> FS
-    ENG -->|"go, digest"| DEP
-    DEP -->|"moves traffic"| RUN
-    DEP -->|"signed health reports"| ENG
-```
-
-The gate engine decides, in plain code. Gemini explains, asks and judges the reason; it has no tool that ships. The pipeline moves traffic; Ship Gate holds no Cloud Run permission. Final states (blocked, rejected, stopped, paused, rolled back) do not reopen. Silence, an unknown answer, a timeout or an unreachable service holds. After two failed answers the gate escalates to a second owner.
-
-## Use case
-
-Chai Shop's payday release adds `chai-pay-sdk` from a vendor folder and changes `config/fees.json`. CI holds it and the approver's phone rings. Gemini Live says the package comes from a file in the repo, not from npm, and asks why. The approver says what the change is for and accepts the risk; the reviewer passes it; "go" binds to the build. The deploy goes to 10 percent, a test fault raises errors, Ship Gate calls back, and "roll it back" moves traffic to the previous revision (runs #51 and #52).
-
-**The paths that matter.**
-
-- `go before a reason -> refused -> gate stays HELD`
-- `reason accepted -> go bound to SHA-256 -> re-hash differs -> HTTP 409, nothing ships`
-- `canary errors rise -> phone rings -> "roll it back" or silence -> previous revision`
-
-## How it uses Gemini
-
-**Gemini Live** (`gemini-3.8-live`, Vertex AI, through a server relay) is the call. Voice is the point: the approver is away from the desk, and a spoken reason is harder to give on autopilot than a tap. It has seven tools: `get_hold_reasons`, `submit_reason`, `say_go`, `hold`, `stop`, `widen`, `rollback`. There is no ship tool. `widen` is refused unless the rollout is live and every reported target serves the approved digest. You can talk over it: the relay passes the interrupt to the phone, and "ruk jao", "ruko" or "wait wait" takes the safe route. The prompt tells it to speak English, Hindi or Hinglish and to switch when you do.
-
-**The investigator and the reviewer** (`gemini-3.8-flash`, Vertex AI, temperature 0). The investigator writes the hold reasons and must cite evidence lines (`[E1:3]`); a citation to a line that is not there fails closed. The reviewer checks the spoken reason against the findings: pass, or a follow-up question. Its route can only tighten the rules' route, never loosen it.
-
-**Guards and limits.** Gemini runs only with `SHIPGATE_LLM=gemini` and `SHIPGATE_ALLOW_PAID_CALLS=1`; the default is the labelled stub. Package text and spoken reasons sit inside a nonce fence as data. Caps: 3 minutes a Live call, 3 calls per 10 minutes per address, 30 minutes of Live a day, and a daily cap on text calls. Over a cap, the gate holds.
-
-**The judges' three asks.**
-
-| Ask | Answer | Proof |
+| Bucket (env vars) | Default per address | Routes |
 | --- | --- | --- |
-| 1. A live CI/CD test with measured voice latency | Chai Shop releases through Ship Gate on GitHub Actions and deploys to Cloud Run. A spoken turn takes **1.8 s median (p95 7.6 s, n = 18)**, all Gemini Live turns, end of your voice to its first audio. | [Chai Shop Actions](https://github.com/ak9381/chai-shop/actions), `GET /api/v1/latency/decisions`, the Judges' evidence page |
-| 2. Governance and audit | Our hash-chained log with a verify route; the same entries in Cloud Logging (log `shipgate-audit`); Google Cloud Audit Logs (Data Access) on for Vertex AI. **Not registered in Gemini Enterprise.** Google requires a verified Google Workspace or Cloud Identity organization to activate Gemini Enterprise ([Google codelab](https://codelabs.developers.google.com/building-ai-agents-3-ways), read 12 Dec 2026), and a solo developer's personal account has none. We checked on the console: the project can open the subscription form, but nothing was created or bought. Registration stays a request shape that was never sent. | `GET /api/v1/gates/{id}/audit-verify`, `GET /api/v1/governance/enterprise` (`integrated: false`) |
-| 3. Clear unit economics | **$0.034 per decision** (mean, n = 8) at list price. Model cost only, not a bill, no Cloud Run, no saving claimed. | `GET /api/v1/cost`, `GET /api/v1/economics`, `ship-gate/config/prices.json` |
+| mutate (`SHIPGATE_RL_MUTATE_PER_MIN`, `_PER_DAY`) | 6 a minute, 60 a day | opening gates: `talk`, `install/check`, `ci/webhook`, `investigate` |
+| gate (`SHIPGATE_RL_GATE_PER_MIN`, `_PER_DAY`) | 20 a minute, 300 a day | stop, pause, ship, widen, rollout health |
+| voice (`SHIPGATE_RL_VOICE_PER_MIN`, `_PER_DAY`) | 30 a minute, 600 a day | spoken or typed answers |
+| sandbox (`SHIPGATE_RL_SANDBOX_PER_MIN`, `_PER_DAY`) | 120 a minute, 3,000 a day | signed sandbox events and reports |
+| setup (`SHIPGATE_RL_SETUP_PER_MIN`, `_PER_DAY`) | 30 a minute, 1,000 a day | setup checks, pairing, laptop heartbeats |
+| live (`SHIPGATE_RL_LIVE_PER_10MIN`, `_PER_DAY`) | 3 per 10 minutes, 20 a day | Gemini Live sessions |
+| trial (`SHIPGATE_RL_TRIAL_PER_10MIN`, `_PER_DAY`) | 3 per 10 minutes, 10 a day | trial keys |
+| registry (`SHIPGATE_RL_REGISTRY_PER_MIN`, `_PER_DAY`) | 600 a minute, 20,000 a day | the npm registry proxy |
 
-On other points: known flaws come from OSV.dev, read live (NVD only through what OSV aggregates). The pipeline sends the base branch's CODEOWNERS, so a release cannot add its own approver. The seven Live tools are plain function declarations on the Live API. The investigator's tool step runs on Google ADK (below); the Live call is not an ADK agent.
+Global caps per server process and UTC day: `SHIPGATE_MAX_CALLS` 8 paid text calls and `SHIPGATE_MAX_TOKENS` 50,000 text tokens (investigator and reviewer together); `SHIPGATE_LIVE_MAX_SECONDS` 180 s per Live call; `SHIPGATE_LIVE_MAX_SECONDS_DAY` 1,800 Live seconds a day; `SHIPGATE_LIVE_MAX_SESSIONS` 20 Live sessions per process.
 
-### How Ship Gate uses Google Cloud
+- **When a limit is hit:** HTTP 429 with a plain message. Over a model cap the gate holds. Over a Live cap the phone falls back to browser speech and the gate stays held. Nothing is allowed because a limit was hit.
+- **Gate list:** `GET /api/v1/gates` returns the newest 20; `?limit=` goes up to 1000.
+- **One Cloud Run instance** (`--max-instances=1`). Limits and caps live in that process, so a restart resets them. With `SHIPGATE_STATE=firestore`, open gates survive the restart.
+- **Paid calls are opt-in.** Gemini runs only with `SHIPGATE_LLM=gemini` (or `SHIPGATE_LIVE=gemini`) plus `SHIPGATE_ALLOW_PAID_CALLS=1`. The default is the labelled stub.
+- **Fail closed.** An unknown provider, a parse error, a timeout, an unreachable npm, OSV.dev or Gemini, a missing field, a citation to an evidence line that does not exist, or silence: the gate holds or blocks, never allows. Silence during a moving rollout rolls it back.
+- **Untrusted text stays data.** Package metadata, tarball text and spoken reasons sit inside a nonce fence in every prompt. Package code never runs on the server; the sandbox runs on the CI runner and its report can only tighten the gate.
 
-Only services we can point to in the code, the config or the live service. Health is `GET /api/v1/health` on the live URL. Gemini Enterprise is not registered: it needs a Google Workspace or Cloud Identity organization (see the judges' asks above).
+## What the judges asked for, and what we did
 
-| Service | What it does | How to check |
+At the idea stage (26 Nov 2026) the judges asked us to show a live CI/CD pipeline test with measured voice latency, add Gemini Enterprise governance and audit, and clarify unit economics for engineering teams.
+
+**1. A live pipeline with measured voice latency.** Chai Shop releases through Ship Gate on GitHub Actions and on Cloud Build, and deploys to Cloud Run. Read from the live service at 07:27 UTC on 13 Dec 2026, `GET /api/v1/latency/decisions`, field `live_turns`. Measured on the server, from the end of your voice to the gate's first audio:
+
+| What | Median | n |
 | --- | --- | --- |
-| Gemini on Vertex AI, investigator | Writes the hold reasons with cited evidence lines | Health: `"llm": "gemini"`, `last_real_gemini_text_call_at`; code `llm.py` |
-| Gemini on Vertex AI, reviewer | Judges the spoken reason: pass or a follow-up | Health: `"reviewer_label": "gemini-reviewer"`; a gate's `reviewer.verdict` event |
-| Gemini Live API | The voice call on the phone or laptop, through the server relay | Health: `"live_model": "gemini-3.8-live"`, `"live_provider_label": "gemini-live"`; `live_relay.py` |
-| Google ADK | Runs the investigator's tool step in Gemini mode | Health: `agent_runtime.mode` is `adk` (`last_run` shows whether it ran since the last restart); `tools.py` |
-| Cloud Run | Hosts Ship Gate; in the Cloud Build release it also serves the 10 percent canary and rolls it back | The live URL; `ship-gate/examples/cloud-build/cloud-run-canary.sh` |
-| Cloud Build | The release pipeline: sandbox, gate, re-hash, image, canary, follow | `ship-gate/examples/cloud-build/chai-shop-release.yaml` and `cloudbuild.yaml`; runs below |
-| Firestore | Gate state, sessions, audit events and the approvals ledger | Health: `"state_backend": "firestore"`, `state_persisted`; `state_store.py` |
-| Cloud Logging | A copy of every audit event | Log name `shipgate-audit`, insertId = event hash; `audit_sink.py` |
-| Cloud Audit Logs | Data Access logs for the Vertex AI calls | Turned on in the project console; nothing in the repo shows it |
-| Secret Manager | The CI signing key `shipgate-ci-hmac` for Cloud Build | `availableSecrets` in both Cloud Build YAML files; for the service, set up per [SETUP.md](SETUP.md) |
-| Artifact Registry | Holds the release image built from the approved bytes | `chai-shop-release.yaml` step `image` (`*-docker.pkg.dev`); a `--source` deploy also uses it ([SETUP.md](SETUP.md)) |
+| Gemini's reply alone (`reply`) | 1,401.7 ms | 18 turns |
+| A turn that waits for the Gemini reviewer or a gate tool (`after_check`) | 4,210.7 ms | 55 turns |
+| All Gemini Live turns | 2,180.4 ms | 73 turns |
 
-**Real Cloud Build runs** (project ship-gate, Chai Shop test release):
+Typed answers are not counted. These are our own test runs, not customer traffic.
 
-- 12 Dec 2026, build d0106678: the gate held the release, nobody answered, and the build failed closed after its 180 s wait. Nothing deployed.
-- 13 Dec 2026 (IST), full go and 409 run: Gemini Live refused "just ship it", the Gemini reviewer passed the real reason, and the spoken go was bound to build `5b84fb8d`. The pipeline then sent a different digest, got HTTP 409, and the gate is `rejected`. Nothing deployed.
-- 13 Dec 2026 (IST), canary rehearsal: deploy, canary and follow ran. The new revision took 10 percent, a test fault gave 20 percent errors against 0 on stable, Ship Gate saw the spike and the canary went back to 0 percent. The phone alert during a moving rollout was fixed on 13 Dec (PR #14).
+**2. Governance and audit.** Every gate event goes into a hash chain with a read-only verify route (`GET /api/v1/gates/{id}/audit-verify`), and the same entries go to Cloud Logging, log `shipgate-audit`. Ship Gate is **not registered in Gemini Enterprise**: activating it needs a Google Workspace or Cloud Identity organisation account, and this project runs on a personal account. `GET /api/v1/governance/enterprise` says `integrated: false`.
 
-## Where the data lives
+**3. Unit economics.** Read from the live service at the same time, `GET /api/v1/cost`: **$0.0239 per decision** (`usd_per_decision` 0.02385507), mean over 42 gates, from measured Gemini Live token counts times list price. Prices were read on 2 Dec 2026 from https://cloud.google.com/model-garden/pricing (Gemini 3.8 Live API and Gemini 3.8 Flash rows, us-central1). **Model cost only; Cloud Run and Cloud Build are not included.** It is not a bill, and we claim no saving. The 6 Dec snapshot (`ship-gate/evidence/snapshot-2026-12-06.json`) recorded $0.034 mean over 8 decisions.
 
-| Path | What | Size |
-| --- | --- | --- |
-| `ship-gate/evidence/` | Dated snapshots of the recorded runs (5 and 6 Dec 2026) and their audit chains | 484 KB |
-| `ship-gate/eval/recordings/` | 51 trimmed npm and OSV.dev replies, one per eval case | 480 KB |
-| `ship-gate/eval/results/` | Eval scorecards, 2 Dec 2026 | 224 KB |
-| `ship-gate/fixtures/` | Fictional demo data (`demo-payments`, `lodahs`, config and content replays) | 128 KB |
-| `ship-gate/config/prices.json` | List prices read from Google's pricing page on 2 Dec 2026 | 2 KB |
-| `ship-gate/config/change-policy.json` | Thresholds for the config shape check | 1 KB |
-| Firestore (deployed service) | Gate state, sessions and audit events, so open gates survive a restart | not in the repo |
-| Cloud Logging, log `shipgate-audit` | One entry per audit event, insertId = event hash | not in the repo |
+## What works today, and what does not
 
-The npm and OSV.dev replies are public data read on 2 Dec 2026; each package keeps its own licence. Everything else in the repo is fictional demo data. Third-party code: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**Works, merged to `main`** (pull requests #8 to #24, 12 and 13 Dec 2026, on top of the 6 Dec build):
 
-## Results
+- Release gate from GitHub Actions and Cloud Build: sandbox with the network cut, spoken reason, reviewer, go bound to the digest, re-hash with HTTP 409, 10 percent Cloud Run canary, health follow, rollback by voice or by silence (#9, #10, #13, #14).
+- Laptop installs through the npm registry proxy: one call per install burst, only voiced versions served, approvals carried into the release call (#8, #11, #12, #18, #19).
+- The investigator's tool step on Google ADK, in Gemini mode.
+- Voice check on spoken answers (#17).
+- Audit chain safe under concurrent writes and verified once per change (#16, #23); gate state in Firestore, with recovery of a verdict that was pending at a restart (#15).
+- Lighter polling: a capped gate list, and the phone asks for the newest 5 gates (#20, #21, #24); a CI ship call timeout (#22).
 
-| Claim | n | Date | Source |
-| --- | --- | --- | --- |
-| Voice turn, end of your voice to Gemini Live's first audio: **median 1.8 s (1,763 ms), p95 7.6 s (7,630 ms)** | 18 turns | 5 and 6 Dec 2026 runs; read from the console on 6 Dec and again on the live Judges' evidence page on 12 Dec | `GET /api/v1/latency/decisions` (the file below splits the same 18 turns) |
-| Gemini's reply alone: median 1,374 ms, p95 1,406 ms | 4 turns | 6 Dec 2026 | `ship-gate/evidence/snapshot-2026-12-06.json`, `voice_latency.reply` |
-| Turns that wait for the reviewer or a gate tool: median 2.9 s, p95 10.7 s | 14 turns | 6 Dec 2026 | same file, `voice_latency.after_check` |
-| Cost per decision at list price: mean $0.034, median $0.024 | 8 decisions | 6 Dec 2026, prices of 2 Dec | same file, `cost_per_decision` |
-| Audit chain verifies | 499 events | captured 6 Dec, re-verified 12 Dec 2026 | `ship-gate/evidence/snapshot-2026-12-06.chain.jsonl`, `verify_snapshot.py` |
-| Package eval: 51 of 51 passed; 37 of 37 threats held or blocked | 51 cases | live 2 Dec 2026, offline replay 12 Dec 2026 | `ship-gate/eval/results/2026-12-02-live.md` |
-| Backend tests | 1065 passed, 1 skipped | 12 Dec 2026, macOS | `uv run pytest` |
+**Real Cloud Build runs** (project ship-gate, Chai Shop test release). On 12 Dec the gate held, nobody answered, and the build failed closed after its 180 s wait. On 13 Dec Gemini Live refused "just ship it", the reviewer passed the real reason, the go was bound to build `5b84fb8d`, and the pipeline sent a different digest and got HTTP 409. In a canary rehearsal the new revision took 10 percent, a test fault gave 20 percent errors against 0 on stable, and the canary went back to 0 percent. Nothing deployed outside the test shop.
 
-**The honest misses.** `scripts/run_e2e.py` passed 29 of 31 checks on 2 Dec 2026 ([SETUP.md](SETUP.md)); on 12 Dec 2026 it stopped on a 60 s timeout in its local pipeline step on this Mac. The package eval is a sample of about 50 cases, not a benchmark, and detection depends on OSV.dev. Hinglish and barge-in are built and tested in code, but no number is claimed for Hindi or Hinglish turns. The snapshot's older `latency_cohorts` block still says "No live Gemini Live session has been run"; it counts pipeline stages only, and the Live numbers are under `voice_latency`.
+**Could not do, or not done:**
 
-## Limits
+- **Gemini Enterprise:** not registered. The trial needs an organisation account, and this is a solo project on a personal account.
+- **Phone:** Android test build only; iOS not built. No push notification: the phone rings only while the app or the phone page is open.
+- **One instance.** No horizontal scaling; limits reset on restart.
+- **The public demo link has no login.** Anyone with it can open and answer a demo release. Do not point a real pipeline at the public service.
+- **Package managers:** npm and npx only. No PyPI or other registry proxy.
+- **Stubs:** Cloud Deploy and Binary Authorization sit behind flags and call no Google API. The GitLab CI and Jenkins examples are untested on real runners.
+- **Small samples.** Every number above carries its n. The package eval is 51 recorded cases, not a benchmark, and its detection depends on OSV.dev. There are no customers.
 
-- **One instance.** State is in memory by default; with `SHIPGATE_STATE=firestore` (as on the public service) open gates survive a restart. A waiting job fails closed.
-- **No push notification.** The phone rings only while the app or the phone page is open.
-- **Voice is not identity.** Identity comes from pairing: each paired phone carries a signed token for one approver, checked against CODEOWNERS. The demo release takes an unpaired answer, with no approver name, audited as `voice.unpaired_demo`.
-- **The demo link has no login.** Anyone with it can open a demo release, answer it, and stop or pause a gate. Do not point a real pipeline at the public service.
-- **Small samples.** Every number carries its n. There are no customers and no pricing.
-- **The Android app is a test build,** a shell around the phone page, not a store release.
-- **One automatic path, fixture only.** A machine-generated config push that passes the shape check can enter the 10 percent ring with no call. A release from CI always asks.
-- **Stubs.** Cloud Deploy and Binary Authorization are stubs behind flags and call no Google API. GitLab CI and Jenkins examples are untested on real runners.
+## Honesty notes, licence and credits
 
-## Licence
+- **Fictional data.** Chai Shop, `demo-payments`, `chai-pay-sdk` (our own never-published test package) and the `lodahs` lookalike are made up for testing. The npm and OSV.dev replies in `ship-gate/eval/recordings/` are public data read on 2 Dec 2026.
+- **The video.** The presenter is an AI avatar with an AI voice, labelled on screen. The phone, console and pipeline are real recordings.
+- **The canary fault is injected.** The checkout errors in the demo come from a test fault on a branch, not from a real bug.
+- **The stub is not Gemini.** Local runs use `fake-LLM` by default and say so in the logs, the health route and the console footer.
 
-No licence is granted. All rights are reserved by the author. The repo is public so the hackathon judges can read it; you are welcome to read the code and try the live prototype. Ask before you reuse any of it. Third-party parts keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**Licence.** No licence is granted. All rights are reserved by the author. The repo is public so the hackathon judges can read it; you are welcome to read the code and try the live prototype. Ask before you reuse any of it. Third-party parts keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**Credits.** Built for Build with Google Gemini on Gemini Live, Gemini on Vertex AI, Google ADK, Cloud Run, Cloud Build, Firestore and Cloud Logging. Package facts come from the public npm registry and OSV.dev. The QR code generator is adapted from Project Nayuki (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
