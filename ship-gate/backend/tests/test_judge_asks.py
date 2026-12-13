@@ -213,6 +213,29 @@ def test_audit_verify_reports_ok_then_broken(client, sink):
     assert client.get("/api/v1/gates/nope/audit-verify").status_code == 404
 
 
+def test_audit_verify_keeps_an_old_fork_on_record_and_says_what_verifies_since(client, sink):
+    from shipgate.chain import event_hash
+    from shipgate.store import store
+
+    first = _open(client)
+    count = len(store.events)
+    # A sealed event that points at the wrong predecessor: what a lost write by a second instance leaves.
+    fork = dict(store.events[count - 1])
+    fork["prev_hash"] = "f" * 64
+    fork["hash"] = event_hash(fork["prev_hash"], fork["gate_id"], fork["kind"], fork["payload"], fork["ts"])
+    store.events[count - 1] = fork
+    second = _open(client)  # appended after the break, linked to the fork's hash
+    body = client.get(f"/api/v1/gates/{second['gate_id']}/audit-verify").json()
+    assert body["result"] == "broken" and body["ok"] is False
+    assert body["broken_at"] == count - 1 and body["broken_gate_id"] == first["gate_id"]
+    assert body["break_count"] == 1 and body["breaks"][0]["reason"] == "link"
+    assert body["verified_since"] == count - 1
+    assert body["gate_in_verified_span"] is True
+    assert "stays on record" in body["verified_since_note"]
+    older = client.get(f"/api/v1/gates/{first['gate_id']}/audit-verify").json()
+    assert older["gate_in_verified_span"] is False
+
+
 # 4. Latency by source
 
 

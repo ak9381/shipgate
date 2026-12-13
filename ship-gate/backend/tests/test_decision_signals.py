@@ -14,6 +14,7 @@ from shipgate.store import store
 
 GOOD = "I need tzdata-lite for the timezone fix, it is a new package and the install script fetches timezone data, I accept the risk"
 UNSURE = "I think I need tzdata-lite for the timezone fix, maybe, it is a new package and the install script fetches timezone data, I accept the risk"
+ONE_HEDGE = "I think I need tzdata-lite for the timezone fix, it is a new package and the install script fetches timezone data, I accept the risk"
 SURE_AGAIN = "Definitely, I need tzdata-lite for the timezone fix, it is a new package and the install script fetches timezone data, I accept the risk"
 
 
@@ -128,7 +129,8 @@ def test_silence_alone_has_no_pitch_and_no_pauses():
 def test_low_certainty_asks_exactly_one_more_question_then_a_go_still_needs_the_hash(client):
     opened = _open(client)
     sid, gid, sha = opened["session_id"], opened["gate_id"], opened["gate"]["artefact_sha256"]
-    first = _say(client, sid, UNSURE, timing={"source": "browser-speech", "response_ms": 900, "speech_ms": 6000, "marks": [[0, 3], [400, 6]]})
+    # One hedge plus a long pause: low band here. (Two hedges would be the voice check's Hedging question instead.)
+    first = _say(client, sid, ONE_HEDGE, timing={"source": "browser-speech", "response_ms": 900, "speech_ms": 6000, "marks": [[0, 3], [2600, 6]]})
     assert first["accepted"] is False
     assert first["reviewer"]["verdict"] == "ask_follow_up"
     assert first["reviewer"]["question"] == ds.QUESTION
@@ -136,7 +138,7 @@ def test_low_certainty_asks_exactly_one_more_question_then_a_go_still_needs_the_
     go = _say(client, sid, "go " + sha, sha)
     assert go["accepted"] is False and go["reason"] == "reviewer has not passed"
     # The second unsure answer is not asked again: exactly one extra question.
-    second = _say(client, sid, UNSURE)
+    second = _say(client, sid, ONE_HEDGE)
     assert second["reviewer"]["verdict"] == "pass"
     gate = client.get(f"/api/v1/gates/{gid}").json()
     kinds = [event["kind"] for event in gate["audit_events"]]

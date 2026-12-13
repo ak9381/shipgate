@@ -91,7 +91,10 @@ def test_wrong_shape_fails_closed(tmp_path, body):
 def test_loader_re_verifies_bundled_chain(tmp_path):
     _write_snapshot(tmp_path, "2026-12-06", events=_chain())
     snap = evidence_snapshot.load_snapshot(tmp_path)
-    assert snap["chain_offline"] == {"ok": True, "index": None, "count": 4, "file": "snapshot-2026-12-06.chain.jsonl"}
+    assert snap["chain_offline"] == {
+        "ok": True, "index": None, "count": 4, "file": "snapshot-2026-12-06.chain.jsonl",
+        "break_count": 0, "breaks": [], "verified_since": 0,
+    }
 
 
 def test_loader_reports_tampered_chain(tmp_path):

@@ -257,3 +257,20 @@ def test_ci_reads_last_good_from_the_base_ref(ci, tmp_path):
         ci.collect_changes("config/big.json", "", "", "", base, str(repo))
     with pytest.raises(ValueError):
         ci.collect_changes("config/missing.json", "", "", "", base, str(repo))
+
+
+def test_ship_call_waits_long_enough_for_a_slow_server(ci, monkeypatch):
+    """A slow ship (23 s on 13 Dec) is not a refusal: the call waits SHIP_TIMEOUT_S before failing closed."""
+    digest = "ab" * 32
+    ships: list = []
+    inner = _fake_gate(digest, ships)
+    timeouts: list = []
+
+    def fake(method, url, raw=None, headers=None, timeout=20):
+        if method == "POST" and url.endswith("/tools/ship"):
+            timeouts.append(timeout)
+        return inner(method, url, raw, headers, timeout)
+
+    _patch(ci, monkeypatch, fake)
+    assert ci.wait_for_go("http://api", "g_1", "v_1", digest, 5, 0) == 0
+    assert timeouts == [ci.SHIP_TIMEOUT_S] and ci.SHIP_TIMEOUT_S >= 120

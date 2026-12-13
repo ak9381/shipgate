@@ -13,7 +13,7 @@ import os
 import re
 import time
 
-from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -56,6 +56,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Ship Gate", version="0.1.0", lifespan=lifespan)
+
+
+@app.exception_handler(state_store.AuditRefused)
+def audit_refused(_request: Request, exc: state_store.AuditRefused) -> JSONResponse:
+    # Fail closed: a decision that cannot be audited is undone before this is raised (engine._audit_decision).
+    log.error("audit refused: %s", exc)
+    return JSONResponse(status_code=503, content={"detail": "audit unavailable; nothing changed", "reason": str(exc)})
 # Rate limits sit inside CORS, so a 429 still carries the CORS headers the browser needs to read it.
 app.add_middleware(RateLimitMiddleware)
 # CORS is open on purpose: the API keeps no cookies and allow_credentials is off, so another origin cannot
@@ -263,6 +270,8 @@ class UtteranceIn(BaseModel):
     speaker: str | None = None
     # Optional phone timing for decision signals: response_ms, speech_ms, marks [[ms, words], ...].
     timing: dict | None = None
+    # Optional voice check delivery measured on the phone (numbers only; voice_check.clean_delivery clamps it).
+    delivery: dict | None = None
     # "typed" marks a typed answer (no mic). Any other value is ignored and the turn stays "http".
     channel: str | None = None
 
@@ -300,8 +309,13 @@ def healthz() -> dict:
         "live_sessions_started": live.sessions_started(),
         "last_real_gemini_text_call_at": llm_module.last_real_text_call_at(),
         "caps_remaining": {
-            "paid_text_calls_today": llm_module.calls_remaining_today() if paid_calls_allowed() else 0,
+            "paid_text_calls_remaining": llm_module.calls_remaining_today() if paid_calls_allowed() else 0,
+            "paid_text_calls_used": llm_module.max_calls() - llm_module.calls_remaining_today(),
             "paid_text_calls_per_day": llm_module.max_calls(),
+            "live_seconds_remaining": live.seconds_remaining_today() if live.live_enabled() else 0,
+            "live_seconds_used": round(live.max_seconds_day() - live.seconds_remaining_today(), 3),
+            # Deprecated aliases kept for old clients: both hold the REMAINING value, not the amount used today.
+            "paid_text_calls_today": llm_module.calls_remaining_today() if paid_calls_allowed() else 0,
             "live_seconds_today": live.seconds_remaining_today() if live.live_enabled() else 0,
             "live_seconds_per_day": live.max_seconds_day(),
             "live_seconds_per_session": live.max_seconds(),
@@ -812,20 +826,38 @@ def _laptop_viewer(request: Request) -> set[str] | None | bool:
 
 def _shown_gate(gate, viewer: set[str] | None | bool) -> dict:
     """public_gate plus the laptop label, only for the owner (non-trial gates) or the gate's own trial."""
+    engine.recover_lost_verdict(gate)  # every poll (phone, console, CI gate-wait) heals a verdict lost with its instance
     body = engine.public_gate(gate)
     if (viewer is None and not _is_trial(gate)) or (isinstance(viewer, set) and gate.team in viewer):
         body["laptop"] = getattr(gate, "laptop", "") or ""
     return body
 
 
+# Newest gates only: every gate carries its audit trail, so the full list grew to megabytes and filled the instance.
+GATES_LIST_DEFAULT = 20
+# An install burst can hold over a thousand checks; the list shows the first ones, GET /gates/{id} has them all.
+GATES_LIST_CHECKS = 60
+
+
 @app.get("/api/v1/gates")
-def list_gates(request: Request, status: str | None = None) -> dict:
+def list_gates(request: Request, status: str | None = None, limit: int | None = Query(None, ge=1, le=1000)) -> dict:
     # A trial gate names a judge's repo: only that trial's phone or key lists it.
     mine = _trial_teams(request)
     viewer = _laptop_viewer(request)
-    gates = [_shown_gate(gate, viewer) for gate in store.list_gates() if not _is_trial(gate) or gate.team in mine]
-    if status:
-        gates = [gate for gate in gates if gate["status"] == status]
+    cap = limit or GATES_LIST_DEFAULT
+    gates: list[dict] = []
+    for gate in store.list_gates():
+        if _is_trial(gate) and gate.team not in mine:
+            continue
+        shown = _shown_gate(gate, viewer)
+        if status and shown["status"] != status:
+            continue
+        checks = shown.get("checks") or []
+        if len(checks) > GATES_LIST_CHECKS:
+            shown = {**shown, "checks": checks[:GATES_LIST_CHECKS], "checks_total": len(checks)}
+        gates.append(shown)
+        if len(gates) >= cap:
+            break
     return {"gates": gates, "chain": store.chain_report()}
 
 
@@ -1205,6 +1237,7 @@ async def utterance(session_id: str, request: Request) -> dict:
         body.scripted_intent if scripted_intents_allowed() else None,
         channel=channel,
         speaker=identified.get("principal") or None,
+        delivery=body.delivery,
     )
     if result.get("reason") == "unknown session":
         raise HTTPException(status_code=404, detail="unknown session")

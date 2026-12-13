@@ -373,6 +373,11 @@ def sign(secret: str, raw: bytes) -> str:
     return "sha256=" + hmac.new(secret.strip().encode(), raw, hashlib.sha256).hexdigest()
 
 
+# A ship call re-checks the bytes and writes the audit chain; on a busy instance it took 23 s (13 Dec). No answer
+# within this time still fails closed.
+SHIP_TIMEOUT_S = 120
+
+
 def call(method: str, url: str, raw: bytes | None = None, headers: dict | None = None, timeout: float = 20) -> tuple[int, dict]:
     head = {"content-type": "application/json", "user-agent": "shipgate-ci"}
     head.update(headers or {})
@@ -481,7 +486,7 @@ def main() -> int:
         print("fail closed: SHIPGATE_CI_HMAC_SECRET is unset")
         return 1
 
-    status, health = call("GET", api + "/api/v1/health")
+    status, health = call("GET", api + "/api/v1/health", timeout=60)
     if status != 200 or not health.get("ok"):
         print(f"fail closed: gate API unhealthy (HTTP {status})")
         return 1
@@ -655,7 +660,7 @@ def wait_for_go(
             headers["x-shipgate-artefact-sha256"] = "sha256:" + local
             if local != digest:
                 print(f"local artefact sha256 {local} differs from the bound {digest}; the gate must refuse", flush=True)
-            code, body = call("POST", api + f"/api/v1/gates/{gate_id}/tools/ship", b"", headers)
+            code, body = call("POST", api + f"/api/v1/gates/{gate_id}/tools/ship", b"", headers, timeout=SHIP_TIMEOUT_S)
             if code != 200 or not body.get("accepted"):
                 reason = f"ship tool refused (HTTP {code}) {body.get('reason', '')}"
                 break

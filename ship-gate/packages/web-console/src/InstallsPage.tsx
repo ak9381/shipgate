@@ -3,6 +3,7 @@
 
 import { clock, type Gate } from "./derive";
 import { Hash } from "./Receipt";
+import { VoiceCheckCard } from "./VoiceCheckCard";
 import { CopyLine } from "./Setup";
 import { allFindings, findingGroups, laptopLine, packageLabel, sourceLabel, spokenRisks, statusWord, timeline, TONE_WORD, toneOf, toolsLine, verdictLine, type Laptop, type Tone } from "./installs";
 
@@ -98,6 +99,8 @@ function Detail({ gate }: { gate: Gate }) {
           <p className="ins-fine">Nothing to say. No check held this install.</p>
         )}
       </section>
+
+      {gate.reviewer?.voice_check ? <VoiceCheckCard check={gate.reviewer.voice_check} asker={liveRan ? "Gemini" : "the gate"} /> : null}
 
       {groups.length ? (
         <section className="ins-sec glass" aria-labelledby="ins-groups">

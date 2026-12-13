@@ -174,3 +174,51 @@ def test_background_verdict_gets_a_longer_deadline(monkeypatch):
         engine._investigate("[E1:1] x", "Verdict: hold [E1:1]")
     engine._investigate("[E1:1] x", "Verdict: hold [E1:1]")
     assert seen == [20000, 45000, 20000]
+
+
+def _lose(gate_id, age_s=1000.0):
+    """The instance running the verdict was replaced (12 Dec 2026, g_31ccfb6d7221): the job never lands."""
+    import time
+
+    from shipgate.store import store
+
+    engine._VERDICT_NEXT.pop(gate_id, None)
+    store.get_gate(gate_id).verdict_pending_at = time.time() - age_s
+
+
+def test_a_lost_verdict_resolves_to_held_on_read(client, jobs, monkeypatch):
+    _model(monkeypatch)
+    gate = _open(client)
+    _lose(gate["id"])
+    after = client.get(f"/api/v1/gates/{gate['id']}").json()
+    assert after["verdict_pending"] is False and after["fail_closed"] is True
+    assert after["status"] == "held" and after["decision"] == "hold"
+    assert "evidence check lost" in after["verdict"].lower()
+    assert "verdict.lost" in [e["kind"] for e in after["audit_events"]]
+
+
+def test_a_lost_verdict_still_needs_a_reason_and_the_reviewer_then_a_go_counts(client, jobs, monkeypatch):
+    _model(monkeypatch)
+    gate = _open(client)
+    _lose(gate["id"])
+    early = _say(client, gate, "go " + gate["artefact_sha256"][:8])
+    assert early["accepted"] is False and "checking" not in early.get("reason", "").lower()
+    _say_reason(client, gate)
+    assert _say(client, gate, "go " + gate["artefact_sha256"][:8])["accepted"] is True
+    assert _ship(client, gate).status_code == 200
+
+
+def test_a_young_pending_verdict_is_left_alone(client, jobs, monkeypatch):
+    _model(monkeypatch)
+    gate = _open(client)
+    _lose(gate["id"], age_s=1.0)
+    assert client.get(f"/api/v1/gates/{gate['id']}").json()["verdict_pending"] is True
+
+
+def test_recovery_deadline_is_configurable(monkeypatch):
+    monkeypatch.delenv("SHIPGATE_VERDICT_RECOVERY_S", raising=False)
+    assert engine.verdict_recovery_s() == 120.0
+    monkeypatch.setenv("SHIPGATE_VERDICT_RECOVERY_S", "300")
+    assert engine.verdict_recovery_s() == 300.0
+    monkeypatch.setenv("SHIPGATE_VERDICT_RECOVERY_S", "junk")
+    assert engine.verdict_recovery_s() == 120.0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import logging
@@ -229,7 +230,7 @@ def _public_sandbox(gate: Gate) -> dict:
     return public(getattr(gate, "sandbox", None))
 
 
-REVIEWER_FIELDS = ("verdict", "scores", "reasons", "question", "label", "live_gemini", "followups", "transcript", "escalated_to", "model_failed")
+REVIEWER_FIELDS = ("verdict", "scores", "reasons", "question", "label", "live_gemini", "followups", "transcript", "escalated_to", "model_failed", "voice_check")
 
 
 def _public_reviewer(session: Session | None) -> dict | None:
@@ -238,6 +239,26 @@ def _public_reviewer(session: Session | None) -> dict | None:
     if not review.get("verdict"):
         return None
     return {key: review.get(key) for key in REVIEWER_FIELDS if key in review}
+
+
+def _snapshot(*records) -> "callable":
+    """Copy a gate's and a session's fields. Calling the result puts them back."""
+    saved = [(obj, copy.deepcopy({k: v for k, v in vars(obj).items() if k != "artefact"})) for obj in records if obj is not None]
+
+    def undo() -> None:
+        for obj, fields in saved:
+            vars(obj).update(fields)
+
+    return undo
+
+
+def _audit_decision(undo, gate_id: str, kind: str, payload: dict, ts: str) -> dict:
+    """Append a decision event. If it cannot be audited, undo what the decision changed and refuse it."""
+    try:
+        return store.append_event(gate_id, kind, payload, ts, decision=True)
+    except Exception:
+        undo()
+        raise
 
 
 def _publish_gate(gate: Gate, extra: dict | None = None) -> None:
@@ -658,6 +679,7 @@ def _finish(
         fingerprint=fp,
         codeowners=codeowners,
         verdict_pending=pending,
+        verdict_pending_at=time.time() if pending else 0.0,
         team=team,
     )
     _note_tools(gate, tools, tool_calls)
@@ -1764,9 +1786,9 @@ def _reviewer_blocks(gate: Gate, session: Session, text: str, intent: str, spoke
     }
 
 
-def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None, continues: bool = False) -> dict:
+def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None, continues: bool = False, delivery=None) -> dict:
+    from shipgate import reviewer, voice_check
     from shipgate.policy import allow_list
-    from shipgate.reviewer import review_answer
 
     previous = session.review or {}
     escalated_to = str(previous.get("escalated_to") or "")
@@ -1797,6 +1819,7 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         _publish_gate(gate)
         return {"accepted": False, "intent": "reason", "status": gate.status, "reviewer": held, "shipped": False, "reason": "escalate"}
     base = int(previous.get("followups") or 0)
+    asks_before = int(previous.get("voice_check_asks") or 0)
     followed_up = (
         str(previous.get("transcript") or "").strip()
         if not can_continue and previous.get("verdict") == "ask_follow_up"
@@ -1807,17 +1830,23 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         # where the count stood before its first part, so the split does not add a failed answer.
         text = str(previous["transcript"]).strip() + " " + text.strip()
         base = int(previous.get("followups_before", base) or 0)
+        asks_before = int(previous.get("voice_check_asks_before", asks_before) or 0)
+    check = voice_check.assess(text, delivery)
 
     view = _gate_view(gate)
     if gate.kind == "ci" and gate.repo and gate.repo != view.get("package"):
         # A CI release names the service and the change. A reason may name either one.
         view["service"] = gate.repo
-    result = review_answer(text, view)
+    # Fenced data for the reviewer, only when it can tighten. The delivery is client data, so a "Confident"
+    # is never shown to the reviewer. The decision below stays in code.
+    if check["label"] in {"Unsure", "Hedging"}:
+        view["voice_check"] = {"label": check["label"], "why": check["why"]}
+    result = reviewer.review_answer(text, view)
     if result["verdict"] != "pass" and followed_up:
         # An answer to a follow-up question may only add what was asked for. If it fails alone, judge it with the
         # reason it follows (rehearsal 4 Dec 2026, gate g_d88362e57cc0: judged alone, it escalated).
         joined = followed_up + " " + text.strip()
-        together = review_answer(joined, view)
+        together = reviewer.review_answer(joined, view)
         if together["verdict"] == "pass":
             result, text = together, joined
     followups = base
@@ -1841,6 +1870,9 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
         # it waits for "a second approver" and stays held.
         result["escalated_to"] = others[0] if others else "a second approver"
         result["question"] = ("Two answers were not enough." if two else "The reviewer flagged this answer.") + " Escalated to " + result["escalated_to"] + "."
+    # Voice check can only tighten: an unsure or hedging pass asks one more question (voice_check.tighten).
+    result = voice_check.tighten(result, check, base, asks_before)
+    result["voice_check_asks_before"] = asks_before
     # Decision signals can only tighten: a low certainty band on a pass asks one more question, once.
     result = decision_signals.apply_reason_signals(gate, session, text, result)
     session.review = result
@@ -1866,6 +1898,7 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
             "speaker": speaker or "",
             "transcript": text,
             **({"escalated_to": result["escalated_to"]} if result.get("escalated_to") else {}),
+            "voice_check": voice_check.audit_view(result.get("voice_check")),
         },
         _now(),
     )
@@ -1888,20 +1921,22 @@ def _submit_reason(gate: Gate, session: Session, text: str, speaker: str | None,
 
 def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken: str, speaker: str | None) -> dict:
     if intent == "block_install":
+        undo = _snapshot(gate, session)
         gate.status = "blocked"
         gate.decision = "block"
         session.state = "closed"
         session.prompt = "Block is recorded. The install stays blocked."
-        if gate.burst:
-            from shipgate import bursts
-
-            bursts.approve(gate, speaker or "")
-        store.append_event(
+        _audit_decision(
+            undo,
             gate.id,
             "voice.decision",
             {"intent": "block_install", "accepted": True, "speaker": speaker or "", "artefact_sha256": spoken},
             _now(),
         )
+        if gate.burst:
+            from shipgate import bursts
+
+            bursts.approve(gate, speaker or "")
         _publish_gate(gate)
         return {"accepted": True, "intent": "block_install", "status": gate.status, "install": False, "shipped": False}
     expected = getattr(gate, "identity_sha256", "") or ""
@@ -1927,15 +1962,13 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
             "reason": "package identity hash does not match",
             "shipped": False,
         }
+    undo = _snapshot(gate, session)
     gate.status = "clear"
     gate.decision = "allow"
     session.state = "bound"
     session.prompt = "Allow is bound to this package name, version, and integrity hash."
-    if gate.burst:
-        from shipgate import bursts
-
-        bursts.approve(gate, speaker or "")
-    store.append_event(
+    _audit_decision(
+        undo,
         gate.id,
         "voice.decision",
         {
@@ -1947,6 +1980,10 @@ def _install_voice(gate: Gate, session: Session, text: str, intent: str, spoken:
         },
         _now(),
     )
+    if gate.burst:
+        from shipgate import bursts
+
+        bursts.approve(gate, speaker or "")
     _publish_gate(gate)
     return {"accepted": True, "intent": "allow_install", "status": gate.status, "install": True, "shipped": False}
 
@@ -1982,7 +2019,7 @@ def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str, meta
         floor = triage.route_for(findings)
         draft = evidence.deterministic_verdict(floor, findings)
         gate.verdict_text = draft
-        gate.verdict_pending = True
+        gate.verdict_pending, gate.verdict_pending_at = True, time.time()
         session.prompt = prompt
         gate.page = build_page(gate.id, gate.session_id, prompt)
         store.append_event(gate.id, "burst.refreshed", {"members": len(gate.burst.get("members") or []), "identity_sha256": digest, "nonce": nonce}, _now())
@@ -1992,6 +2029,52 @@ def refresh_burst(gate_id: str, report: dict, artefact: bytes, prompt: str, meta
 
         _ask_verdict(gate.id, text, draft, floor, for_meta(gate.kind, meta or {}), verdict_in_background())
         return True
+
+
+def verdict_recovery_s() -> float:
+    """How long a background verdict may stay pending before it counts as lost (SHIPGATE_VERDICT_RECOVERY_S).
+
+    Default 120 s: twice the 45 s background model deadline plus 30 s. A policy choice, not a measurement."""
+    try:
+        value = float(os.environ.get("SHIPGATE_VERDICT_RECOVERY_S", "") or 120)
+    except ValueError:
+        return 120.0
+    return value if value > 0 else 120.0
+
+
+def recover_lost_verdict(gate: Gate | None) -> bool:
+    """A verdict pending past the deadline was lost (its instance was replaced, 12 Dec 2026). Hold, never allow.
+
+    The person can still give a reason and the reviewer still judges it; only the model's tightening is missing."""
+    if gate is None or not getattr(gate, "verdict_pending", False):
+        return False
+    started = getattr(gate, "verdict_pending_at", 0.0) or 0.0
+    if not started:
+        # A gate saved before verdict_pending_at existed: its opening time is the best start we have.
+        try:
+            started = datetime.fromisoformat(gate.created_at).timestamp()
+        except (TypeError, ValueError):
+            started = 0.0
+    if time.time() - started < verdict_recovery_s():
+        return False
+    with gate_lock(gate.id):
+        if not gate.verdict_pending:
+            return False
+        gate.fail_closed = True
+        if gate.status == "awaiting":
+            gate.status, gate.decision = "held", "hold"
+        gate.verdict_text = (gate.verdict_text or "") + "\nEvidence check lost; held. Give a reason; the reviewer still decides."
+        session = store.get_session(gate.session_id) if gate.session_id else None
+        if session is not None and session.deadline is not None and gate.status in _OPEN_STATUSES:
+            from shipgate.config import silence_seconds
+
+            session.deadline = max(session.deadline, time.monotonic() + silence_seconds())
+        gate.verdict_pending = False
+        store.append_event(gate.id, "verdict.lost", {"provider": "unavailable", "decision": gate.decision,
+                                                     "pending_s": round(time.time() - started, 1)}, _now())
+    log.warning("gate=%s verdict lost after %.0fs; held", gate.id, time.time() - started)
+    _publish_gate(gate)
+    return True
 
 
 def _awaiting_reason(gate: Gate, session: Session) -> bool:
@@ -2011,15 +2094,16 @@ def speak(
     channel: str = "http",
     speaker: str | None = None,
     continues: bool = False,
+    delivery=None,
 ) -> dict:
     """`continues`: this reason is the rest of the previous one (a spoken answer split at a pause).
     Only the Live relay sets it. The two parts are reviewed together and count as one answer."""
     session = store.get_session(session_id)
     gate_id = session.gate_id if session is not None else ""
     if not gate_id:
-        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues)
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues, delivery)
     with gate_lock(gate_id):
-        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues)
+        return _speak(session_id, text, artefact_sha256, scripted_intent, channel, speaker, continues, delivery)
 
 
 def _speak(
@@ -2030,6 +2114,7 @@ def _speak(
     channel: str = "http",
     speaker: str | None = None,
     continues: bool = False,
+    delivery=None,
 ) -> dict:
     session = store.get_session(session_id)
     store.touch(session)
@@ -2104,6 +2189,8 @@ def _speak(
         from shipgate.services import begin_release
 
         return begin_release(arg or text)
+    if intent in DECISION_INTENTS:
+        recover_lost_verdict(gate)
     if intent in DECISION_INTENTS and (getattr(gate, "verdict_pending", False) or gate.status in FINAL_STATES):
         # No decision counts before the Gemini verdict lands, or on a final gate (blocked, rejected, stopped,
         # paused, rolled back): no one-shot grant, no bound go, no Cloud Deploy approval (reviews 3 and 4 Dec 2026).
@@ -2121,7 +2208,7 @@ def _speak(
     if intent == "unknown" and not scripted_intent and _awaiting_reason(gate, session) and text.strip():
         intent = "reason"
     if intent == "reason":
-        return _submit_reason(gate, session, text, speaker, continues)
+        return _submit_reason(gate, session, text, speaker, continues, delivery)
     if gate.status in FINAL_STATES and intent != "block_install":
         # A hold, an unrecognised sentence, a widen, a swap or an allow once never reopens a final gate.
         why = f"gate is {gate.status}; {FINAL_REASON}"
@@ -2142,6 +2229,8 @@ def _speak(
     if scripted_intent == "swap" and text.lower().startswith("swap"):
         _, arg = parse_intent(text)
     spoken = artefact_sha256 or ""
+    undo = _snapshot(gate, session)
+    grant_one_shot = False
     needs_hash = intent in {"go", "allow_once", "widen"}
     matched = _accepted_hash(gate, spoken) if needs_hash else True
     accepted = matched and intent != "unknown"
@@ -2194,7 +2283,7 @@ def _speak(
             gate.decision = "hold"
             accepted = True
     elif intent == "allow_once":
-        store.grant_one_shot(spoken, gate.id, gate.team)
+        grant_one_shot = True  # granted only after the decision is audited
         gate.status = "allow_once_granted"
         gate.decision = "hold"
     elif intent == "swap":
@@ -2218,11 +2307,32 @@ def _speak(
     if accepted and intent == "go":
         session.state = "bound"
         session.prompt = "Go is bound to this artefact. The ship tool still has to re-check the hash."
-        _write_review_record(gate, session, (session.review or {}).get("transcript") or text, speaker or "", spoken)
-        if gate.kind == "cloud_deploy":
-            from shipgate.cloud_deploy import approve_after_go
+    try:
+        if accepted and intent == "go":
+            # Written before the decision: a go refused by the audit leaves this record without a decision event.
+            _write_review_record(gate, session, (session.review or {}).get("transcript") or text, speaker or "", spoken)
+        _audit_decision(
+            undo,
+            gate.id,
+            "voice.decision",
+            {
+                "intent": intent,
+                "accepted": accepted,
+                "artefact_sha256": spoken,
+                **({"speaker": speaker} if speaker else {}),
+                **({"effect": "rolled_back"} if accepted and intent == "hold" and gate.status == "rolled_back" else {}),
+            },
+            decision["at"],
+        )
+    except Exception:
+        undo()  # the silence deadline is still armed, so a held or moving gate still falls back safely
+        raise
+    if grant_one_shot:
+        store.grant_one_shot(spoken, gate.id, gate.team)
+    if accepted and intent == "go" and gate.kind == "cloud_deploy":
+        from shipgate.cloud_deploy import approve_after_go
 
-            approve_after_go(gate, speaker or "")
+        approve_after_go(gate, speaker or "")
     keep_deadline = (
         session.alert_reason == "health_spike"
         and gate.status == "rolling_out"
@@ -2236,18 +2346,6 @@ def _speak(
     elif accepted and intent in {"go", "hold", "allow_once", "swap"}:
         _stamp(gate, "t3_owner_speech_done_ns")
         gate.latency["human_turn_channel"] = channel
-    store.append_event(
-        gate.id,
-        "voice.decision",
-        {
-            "intent": intent,
-            "accepted": accepted,
-            "artefact_sha256": spoken,
-            **({"speaker": speaker} if speaker else {}),
-            **({"effect": "rolled_back"} if accepted and intent == "hold" and gate.status == "rolled_back" else {}),
-        },
-        decision["at"],
-    )
     replay = _save_replay(gate, session, "decision", text, intent, spoken, accepted)
     _publish_gate(gate)
     return {
@@ -2517,6 +2615,8 @@ def _silence_transition(session_id: str, source: str) -> dict | None:
     gate = store.get_gate(session.gate_id)
     if gate is None:
         return None
+    if source == "timeout" and recover_lost_verdict(gate):
+        return None  # recovery gave the person a fresh silence window to give a reason
     if source == "timeout" and getattr(gate, "verdict_pending", False):
         # QA round 2: a go said while the verdict was pending is refused, so silence must not close the call
         # before the verdict lands; the approver could never say go. Push the countdown out instead.
@@ -2577,6 +2677,7 @@ def _advance_refused(gate: Gate, session: Session | None) -> str | None:
         return "gate is blocked"
     if gate.status in FINAL_STATES:
         return f"gate is {gate.status}; {FINAL_REASON}"
+    recover_lost_verdict(gate)
     if getattr(gate, "verdict_pending", False):
         return "Gemini is still checking the evidence; held"
     sandbox = getattr(gate, "sandbox", None) or {}
@@ -2723,8 +2824,11 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
             "announced": gate.announced_sha256,
             "status": gate.status,
         }
+    undo = _snapshot(gate, session)
     apply(gate)
     refused = False
+    moved = {"percent": int(gate.rollout.get("percent") or 0)} if gate.status in {"rolling_out", "paused"} else {}
+    _audit_decision(undo, gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True, **moved}, _now())
     if intent == "widen":
         decision["used"] = True
     if intent == "go":
@@ -2734,8 +2838,6 @@ def _tool(gate_id: str, session_id: str, intent: str, apply) -> dict:
             from shipgate import bursts
 
             refused = not bursts.approve(gate, decision.get("speaker") or "")
-    moved = {"percent": int(gate.rollout.get("percent") or 0)} if gate.status in {"rolling_out", "paused"} else {}
-    store.append_event(gate.id, f"tool.{intent}", {"artefact_sha256": recomputed, "blocking": True, **moved}, _now())
     _publish_gate(gate)
     return {"accepted": True, "status_code": 200, "status": gate.status, "rollout": gate.rollout, "artefact_sha256": recomputed,
             **({"ledger_refused": True} if refused else {})}

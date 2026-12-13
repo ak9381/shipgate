@@ -156,6 +156,9 @@ def test_install_check_persists_the_deps_check(client, monkeypatch):
     saved: dict[str, list] = {}
 
     class Persist:
+        def event_backlog(self):
+            return 1  # events queue to mark(), as before
+
         def mark(self, kind, key, *_doc):
             if kind == "gate" and key in store.gates:
                 saved[key] = list(state_store.gate_to_doc(store.gates[key]).get("checks") or [])

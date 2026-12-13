@@ -583,7 +583,8 @@ export default function App() {
 
   useEffect(() => {
     void refreshList();
-    const timer = window.setInterval(() => void refreshList(), 2000);
+    /* The list only offers new gates; the selected gate refreshes every 2 s on its own. */
+    const timer = window.setInterval(() => void refreshList(), 5000);
     void readJson<Economics>("/api/v1/economics").then(setEconomics, () => undefined);
     void readJson<{ lines?: ReleaseLine[] }>("/api/v1/release-lines").then(
       (body) => setReleaseLines(Array.isArray(body.lines) ? body.lines : []),

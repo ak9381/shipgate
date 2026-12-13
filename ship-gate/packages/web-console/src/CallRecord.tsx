@@ -3,7 +3,8 @@
 
 import { useEffect, useState } from "react";
 import { readJson } from "./api";
-import { events, type Gate } from "./derive";
+import { events, liveRan, type Gate } from "./derive";
+import { VoiceCheckCard } from "./VoiceCheckCard";
 
 type TxItem = { id: string; kind: "line" | "chip"; who: "gate" | "you" | null; label: string; text: string; tone: string; ts: string };
 
@@ -94,6 +95,7 @@ export function CallRecord({ gate }: { gate: Gate | null }) {
   return (
     <div className="cr">
       {summary.ended ? <SummaryCard summary={summary} /> : null}
+      {gate.reviewer?.voice_check ? <VoiceCheckCard check={gate.reviewer.voice_check} asker={liveRan(gate) ? "Gemini" : "the gate"} /> : null}
       <Transcript items={summary.transcript} />
     </div>
   );

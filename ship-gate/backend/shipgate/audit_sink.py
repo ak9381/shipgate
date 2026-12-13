@@ -260,37 +260,47 @@ def export_note() -> str:
 
 def verify_gate(gate_id: str) -> dict:
     """Re-walk the whole hash chain and report ok or broken for this gate. Read only."""
-    from shipgate.chain import GENESIS, event_hash
+    from shipgate.chain import verify_events
     from shipgate.store import store
 
     report = store.chain_report()
     with store._lock:
         events = list(store.events)
-    prev = GENESIS
-    broken_at = None
-    broken_gate = None
-    gate_count = 0
-    for index, event in enumerate(events):
-        if event.get("gate_id") == gate_id:
-            gate_count += 1
-        try:
-            expect = event_hash(prev, event["gate_id"], event["kind"], event["payload"], event["ts"])
-        except Exception:
-            expect = None
-        if event.get("prev_hash") != prev or event.get("hash") != expect:
-            broken_at = index
-            broken_gate = event.get("gate_id")
-            break
-        prev = event["hash"]
+    walk = verify_events(events)
+    broken_at = walk["index"]
+    broken_gate = events[broken_at].get("gate_id") if broken_at is not None else None
+    gate_at = [index for index, event in enumerate(events) if event.get("gate_id") == gate_id]
     ok = broken_at is None and report.get("ok") is not False
+    since = walk["verified_since"]
+    if broken_at is None:
+        since_note = None
+    elif since >= len(events):
+        since_note = f"Broken at event {broken_at}. The last event does not match its hash."
+    elif walk["breaks"] and walk["breaks"][-1]["reason"] == "link" and walk["breaks"][-1]["index"] == since:
+        since_note = (
+            f"Broken at event {broken_at} ({walk['break_count']} break(s)). Event {since} matches its hash but points "
+            f"at a predecessor that is not in the chain. Events {since} to {len(events) - 1} each match their hash, "
+            "and each one after it links to the one before. The break stays on record."
+        )
+    else:
+        since_note = (
+            f"Broken at event {broken_at} ({walk['break_count']} break(s)). Events {since} to {len(events) - 1} "
+            "each match their hash and link to the one before. The break stays on record."
+        )
     return {
         "gate_id": gate_id,
         "result": "ok" if ok else "broken",
         "ok": ok,
         "chain_count": len(events),
-        "gate_events": gate_count,
+        "gate_events": len(gate_at),
         "broken_at": broken_at,
         "broken_gate_id": broken_gate,
         "note": report.get("note") if not ok else "Hash chain re-walked from genesis.",
         "read_only": True,
+        # Added fields. A break is never hidden: result stays "broken" while any break is on record.
+        "break_count": walk["break_count"],
+        "breaks": walk["breaks"],
+        "verified_since": since,
+        "verified_since_note": since_note,
+        "gate_in_verified_span": bool(gate_at) and gate_at[0] >= since,
     }
