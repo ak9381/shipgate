@@ -377,6 +377,8 @@ Typed answers are not counted. These are our own test runs, not customer traffic
 - **The public demo link has no login.** Anyone with it can open and answer a demo release. Do not point a real pipeline at the public service.
 - **Package managers:** npm and npx only. No PyPI or other registry proxy.
 - **Stubs:** Cloud Deploy and Binary Authorization sit behind flags and call no Google API. The GitLab CI and Jenkins examples are untested on real runners.
+- **Old breaks in the live audit chain.** At 07:56 UTC on 13 Dec 2026 the live chain reported 4 link breaks among 2,241 events: events 585, 1189, 1279 and 1282, from 12 and 13 Dec, when deploy restarts raced the chain before the fix in PR #16. Every event after 1282 verifies. The same report counts 147 events in an unverified side file that is still to be checked. `GET /api/v1/gates?limit=1` (field `chain`) shows the whole chain; `GET /api/v1/gates/{id}/audit-verify` checks one gate.
+- **Console Latency page:** one row has a layout bug.
 - **Small samples.** Every number above carries its n. The package eval is 51 recorded cases, not a benchmark, and its detection depends on OSV.dev. There are no customers.
 
 ## Honesty notes, licence and credits
