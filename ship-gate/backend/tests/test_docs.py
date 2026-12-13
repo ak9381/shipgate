@@ -5,9 +5,9 @@ from pathlib import Path
 
 README = Path(__file__).resolve().parents[3] / "README.md"
 HEADINGS = [
-    "## Contents", "## Setup and run", "## Links", "## For judges", "### Live or recorded", "### Connect your own repo",
-    "## Why it matters", "## How it works", "## Use case", "## How it uses Gemini", "## Where the data lives",
-    "## Results", "## Limits", "## Licence",
+    "## Contents", "## The story", "## System design", "## Voice check", "## Setup and run", "## Links",
+    "## Platforms", "## Rate limits and safety", "## What the judges asked for, and what we did",
+    "## What works today, and what does not", "## Honesty notes, licence and credits",
 ]
 MAX_LINES = 485  # about 10% above 441 lines on 12 Dec 2026
 
