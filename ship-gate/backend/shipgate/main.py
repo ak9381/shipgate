@@ -834,7 +834,9 @@ def _shown_gate(gate, viewer: set[str] | None | bool) -> dict:
 
 
 # Newest gates only: every gate carries its audit trail, so the full list grew to megabytes and filled the instance.
-GATES_LIST_DEFAULT = 60
+GATES_LIST_DEFAULT = 20
+# An install burst can hold over a thousand checks; the list shows the first ones, GET /gates/{id} has them all.
+GATES_LIST_CHECKS = 60
 
 
 @app.get("/api/v1/gates")
@@ -850,6 +852,9 @@ def list_gates(request: Request, status: str | None = None, limit: int | None = 
         shown = _shown_gate(gate, viewer)
         if status and shown["status"] != status:
             continue
+        checks = shown.get("checks") or []
+        if len(checks) > GATES_LIST_CHECKS:
+            shown = {**shown, "checks": checks[:GATES_LIST_CHECKS], "checks_total": len(checks)}
         gates.append(shown)
         if len(gates) >= cap:
             break
