@@ -4,7 +4,7 @@
 
 Installing a package or shipping a release takes one click, and nobody asks why. Ship Gate puts a phone call in front of that click. A new npm package or a release is held. Your phone rings. Gemini Live tells you why it was held and asks why you need it. A Gemini reviewer checks your answer. Only then does a spoken "go" count, and it works only for that exact build. Change one bit and the pipeline gets HTTP 409. Entry for Build with Google Gemini, problem statement 04 (Real-World Voice AI).
 
-- **Demo video (2 minutes):** VIDEO_LINK_TBD
+- **Demo video (2 minutes):** https://youtu.be/MQWejXYd_AQ
 - **Live service:** https://ship-gate-387831123481.us-central1.run.app (health: [/api/v1/health](https://ship-gate-387831123481.us-central1.run.app/api/v1/health))
 - **First video (6 Dec, 1:58):** https://youtu.be/DkFJewOEcpc
 
